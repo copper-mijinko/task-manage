@@ -659,7 +659,8 @@ test("shared node edits, atomic bulk undo and graph persistence across restart",
     await expect
       .poll(() => [graphOf(app).nodes.review.status, graphOf(app).nodes.implementation.status])
       .toEqual(["Completed", "Completed"]);
-    await page.getByRole("button", { name: "元に戻す", exact: true }).click();
+    // 完了にすると通知にも「元に戻す」が出る。ここではツールバーの方を押す。
+    await page.getByLabel("元に戻す", { exact: true }).click();
     await expect
       .poll(() => [graphOf(app).nodes.review.status, graphOf(app).nodes.implementation.status])
       .toEqual(["Open", "Open"]);

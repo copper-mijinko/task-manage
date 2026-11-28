@@ -40,7 +40,7 @@
     can_undo_graph as canUndoGraph,
     can_redo_graph as canRedoGraph,
   } from "@features/workspace/stores/graph";
-  import { selected_ids, clearSelection, show_archived } from "@stores/ui";
+  import { selected_ids, clearSelection, show_archived, show_completed } from "@stores/ui";
   import { showNotice, dismissNotice } from "@stores/notice";
 
   // ページ内検索はstoresから共有
@@ -448,6 +448,9 @@
       case "toggleArchived":
         show_archived.set(!$show_archived);
         break;
+      case "toggleCompleted":
+        show_completed.set(!$show_completed);
+        break;
     }
   }
   let confirmDialogHeader = $derived(
@@ -725,6 +728,12 @@
           action: "overflowAction",
           title: "アーカイブ済みを表示",
           checked: $show_archived,
+        },
+        {
+          id: "toggleCompleted",
+          action: "overflowAction",
+          title: "完了・キャンセルを表示",
+          checked: $show_completed,
         },
       ];
       const groups = [moveGroup, expandGroup, memoGroup, viewGroup];
@@ -1182,6 +1191,30 @@
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
                         d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
+                  <IconButton
+                    tooltipContent={$show_completed
+                      ? "完了・キャンセルしたノードを隠す"
+                      : "完了・キャンセルしたノードを表示"}
+                    ariaLabel="完了表示の切替"
+                    ariaPressed={$show_completed ? "true" : "false"}
+                    variant="text"
+                    normalColor={$show_completed
+                      ? "var(--theme-color-Primary-main)"
+                      : "var(--theme-color-Sub-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    onclick={() => show_completed.set(!$show_completed)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
+                      <path
+                        d="M8 12.5l2.5 2.5L16 9.5"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"

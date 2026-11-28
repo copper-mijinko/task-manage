@@ -149,3 +149,46 @@ test("sorting by name and due date reorders rows without changing the saved orde
     await expect(row(page, "root/work/build")).toHaveAttribute("aria-selected", "true");
   });
 });
+
+test("completed nodes stay until their notice ends, then hide; the toggle is remembered per project", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    const hidden = page.getByTestId("hidden-settled");
+    await expect(hidden).toHaveCount(0);
+
+    // 完了にした直後は、通知を出している間だけ行を残す。
+    await row(page, "root/work/spec").getByRole("button", { name: "Specのステータス" }).click();
+    await page.getByRole("option", { name: "完了", exact: true }).click();
+    await expect.poll(() => graphOf(app).nodes.spec.status).toBe("Completed");
+    await expect(page.getByText("「Spec」を完了にしました。一覧からは隠れます")).toBeVisible();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+
+    // 通知が消えると隠れ、一覧の下に隠した数が出る。
+    await expect(row(page, "root/work/spec")).toHaveCount(0, { timeout: 15000 });
+    await expect(hidden).toContainText("完了・キャンセル 1 件を非表示");
+
+    // ステータスで「完了」を選んで絞り込んだときは隠さない。
+    await filterStatus(page, ["完了"]);
+    await expect(row(page, "root/work/spec")).toBeVisible();
+    await activeFilters(page).getByRole("button", { name: "すべてクリア" }).click();
+    await expect(row(page, "root/work/spec")).toHaveCount(0);
+
+    // 「表示する」で出し、その設定はプロジェクトごとに覚える。
+    await hidden.getByRole("button", { name: "表示する" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+    // 狭い窓ではツールバーのトグルは「表示と操作」メニューに入る。
+    await page.getByRole("button", { name: "表示と操作", exact: true }).click();
+    await expect(
+      page.getByRole("menuitemcheckbox", { name: "完了・キャンセルを表示", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    // 別のプロジェクトは別の設定（既定は隠す）。
+    await openScope(page, "Work");
+    await expect(row(page, "work/spec")).toHaveCount(0);
+    await hidden.getByRole("button", { name: "表示する" }).click();
+    await expect(row(page, "work/spec")).toBeVisible();
+    await openScope(page, "Home");
+    await openScope(page, "Work");
+    await expect(row(page, "work/spec")).toBeVisible();
+  });
+});

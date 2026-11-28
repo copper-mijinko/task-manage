@@ -834,6 +834,43 @@ export function stripArchivedNodes(node: TreeData): TreeData {
 }
 
 /**
+ * 終わったノード（完了・キャンセル）を隠した新しいツリーと、隠したノードの id を返す。
+ *
+ * - ステータスなしのノードは隠さない（ナレッジやメモはステータスを持たない）
+ * - 終わっていない子孫（`keep` に含まれるものも）を持つノードは、そこへの経路として残す
+ * - 根は隠さない
+ * - `keep` は、終わっていても見せておくノード（完了にした直後など）
+ *
+ * 元のツリーは変更しない（pure）。
+ */
+export function stripSettledNodes(
+  node: TreeData,
+  keep: ReadonlySet<string> = new Set()
+): { tree: TreeData; hiddenIds: Set<string> } {
+  const hiddenIds = new Set<string>();
+  const visit = (item: TreeData): TreeData | null => {
+    const children = (item.children ?? []).map(visit).filter((child) => child !== null);
+    const settled = item.data.status === "Completed" || item.data.status === "Canceled";
+    if (settled && children.length === 0 && !keep.has(item.id)) {
+      hiddenIds.add(item.id);
+      return null;
+    }
+    return { ...item, children };
+  };
+  const children = (node.children ?? []).map(visit).filter((child) => child !== null);
+  // 多親ノードは、ある親の下では隠れ、別の親の下では経路として残ることがある。
+  // 件数は「どこにも出ていないノード」だけを数える。
+  const shown = new Set<string>();
+  const collect = (item: TreeData) => {
+    shown.add(item.id);
+    item.children.forEach(collect);
+  };
+  children.forEach(collect);
+  for (const id of shown) hiddenIds.delete(id);
+  return { tree: { ...node, children }, hiddenIds };
+}
+
+/**
  * 一括操作の基準となる親。選択はノード単位なので、多親ノードが混ざると
  * 「どの親の下でまとめて動かすのか」が決まらない。いま操作している行の経路
  * （`parentPath`）が分かるなら、その親を基準にする。

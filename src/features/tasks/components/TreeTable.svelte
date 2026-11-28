@@ -5,6 +5,7 @@
   const closed_row_paths = application.closed;
   const tree_data = application.tree;
   const filtered_data = application.filtered;
+  const hidden_settled_count = application.hiddenSettledCount;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import TreeTableHeader from "@features/tasks/components/TreeTableHeader.svelte";
@@ -61,6 +62,7 @@
     selected_ids,
     selection_anchor_id,
     show_archived,
+    show_completed,
   } from "@stores/ui";
   import { navigation_history } from "@stores/navigation_history";
   import { filter } from "@features/search/stores/search";
@@ -1599,6 +1601,16 @@
       {/if}
     </div>
   {/if}
+  {#if $hidden_settled_count > 0}
+    <!-- 隠していることを一覧の側で言う。表示の切り替えはツールバーにもあるが、
+         隠れていると気づかなければ探しに行けない。 -->
+    <div class="SettledFooter" role="status" data-testid="hidden-settled">
+      <span>完了・キャンセル {$hidden_settled_count} 件を非表示</span>
+      <button type="button" class="SettledFooterAction" onclick={() => show_completed.set(true)}
+        >表示する</button
+      >
+    </div>
+  {/if}
 </div>
 
 <Dialog
@@ -1802,6 +1814,30 @@
     font-size: 0.75rem;
     font-weight: 600;
     opacity: 0.6;
+  }
+  .SettledFooter {
+    display: flex;
+    align-items: center;
+    gap: var(--sp2);
+    padding: var(--sp2) var(--sp3);
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
+  .SettledFooterAction {
+    border: none;
+    background: transparent;
+    padding: 2px var(--sp1);
+    border-radius: var(--shape-xs);
+    color: var(--theme-color-Primary-text);
+    font-size: inherit;
+    cursor: pointer;
+  }
+  .SettledFooterAction:hover {
+    background-color: var(--hover-bg);
+  }
+  .SettledFooterAction:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
   }
   .EmptyHint {
     margin: 0;

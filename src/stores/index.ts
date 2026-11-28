@@ -19,7 +19,7 @@ export * from "@features/search/stores/search";
 export * from "@features/inbox/stores/inbox";
 
 import { get } from "svelte/store";
-import { selected_id, selected_type, show_archived } from "./ui";
+import { selected_id, selected_type, show_archived, show_completed } from "./ui";
 import { filter } from "@features/search/stores/search";
 import { theme } from "./theme";
 import { column_settings } from "@features/tasks/stores/column_settings";
@@ -51,6 +51,7 @@ export function init_store(): Promise<void> {
   sort_state.init();
   theme.init();
   show_archived.init();
+  show_completed.init();
   column_settings.init();
   const workspaceReady = workspace_store.init();
   date_time_format.init();

@@ -42,17 +42,17 @@ export interface ShowArchivedStore extends Writable<boolean> {
 }
 
 /**
- * 「アーカイブを表示する」トグルのプロジェクトごとの状態。
- * `meta.json` に `show_archived_<projectId>` として永続化する。
+ * プロジェクトごとに覚える表示のトグル（既定はオフ）。
+ * `meta.json` に `<key>_<projectId>` として永続化する。
  */
-function createShowArchived(): ShowArchivedStore {
+function createProjectToggle(key: string): ShowArchivedStore {
   const cache = new Map<string, boolean>();
   const { subscribe, set, update } = writable<boolean>(false);
 
   const loadState = async (projectId: string) => {
     if (!projectId) return;
     try {
-      const result = await platform.getMetaData(`show_archived_${projectId}`);
+      const result = await platform.getMetaData(`${key}_${projectId}`);
       const value = result === true;
       cache.set(projectId, value);
       set(value);
@@ -64,7 +64,7 @@ function createShowArchived(): ShowArchivedStore {
   const saveState = (projectId: string, value: boolean) => {
     if (!projectId) return;
     try {
-      platform.setMetaData(`show_archived_${projectId}`, value);
+      platform.setMetaData(`${key}_${projectId}`, value);
     } catch {
       // ignore save error
     }
@@ -97,7 +97,14 @@ function createShowArchived(): ShowArchivedStore {
   };
 }
 
-export const show_archived: ShowArchivedStore = createShowArchived();
+/** 「アーカイブを表示する」。`show_archived_<projectId>`。 */
+export const show_archived: ShowArchivedStore = createProjectToggle("show_archived");
+
+/**
+ * 「終わったノード（完了・キャンセル）を表示する」。`show_completed_<projectId>`。
+ * 既定は隠す。終わったものが一覧に積もって、いまやることが埋もれないようにする。
+ */
+export const show_completed: ShowArchivedStore = createProjectToggle("show_completed");
 
 // Multi-select state for the task tree.
 // `selected_ids` holds the live set; `selection_anchor_id` is the pivot used

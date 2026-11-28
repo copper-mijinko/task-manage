@@ -45,7 +45,7 @@ Electron アプリ全体を起動して確認する。
 | `workspace_graph_store.test.ts` | `@features/workspace/stores/graph`：読込・コマンド・差分の適用と取りこぼし時の読み直し・保存状態 |
 | `workspace_store.test.ts` | `@features/workspace/stores/workspace` |
 | `graph_projection.test.ts` / `treegrid_projection.test.js` | グラフからツリー行への射影 |
-| `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・パンくず・経路 API・アーカイブの表示・ステータス「なし」・タグ |
+| `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・パンくず・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
 | `virtual_rows.test.ts` | 仮想スクロールの行計算 |
 | `column_settings.test.js` | 列の幅・順序・可視性 |
 | `navigation_history.test.ts` | 戻る・進む |
@@ -92,7 +92,7 @@ Electron アプリ全体を起動して確認する。
 | `workspace-treegrid.spec.js` | revision の食い違い、ガント、本文形式の変換、終了時の保存、多親・循環・添付、ドロップ、Inbox の保護、アーカイブ、詳細ウィンドウとの履歴共有、再起動をまたぐ保存 |
 | `editing.spec.js` | よく使う編集の組み合わせ: 行メニュー（追加・移動・インデント・アウトデント・名前変更）と元に戻す／やり直し、キーボード操作（矢印・Home/End・Ctrl+C/V・Ctrl+A・Delete）、詳細ペインの編集と再起動をまたぐ元に戻す |
 | `selection.spec.js` | 全選択・範囲選択と一括操作（状態・日付・移動・コピー）、1 回の元に戻すで 1 操作ぶん戻ること、アーカイブ済みを含む選択の削除と復元 |
-| `filters.spec.js` | 全文・状態・タグの絞り込みの重ね掛けと個別解除、入力直後の別操作、編集やスコープ切替との組み合わせ、本文検索、並べ替え（保存順は変えない） |
+| `filters.spec.js` | 全文・状態・タグの絞り込みの重ね掛けと個別解除、入力直後の別操作、編集やスコープ切替との組み合わせ、本文検索、並べ替え（保存順は変えない）、完了したノードを通知のあとに隠すことと表示の切り替え（プロジェクトごと） |
 | `workflows.spec.js` | クイック追加と Inbox のバッジ、表示密度と列の設定の再起動後の保持、大きいワークスペースでの検索・末尾移動・編集、旧 Markdown フォルダーをそのまま開いて編集がファイルに戻ること、外から置いたフォルダーを「読み込み直す」で取り込むこと、外で書き換えたファイルを上書きしないこと |
 | `consistency.spec.js` | 表示の整合性: 行・詳細ペイン・ガント・サイドバー・ファイルが編集／元に戻す／再起動のあとも同じ値を出すこと、状態の名前がどこでも同じこと、ツリーとガントの行の並びと高さ、多親ノードの両方の行・Inbox のバッジ・別ウィンドウの詳細 |
 | `layout.spec.js` | 見た目の整合性: 主な画面と状態（メニュー・ダイアログ・詳細の各タブ・一括操作・絞り込み・ガント・設定・別ウィンドウ・アーカイブ・保存失敗・経路表示・Inbox）を、既定／コンパクト・ライト／幅 900・700／拡大で開き、崩れが無いこと。検出器そのものが崩れを拾えることも確かめる |

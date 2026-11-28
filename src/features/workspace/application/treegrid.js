@@ -13,12 +13,18 @@ import { projectTreeGrid, nodeChanges } from "./tree_projection";
 import { filter } from "@features/search/stores/search";
 import { sort_state } from "@features/tasks/stores/sort";
 import { active_tag } from "@features/memos/stores/tags";
-import { filterTree, sortTree, stripArchivedNodes } from "@features/tasks/utils/tree_control";
+import {
+  filterTree,
+  sortTree,
+  stripArchivedNodes,
+  stripSettledNodes,
+} from "@features/tasks/utils/tree_control";
 import {
   selected_ids,
   table_selected_id,
   active_row_path,
   show_archived,
+  show_completed,
   selectOnly,
   pending_rename_id,
 } from "@stores/ui";
@@ -30,9 +36,42 @@ import { showNotice } from "@stores/notice";
 
 export const TREEGRID_APPLICATION = "task-manage:treegrid-application";
 
-function filterProject(project, filters, archived, tag) {
-  if (!project) return undefined;
+/** 完了にしたノードを、隠す前に一覧へ残しておく時間（通知を出している間）。 */
+const SETTLED_NOTICE_MS = 8000;
+
+const SETTLED_STATUSES = ["completed", "canceled"];
+
+/**
+ * 終わったノードを隠すか。ステータスの絞り込みで完了・キャンセルを選んでいる
+ * ときは、それを見たいということなので隠さない。
+ */
+function hidesSettled(filters, completed) {
+  if (completed) return false;
+  const statuses = (filters?.status || []).map((value) => String(value).toLowerCase());
+  return !statuses.some((value) => SETTLED_STATUSES.includes(value));
+}
+
+/**
+ * 表示する木と、隠した終わったノードの id。
+ *
+ * `completed` は終わったノードも表示するか。`keep` は終わっていても見せておくノード
+ * （完了にした直後・辿ってきたノード）。
+ *
+ * @param {any} project
+ * @param {any} filters
+ * @param {boolean} archived
+ * @param {string | null} tag
+ * @param {{ completed?: boolean, keep?: Set<string> }} [options]
+ */
+function filterProject(project, filters, archived, tag, { completed = true, keep } = {}) {
+  if (!project) return { node: undefined, hiddenSettled: new Set() };
   let node = archived ? project.data : stripArchivedNodes(project.data);
+  let hiddenSettled = new Set();
+  if (node && hidesSettled(filters, completed)) {
+    const stripped = stripSettledNodes(node, keep);
+    node = stripped.tree;
+    hiddenSettled = stripped.hiddenIds;
+  }
   if (tag && node) {
     const prune = (item) => {
       const children = item.children.map(prune).filter(Boolean);
@@ -43,7 +82,7 @@ function filterProject(project, filters, archived, tag) {
     };
     node = prune(node);
   }
-  return node ? filterTree(node, filters) : null;
+  return { node: node ? filterTree(node, filters) : null, hiddenSettled };
 }
 
 /**
@@ -68,13 +107,43 @@ export function createTreeGridApplication(workspacePath) {
     projectTreeGrid(graph, root || graph?.rootId, bodies)
   );
   const closed_row_paths = createExpansionState(tree, scope, workspacePath);
-  const filtered = derived(
-    [tree, filter, sort_state, show_archived, active_tag],
-    ([project, filters, sort, archived, tag]) => {
-      const node = filterProject(project, filters, archived, tag);
-      return node ? sortTree(node, sort) : node;
+  /**
+   * 完了にした直後のノード。通知を出している間は一覧に残し、どの行が
+   * 片付いたのかを見せてから隠す（いきなり消えると、何が起きたか分からない）。
+   */
+  const lingering = writable(new Set());
+  const projected = derived(
+    [tree, filter, sort_state, show_archived, active_tag, show_completed, lingering],
+    ([project, filters, sort, archived, tag, completed, keep]) => {
+      const { node, hiddenSettled } = filterProject(project, filters, archived, tag, {
+        completed,
+        keep,
+      });
+      return { node: node ? sortTree(node, sort) : node, hiddenSettled };
     }
   );
+  const filtered = derived(projected, (value) => value.node);
+  /**
+   * 終わっていても一覧に残すノードを足す。`ms` を渡すとその時間のあとに外す。
+   * 見ているプロジェクトが変わったら、すべて外す。
+   */
+  function keepVisible(id, ms) {
+    lingering.update((set) => new Set(set).add(id));
+    if (ms)
+      setTimeout(
+        () =>
+          lingering.update((set) => {
+            if (!set.has(id)) return set;
+            const next = new Set(set);
+            next.delete(id);
+            return next;
+          }),
+        ms
+      );
+  }
+  const stopClearingLingering = scope.subscribe(() => lingering.set(new Set()));
+  /** 隠している終わったノードの数（一覧の下に出す）。 */
+  const hiddenSettledCount = derived(projected, (value) => value.hiddenSettled.size);
   const records = derived(workspace_graph, (graph) => graph?.nodes || {});
   const graphNow = () => get(workspace_graph);
   const occurrenceOf = (id) => {
@@ -153,12 +222,12 @@ export function createTreeGridApplication(workspacePath) {
    * 確認ダイアログで止めない操作）。通知の「元に戻す」は、その後に別の変更が
    * 入っていたら、無関係な段を戻さないよう何もしない。
    */
-  function notifyUndoable(result, message) {
+  function notifyUndoable(result, message, timeout = 8000) {
     if (!result) return;
     const revision = result.graph?.revision;
     showNotice(message, {
       actionLabel: "元に戻す",
-      timeout: 8000,
+      timeout,
       action: () => {
         if (graphNow()?.revision !== revision) {
           showNotice(
@@ -170,12 +239,33 @@ export function createTreeGridApplication(workspacePath) {
       },
     });
   }
-  const update = (id, patch) =>
-    dispatch({ type: "update-node", nodeId: id, changes: nodeChanges(patch) });
-  const updateMany = (patch, targets = ids()) =>
-    dispatch(
+  const SETTLED_LABELS = { Completed: "完了", Canceled: "キャンセル" };
+  /**
+   * ステータスを完了・キャンセルにしたら、隠れることを知らせる。行は通知の間だけ
+   * 残してから隠す。もともと終わっていたノードや、隠さない設定のときは何もしない。
+   */
+  async function updateStatus(targets, patch) {
+    const label = SETTLED_LABELS[patch?.status];
+    const graph = graphNow();
+    const settling = label
+      ? targets.filter((id) => !SETTLED_LABELS[graph?.nodes?.[id]?.status])
+      : [];
+    const hides = settling.length > 0 && hidesSettled(get(filter), get(show_completed));
+    if (hides) settling.forEach((id) => keepVisible(id, SETTLED_NOTICE_MS));
+    const result = await dispatch(
       targets.map((id) => ({ type: "update-node", nodeId: id, changes: nodeChanges(patch) }))
     );
+    if (!result || !hides) return result;
+    const name = graph?.nodes?.[settling[0]]?.name || "（名前なし）";
+    notifyUndoable(
+      result,
+      `${settling.length === 1 ? `「${name}」` : `${settling.length} 件`}を${label}にしました。一覧からは隠れます`,
+      SETTLED_NOTICE_MS
+    );
+    return result;
+  }
+  const update = (id, patch) => updateStatus([id], patch);
+  const updateMany = (patch, targets = ids()) => updateStatus(targets, patch);
   const isFreshNode = (nodeId) =>
     justCreated?.id === nodeId && graphNow()?.revision === justCreated.revision;
   async function cancelCreation(nodeId) {
@@ -327,7 +417,16 @@ export function createTreeGridApplication(workspacePath) {
       active_tag.set(null);
     }
     const filters = get(filter);
-    const filteredRoot = filterProject(targetProject, filters, get(show_archived), get(active_tag));
+    // 終わったノードへ移るときは、隠していてもそのノードだけは見せる。
+    // 本文のリンクや親の欄から辿ってきたのに「表示できません」では行き止まりになる。
+    if (["Completed", "Canceled"].includes(graph.nodes[id].status)) keepVisible(id);
+    const { node: filteredRoot } = filterProject(
+      targetProject,
+      filters,
+      get(show_archived),
+      get(active_tag),
+      { completed: get(show_completed), keep: get(lingering) }
+    );
     const visiblePath = findPath(filteredRoot);
     if (!visiblePath)
       return { filtered: true, error: "絞り込み条件により所属先を表示できません。" };
@@ -403,6 +502,8 @@ export function createTreeGridApplication(workspacePath) {
     isProtected: (id) => id === graphNow()?.rootId || id === graphNow()?.inboxId,
     update,
     updateMany,
+    /** 隠している終わったノードの数。 */
+    hiddenSettledCount,
     /**
      * ノードの本文。読み込みでは本文を読まない（`bodyLoaded: false`）ので、開いたときに
      * 読む。本文を持っていればそれを返す。読めなければ `undefined`（呼ぶ側は、空の本文と
@@ -437,7 +538,10 @@ export function createTreeGridApplication(workspacePath) {
     closed: closed_row_paths,
     canUndo: can_undo_graph,
     canRedo: can_redo_graph,
-    dispose: closed_row_paths.dispose,
+    dispose: () => {
+      stopClearingLingering();
+      closed_row_paths.dispose();
+    },
     workspacePath,
     openDetail: (nodeId, name, path = get(active_row_path)) =>
       platform.openTaskDetailWindow({

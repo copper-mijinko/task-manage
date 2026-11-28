@@ -39,7 +39,8 @@
   "activeWorkspace": "C:\\Users\\me\\Tasks",
   "preferences.date_time_format": "slash",
   "closed_paths_8e392450-20f7-479a-a7f2-38bdafb913df": [],
-  "show_archived_8e392450-20f7-479a-a7f2-38bdafb913df": false
+  "show_archived_8e392450-20f7-479a-a7f2-38bdafb913df": false,
+  "show_completed_8e392450-20f7-479a-a7f2-38bdafb913df": false
 }
 ```
 
@@ -53,6 +54,8 @@
   - そのスコープ（開いているプロジェクト）で閉じている**行（経路）**の一覧
 - `show_archived_<スコープID>`
   - アーカイブ済みを表示するか
+- `show_completed_<スコープID>`
+  - 完了・キャンセルしたノードを表示するか（既定は隠す。[specification.md](specification.md) § 6.14）
 
 ノードは親を複数持てるため、同じノードが親ごとに複数の行として現れる。開閉はノードではなく**行＝辺**ごとの状態なので、キーにはノード ID ではなくルートからの経路（`ルートID/親ID/子ID`）を使う。片方の親の下で閉じても、もう片方の親の下は開いたままになる。
 
