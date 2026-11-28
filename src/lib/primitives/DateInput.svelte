@@ -1,6 +1,8 @@
 <script>
   import { dueDateUrgency, dueDateUrgencyLabel } from "@lib/utils/date_urgency";
   import { tick } from "svelte";
+  import { date_time_format } from "@stores/preferences";
+  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
 
   let editing = $state(false);
   let input = $state();
@@ -28,6 +30,7 @@
 開始日のような「期限ではない日付」は false にする。過ぎた開始日は
 進行中ノードのごく普通の状態で、警告色にすると本当の期限切れが埋もれる。
    * @property {any} [status] - 期限の色付けを抑えるためのノードステータス（完了 / 中止なら急かさない）。
+   * @property {string} [emptyLabel] - 日付が無いときの表示（一覧は「—」、詳細は「未設定」）。
    * @property {(detail?: any) => void} [onchange]
    */
 
@@ -46,6 +49,7 @@
     displayOnly = false,
     showUrgency = true,
     status = undefined,
+    emptyLabel = "—",
     onchange,
   } = $props();
 
@@ -99,7 +103,11 @@
         beginEdit();
       }}
     >
-      {displayDate || "—"}{#if isInherited}<span aria-label="親から継承"> ↳</span>{/if}
+      {formatDateValue(displayDate, $date_time_format) || emptyLabel}{#if isInherited}<span
+          aria-label="親から継承"
+        >
+          ↳</span
+        >{/if}
     </button>
   {:else}
     <input

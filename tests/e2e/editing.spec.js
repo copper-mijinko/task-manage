@@ -188,7 +188,8 @@ test("detail pane: name, status, dates, tags and body edits save, reject an inve
     // ツリーの行にも同じ値が出る。
     const specRow = row(page, "root/work/spec");
     await expect(specRow.getByRole("textbox", { name: "Spec v2のノード名" })).toBeVisible();
-    await expect(specRow.getByRole("button", { name: "Spec v2の期限日" })).toHaveText("2026-10-12");
+    // 一覧の日付は設定の書式（既定は 2026/10/12）で出る。
+    await expect(specRow.getByRole("button", { name: "Spec v2の期限日" })).toHaveText("2026/10/12");
 
     await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();

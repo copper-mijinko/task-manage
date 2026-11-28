@@ -125,6 +125,38 @@ describe("TaskDetail", () => {
     expect(get(notice)?.actionLabel).toBe("添付を見る");
   });
 
+  // 概要の欄は、押した欄だけその場で直せる（鉛筆で全部を編集の状態にしなくてよい）。
+  test("edits one overview field in place: name on click, status and dates directly", async () => {
+    project.data.children[0].data["due date"] = "2026-11-24";
+    table_selected_id.set("task-1");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
+
+    // 名前は、押すと入力欄になり、Enter で確定して読む表示に戻る。
+    await fireEvent.click(screen.getByRole("button", { name: "ノード名を変更（First Task）" }));
+    const input = screen.getByLabelText("ノード名");
+    expect(input).toHaveFocus();
+    await fireEvent.input(input, { target: { value: "Renamed" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await settle();
+    expect(backend.node("task-1").name).toBe("Renamed");
+    expect(screen.queryByRole("textbox", { name: "ノード名" })).toBeNull();
+
+    // 状態は、読むときの表示がそのまま選べる部品。
+    await fireEvent.click(screen.getByLabelText("ステータス"));
+    await fireEvent.click(screen.getByRole("option", { name: /進行中/ }));
+    await settle();
+    expect(backend.node("task-1").status).toBe("In Progress");
+
+    // 日付は、設定の書式（既定は 2026/11/24）で出て、押すとその場で選べる。
+    const due = screen.getByRole("button", { name: "期限日" });
+    expect(due).toHaveTextContent("2026/11/24");
+    await fireEvent.click(due);
+    await fireEvent.change(screen.getByLabelText("期限日"), { target: { value: "2026-12-01" } });
+    await settle();
+    expect(backend.node("task-1").dueDate).toBe("2026-12-01");
+  });
+
   test("opens the selected task detail from the card header action", async () => {
     table_selected_id.set("task-2");
     await renderDetail();

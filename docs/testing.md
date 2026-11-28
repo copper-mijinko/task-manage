@@ -55,7 +55,7 @@ Electron アプリ全体を起動して確認する。
 | `memo_conversion.test.ts` | Markdown ⇄ Quill 変換 |
 | `node_schedule.test.ts` | ガントの日程計算 |
 | `page_search_highlighter.test.js` | 画面内検索 |
-| `datetime_shortcuts.test.ts` / `date_urgency.test.ts` / `theme_contrast.test.ts` | 日時ショートカット・期限の緊急度・テーマのコントラスト（文字色、ヘッダー上の選択の枠、ホバーの面とその上のアイコン・文字） |
+| `datetime_shortcuts.test.ts` / `date_urgency.test.ts` / `theme_contrast.test.ts` | 日時ショートカットと日付の表示の書式（`formatDateValue`）・期限の緊急度・テーマのコントラスト（文字色、ヘッダー上の選択の枠、ホバーの面とその上のアイコン・文字） |
 | `state-colors.test.js` | 操作の状態の色：`:focus` の枠が `--focus-ring-color` を使うこと、アイコンボタンのホバー色に `Primary-main` を渡さないこと（[specification.md](specification.md) § 6.10） |
 | `globalDismiss.test.js` / `tooltip.test.js` / `sidebarCollapsed.test.js` | action とサイドバー |
 | `app-paths.test.js` | 設定・データの置き場所の解決（`resolveAppDataPath`） |
@@ -79,7 +79,7 @@ Electron アプリ全体を起動して確認する。
 | --- | --- |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
 | `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知も見る） |
-| `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
+| `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、概要のその場編集、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |
 | `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` | ナビゲーションと検索（ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |

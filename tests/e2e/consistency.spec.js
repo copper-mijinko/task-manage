@@ -21,7 +21,9 @@ import {
 /** 表示上の「値なし」をそろえる（行は「—」、詳細は「未設定」）。 */
 const blank = (text) => {
   const value = (text ?? "").replace("↳", "").trim();
-  return value === "—" || value === "未設定" ? "" : value;
+  if (value === "—" || value === "未設定") return "";
+  // 日付は設定の書式（既定は 2026/10/10）で出る。ファイルの値（ISO）と比べられるようにそろえる。
+  return value.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3");
 };
 
 /** ツリーの行に出ている値。 */
@@ -43,7 +45,9 @@ function detailView(page) {
     const fields = {};
     for (const field of element.querySelectorAll(".detail-field")) {
       const label = field.querySelector(".detail-label")?.textContent.trim();
-      fields[label] = field.querySelector(".detail-value")?.textContent ?? "";
+      // 状態と日付は、読むときも押すと選べる部品で出る。
+      const value = field.querySelector(".detail-value, .s-label, .DateValue");
+      fields[label] = value?.textContent ?? "";
     }
     return {
       title: element.querySelector("h2")?.textContent.trim() ?? "",
@@ -361,7 +365,7 @@ test("a node shown under two parents, the Inbox badge and the detail window stay
           await other.evaluate((element) => {
             for (const field of element.querySelectorAll(".detail-field"))
               if (field.querySelector(".detail-label")?.textContent.trim() === "ステータス")
-                return field.querySelector(".detail-value")?.textContent;
+                return field.querySelector(".detail-value, .s-label")?.textContent;
             return "";
           })
         )

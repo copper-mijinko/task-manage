@@ -30,6 +30,8 @@
   import { nodePathLabels } from "@features/tasks/utils/node_search";
   import { normalizeTagList } from "@lib/utils/tags";
   import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
+  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
   import {
@@ -138,6 +140,7 @@
     if (tab !== activeTab) {
       editingProperties = false;
       editingBody = false;
+      editingField = null;
     }
     activeTab = tab;
     if (tab === "body") bodyVisited = true;
@@ -299,12 +302,42 @@
     changeDataDebounce.flush?.();
   };
 
+  /**
+   * 概要の欄を、押した欄だけその場で編集する（"name" / "tags"）。状態と日付は、
+   * 読むときの表示そのものが押すと選べる部品なので、ここでは扱わない。
+   * 以前は鉛筆で全部の欄を編集の状態にしてからでないと直せず、入ると
+   * 「編集終了」ボタンにフォーカスが移った。鉛筆での一括の編集も残す。
+   */
+  let editingField = $state(null);
+  let fieldEditor = $state();
+  async function editField(field) {
+    if (isArchived) return;
+    editingField = field;
+    await tick();
+    const target = fieldEditor?.matches?.("input")
+      ? fieldEditor
+      : fieldEditor?.querySelector?.("input");
+    target?.focus();
+    if (field === "name") target?.select?.();
+  }
+  function finishFieldEdit() {
+    flushNameChange();
+    editingField = null;
+  }
+  /** 欄の外へフォーカスが出たら、その欄の編集を終える。 */
+  function finishWhenFocusLeaves(event) {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
+      return;
+    finishFieldEdit();
+  }
+
   function openTaskDetailInWindow() {
     if (node) application.openDetail(node.id, name);
   }
   $effect.pre(() => {
     if (relationNodeId !== $table_selected_id) {
       relationNodeId = $table_selected_id;
+      editingField = null;
       relationAction = "";
       relationTarget = "";
     }
@@ -430,6 +463,8 @@
   }
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
   let canDropFiles = $derived(Boolean(node) && !isArchived);
+  let editingName = $derived(!isArchived && (editingProperties || editingField === "name"));
+  let editingTags = $derived(!isArchived && (editingProperties || editingField === "tags"));
   let isDark = $derived($theme === "dark");
   /** 動かせない・片付けられないノードの理由（メニューの無効な項目に出す）。 */
   let protectedReason = $derived(
@@ -635,25 +670,44 @@
           <div class="detail-fields">
             <label class="detail-field">
               <span class="detail-label">ノード名</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div class="detail-control" class:reading={!editingName}>
+                {#if editingName}
                   <input
+                    bind:this={fieldEditor}
                     class="detail-input"
                     type="text"
                     value={name}
                     aria-label="ノード名"
                     oninput={handleNameInput}
-                    onblur={flushNameChange}
+                    onblur={() => (editingProperties ? flushNameChange() : finishFieldEdit())}
+                    onkeydown={(event) => {
+                      if (editingProperties || event.isComposing) return;
+                      if (event.key === "Enter" || event.key === "Escape") {
+                        event.preventDefault();
+                        finishFieldEdit();
+                      }
+                    }}
                   />
-                {:else}<span class="detail-value">{name || "未設定"}</span>{/if}
+                {:else if isArchived}<span class="detail-value">{name || "未設定"}</span>
+                {:else}<button
+                    type="button"
+                    class="detail-value detail-value-button"
+                    aria-label={`ノード名を変更（${name || "未設定"}）`}
+                    onclick={() => editField("name")}>{name || "未設定"}</button
+                  >{/if}
               </div>
             </label>
 
             <label class="detail-field">
               <span class="detail-label">ステータス</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div
+                class="detail-control"
+                class:reading={isArchived}
+                class:inline={!editingProperties && !isArchived}
+              >
+                {#if !isArchived}
                   <StatusSelect
+                    emptyLabel="未設定"
                     status={node.data.status ?? ""}
                     ariaLabel="ステータス"
                     style="height: 100%; font-size: var(--font-body-md);"
@@ -667,9 +721,16 @@
 
             <label class="detail-field">
               <span class="detail-label">開始日</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div
+                class="detail-control"
+                class:reading={isArchived}
+                class:inline={!editingProperties && !isArchived}
+              >
+                {#if !isArchived}
+                  <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
                   <DateInput
+                    emptyLabel="未設定"
+                    displayOnly={!editingProperties}
                     is_dark={isDark}
                     id="detail-start-date"
                     backgroundColor={"var(--theme-color-Main-light)"}
@@ -680,15 +741,24 @@
                     onchange={(event) =>
                       changeTaskField("start date", event.target.value || undefined)}
                   />
-                {:else}<span class="detail-value">{node.data["start date"] || "未設定"}</span>{/if}
+                {:else}<span class="detail-value"
+                    >{formatDateValue(node.data["start date"], $date_time_format) || "未設定"}</span
+                  >{/if}
               </div>
             </label>
 
             <label class="detail-field">
               <span class="detail-label">期限日</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div
+                class="detail-control"
+                class:reading={isArchived}
+                class:inline={!editingProperties && !isArchived}
+              >
+                {#if !isArchived}
+                  <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
                   <DateInput
+                    emptyLabel="未設定"
+                    displayOnly={!editingProperties}
                     is_dark={isDark}
                     id="detail-due-date"
                     backgroundColor={"var(--theme-color-Main-light)"}
@@ -699,21 +769,37 @@
                     onchange={(event) =>
                       changeTaskField("due date", event.target.value || undefined)}
                   />
-                {:else}<span class="detail-value">{node.data["due date"] || "未設定"}</span>{/if}
+                {:else}<span class="detail-value"
+                    >{formatDateValue(node.data["due date"], $date_time_format) || "未設定"}</span
+                  >{/if}
               </div>
             </label>
 
             <div class="detail-field detail-field-wide">
               <span class="detail-label" id="lbl-task-tags">タグ</span>
-              {#if editingProperties && !isArchived}<TagField
-                  tags={taskTags}
-                  suggestions={allTags}
-                  disabled={isArchived}
-                  showLabels={false}
-                  ariaLabel="ノードのタグ"
-                  onchange={(event) => saveTaskTags(event.tags)}
-                />{:else}<div class="detail-control reading">
-                  <span class="detail-value">{taskTags.join(" · ") || "未設定"}</span>
+              {#if editingTags}<div
+                  class="detail-tags-editor"
+                  bind:this={fieldEditor}
+                  onfocusout={(event) => !editingProperties && finishWhenFocusLeaves(event)}
+                >
+                  <TagField
+                    tags={taskTags}
+                    suggestions={allTags}
+                    disabled={isArchived}
+                    showLabels={false}
+                    ariaLabel="ノードのタグ"
+                    onchange={(event) => saveTaskTags(event.tags)}
+                  />
+                </div>{:else}<div class="detail-control reading">
+                  {#if isArchived}<span class="detail-value"
+                      >{taskTags.join(" · ") || "未設定"}</span
+                    >
+                  {:else}<button
+                      type="button"
+                      class="detail-value detail-value-button"
+                      aria-label={`タグを編集（${taskTags.join("、") || "未設定"}）`}
+                      onclick={() => editField("tags")}>{taskTags.join(" · ") || "未設定"}</button
+                    >{/if}
                 </div>{/if}
             </div>
           </div>
@@ -1286,6 +1372,49 @@
   .detail-value {
     padding: 0 var(--sp2);
     overflow-wrap: anywhere;
+  }
+  /* 押すとその欄だけ編集に入る値。読むときの見た目のまま、ホバーで押せると分かる。 */
+  .detail-value-button {
+    width: 100%;
+    min-height: var(--tap-min);
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: text;
+  }
+  .detail-value-button:hover {
+    background-color: var(--hover-bg);
+  }
+  .detail-value-button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .detail-tags-editor {
+    min-width: 0;
+  }
+  /* 押すとその場で選べる欄（状態・日付）。読むときは文字と同じ見た目にし、
+     ホバーで押せることを示す。 */
+  .detail-control.inline {
+    border-color: transparent;
+    background-color: transparent;
+  }
+  .detail-control.inline:hover,
+  .detail-control.inline:focus-within {
+    background-color: var(--hover-bg);
+  }
+  .detail-control.inline :global(.s-chip),
+  .detail-control.inline :global(.s-button),
+  .detail-control.inline :global(.DateValue) {
+    background-color: transparent;
+    border-color: transparent;
+  }
+  /* 文字の始まりを、名前・タグの値（.detail-value の左の余白）とそろえる。 */
+  .detail-control.inline :global(.DateValue),
+  .detail-control.inline :global(.s-button) {
+    padding-left: var(--sp2);
   }
   .detail-control.reading {
     border-color: transparent;

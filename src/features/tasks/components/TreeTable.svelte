@@ -278,10 +278,15 @@
       void focusRowByPath($active_row_path);
       return;
     }
+    // 見えている部品だけを選ぶ（いま開いていないタブの中の部品は、フォーカスできない）。
+    const visible = (selector) =>
+      [...(detail?.querySelectorAll(selector) ?? [])].find(
+        (element) => element instanceof HTMLElement && element.getClientRects().length > 0
+      );
     const target =
-      detail?.querySelector(
-        ".detail-fields input, .detail-fields button, .detail-fields [tabindex='0']"
-      ) ?? detail?.querySelector("button, input, [tabindex='0']");
+      visible(".detail-fields input, .detail-fields button, .detail-fields [tabindex='0']") ??
+      visible("[role='tab'][aria-selected='true']") ??
+      visible("button, input, [tabindex='0']");
     if (!(target instanceof HTMLElement)) return;
     event.preventDefault();
     target.focus();
