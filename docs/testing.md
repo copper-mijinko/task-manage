@@ -27,6 +27,7 @@ Electron アプリ全体を起動して確認する。
 
 | ファイル | 対象 |
 | --- | --- |
+| `core-boundary.test.js` | `core/` の依存の境界：`core/` のファイルが Electron やアプリ側（`electron/`・`src/`）を読み込まず、Node の標準モジュールと許可したパッケージ（`marked`）と `core/` の中だけを使うこと |
 | `workspace-graph-engine.test.js` | `core/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
 | `markdown-format.test.js` | `core/store/frontmatter.js` / `node-file.js`：frontmatter とノードのファイルの往復（親の並び順・辺のアーカイブ・本文に水平線・未知のキーの保持・誤った値の扱い） |
 | `markdown-loader.test.js` | `core/store/loader.js`：フォルダーからグラフの組み立てと読み込み時の修復（id の重複・親の欠落・到達不能・旧メモ・旧形式の各書き方） |
