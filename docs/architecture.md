@@ -505,7 +505,7 @@ capture phase を選ぶ理由は、CodeMirror / Quill が自前のキーマッ�
 - 辺のアーカイブ: `archive-edge` でその親の下からだけ片付ける（多親ノードの一部の出現だけを隠す）
 - どちらも子孫へは伝播しない。表示時に祖先がアーカイブ済みなら子孫も隠れる
 - `show_archived`（`@stores/ui`、スコープごとに `meta.json` へ保存）が表示の足切りを担う
-- 完了・キャンセルしたノードも同じ形の `show_completed` で既定は隠す。ツリーグリッドの `filtered` が `stripSettledNodes`（`tree_control.ts`）で取り除き、隠した数を `hiddenSettledCount` で出す。完了にした直後のノードは `update` / `updateMany` が通知の間だけ残す
+- 完了・キャンセルしたノードも同じ形の `show_completed` で既定は隠す。ツリーグリッドの `filtered` が `stripSettledNodes`（`tree_control.ts`）で取り除き、隠した数を `hiddenSettledCount` で出す。完了にした直後のノードは `update` / `updateMany` が通知の間だけ残す。絞り込み中に追加したノードは `pinnedIds` に入れ、`filterTree` の `keepIds` で条件に合わなくても残す（絞り込みを外すと空にする）
 
 #### 操作の振り分け
 

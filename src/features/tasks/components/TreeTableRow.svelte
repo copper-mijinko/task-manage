@@ -38,6 +38,7 @@
 `id` 属性は最初の行にだけ付ける（重複 id を作らないため）。他の行は
 `data-node-id` で引ける。
    * @property {any} [sharedPlaces] - このノードが置かれている場所（親の名前）。2 つ以上なら共有ノード。
+   * @property {boolean} [outsideFilter] - 絞り込み中に追加したので、条件に合わなくても表示している行。
    * @property {boolean} [isEchoRow] - いま操作している行と同じノードを指す、別の親の下の行。選択はノード単位
 なので多親ノードを選ぶと出現がすべて選択色になるが、「同じものがここにも
 ある」ことと「いま触っている行」は別物なので、こちらは弱く表示する。
@@ -90,6 +91,7 @@
     isTabStop = false,
     isPrimaryOccurrence = true,
     sharedPlaces = [],
+    outsideFilter = false,
     isEchoRow = false,
     isDark = false,
     canDrop = () => false,
@@ -615,6 +617,15 @@
             isMenuOpen = open;
           }}
         />
+        {#if outsideFilter}
+          <!-- 絞り込み中に追加した行。条件に合わなくても、解除するまで見せておく。 -->
+          <span
+            class="OutsideFilter"
+            data-testid={"outside-filter-" + id}
+            title="絞り込みの条件に合いませんが、追加したので表示しています。絞り込みを解除すると普通の行に戻ります"
+            >絞り込み外</span
+          >
+        {/if}
       {:else if header.name == "status"}
         <StatusSelect
           status={data[header.name]}
@@ -987,6 +998,19 @@
 
   /* 件数バッジ。0 は控えめなダッシュにして、中身のある行だけが目に入る
      ようにする（期限日の色付けと同じ「必要なものだけ目立たせる」方針）。 */
+  /* `.TableData span`（flex:1）より強く指定しないと、名前を押し出す。 */
+  .TableData .OutsideFilter {
+    flex: 0 0 auto;
+    display: inline-block;
+    margin-left: var(--sp1);
+    padding: 0 var(--sp1);
+    border: 1px solid var(--border-default, currentcolor);
+    border-radius: var(--shape-pill);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
   .CountBadge {
     display: inline-flex;
     align-items: center;

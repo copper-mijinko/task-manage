@@ -6,6 +6,7 @@
   const tree_data = application.tree;
   const filtered_data = application.filtered;
   const hidden_settled_count = application.hiddenSettledCount;
+  const pinned_ids = application.pinnedIds;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import TreeTableHeader from "@features/tasks/components/TreeTableHeader.svelte";
@@ -1543,6 +1544,7 @@
           inheritedDueDate={inheritedDueDateMap.get(row.path) ?? ""}
           nodePath={nodePathMap.get(row.path) ?? ""}
           sharedPlaces={occurrenceIndex.get(row.id) ?? []}
+          outsideFilter={$pinned_ids.has(row.id)}
           lineNumber={lineNumberMap.get(row.path) ?? 0}
           isTabStop={row.path === tabStopRowPath}
           isEchoRow={row.id === activeRowId && row.path !== $active_row_path}

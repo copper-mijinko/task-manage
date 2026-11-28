@@ -61,9 +61,17 @@ function hidesSettled(filters, completed) {
  * @param {any} filters
  * @param {boolean} archived
  * @param {string | null} tag
- * @param {{ completed?: boolean, keep?: Set<string> }} [options]
+ * `pinned` は絞り込みの条件に合わなくても残すノード（絞り込み中に追加したもの）。
+ *
+ * @param {{ completed?: boolean, keep?: Set<string>, pinned?: Set<string> }} [options]
  */
-function filterProject(project, filters, archived, tag, { completed = true, keep } = {}) {
+function filterProject(
+  project,
+  filters,
+  archived,
+  tag,
+  { completed = true, keep, pinned = new Set() } = {}
+) {
   if (!project) return { node: undefined, hiddenSettled: new Set() };
   let node = archived ? project.data : stripArchivedNodes(project.data);
   let hiddenSettled = new Set();
@@ -76,13 +84,14 @@ function filterProject(project, filters, archived, tag, { completed = true, keep
     const prune = (item) => {
       const children = item.children.map(prune).filter(Boolean);
       return children.length ||
+        pinned.has(item.id) ||
         item.data.tags.some((value) => value.toLowerCase() === tag.toLowerCase())
         ? { ...item, children }
         : null;
     };
     node = prune(node);
   }
-  return { node: node ? filterTree(node, filters) : null, hiddenSettled };
+  return { node: node ? filterTree(node, filters, [], pinned) : null, hiddenSettled };
 }
 
 /**
@@ -112,12 +121,19 @@ export function createTreeGridApplication(workspacePath) {
    * 片付いたのかを見せてから隠す（いきなり消えると、何が起きたか分からない）。
    */
   const lingering = writable(new Set());
+  /**
+   * 絞り込み中に追加したノード。条件に合わなくても、絞り込みを解除するまで
+   * 一覧に残す（追加したとたんに消えると、どこへ行ったか分からず名前も
+   * 入れられない）。行には「絞り込み外」の印を付ける。
+   */
+  const pinned = writable(new Set());
   const projected = derived(
-    [tree, filter, sort_state, show_archived, active_tag, show_completed, lingering],
-    ([project, filters, sort, archived, tag, completed, keep]) => {
+    [tree, filter, sort_state, show_archived, active_tag, show_completed, lingering, pinned],
+    ([project, filters, sort, archived, tag, completed, keep, pinnedIds]) => {
       const { node, hiddenSettled } = filterProject(project, filters, archived, tag, {
         completed,
         keep,
+        pinned: pinnedIds,
       });
       return { node: node ? sortTree(node, sort) : node, hiddenSettled };
     }
@@ -141,7 +157,22 @@ export function createTreeGridApplication(workspacePath) {
         ms
       );
   }
-  const stopClearingLingering = scope.subscribe(() => lingering.set(new Set()));
+  const stopClearingLingering = scope.subscribe(() => {
+    lingering.set(new Set());
+    pinned.set(new Set());
+  });
+  /** 絞り込み（タグを含む）を何か掛けているか。 */
+  const filtering = () =>
+    Boolean(get(active_tag)) ||
+    Object.entries(get(filter) ?? {}).some(
+      ([key, value]) => key !== "search_memo" && Array.isArray(value) && value.length > 0
+    );
+  // 絞り込みをすべて外したら、残していたノードも普通の行に戻す。
+  const stopClearingPinned = derived([filter, active_tag], () => filtering()).subscribe(
+    (active) => {
+      if (!active && get(pinned).size) pinned.set(new Set());
+    }
+  );
   /** 隠している終わったノードの数（一覧の下に出す）。 */
   const hiddenSettledCount = derived(projected, (value) => value.hiddenSettled.size);
   const records = derived(workspace_graph, (graph) => graph?.nodes || {});
@@ -307,6 +338,8 @@ export function createTreeGridApplication(workspacePath) {
       node: { name: "新しいノード" },
       order,
     });
+    if (result?.selectedNodeIds[0] && filtering())
+      pinned.update((set) => new Set(set).add(result.selectedNodeIds[0]));
     if (result?.selectedNodeIds[0]) {
       justCreated = {
         id: result.selectedNodeIds[0],
@@ -425,7 +458,7 @@ export function createTreeGridApplication(workspacePath) {
       filters,
       get(show_archived),
       get(active_tag),
-      { completed: get(show_completed), keep: get(lingering) }
+      { completed: get(show_completed), keep: get(lingering), pinned: get(pinned) }
     );
     const visiblePath = findPath(filteredRoot);
     if (!visiblePath)
@@ -504,6 +537,8 @@ export function createTreeGridApplication(workspacePath) {
     updateMany,
     /** 隠している終わったノードの数。 */
     hiddenSettledCount,
+    /** 絞り込み中に追加したので、条件に合わなくても残しているノード。 */
+    pinnedIds: pinned,
     /**
      * ノードの本文。読み込みでは本文を読まない（`bodyLoaded: false`）ので、開いたときに
      * 読む。本文を持っていればそれを返す。読めなければ `undefined`（呼ぶ側は、空の本文と
@@ -540,6 +575,7 @@ export function createTreeGridApplication(workspacePath) {
     canRedo: can_redo_graph,
     dispose: () => {
       stopClearingLingering();
+      stopClearingPinned();
       closed_row_paths.dispose();
     },
     workspacePath,

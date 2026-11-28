@@ -187,7 +187,10 @@ export function filterTree(
   // ルート呼び出し（既存の 2 引数呼び出し）では省略され空配列になる。
   // 再帰時のみ [...親の ancestorNames, 親自身の name] を渡して 1 階層ずつ伸ばす
   // ので、深さに比例した長さで止まり、無限に育つことはない。
-  ancestorNames: string[] = []
+  ancestorNames: string[] = [],
+  // 条件に合わなくても残すノード（絞り込み中に追加したばかりのもの）。
+  // 残すノードの祖先も、そこへの経路として残る。
+  keepIds: ReadonlySet<string> = new Set()
 ): TreeData | null | undefined {
   if (!tree || !filter) return tree;
 
@@ -284,7 +287,7 @@ export function filterTree(
     } else {
       // Otherwise filter recursively, extending the ancestor-name chain by
       // this node's own name so descendants can match on the full path.
-      const filteredChild = filterTree(child, filter, childAncestorNames);
+      const filteredChild = filterTree(child, filter, childAncestorNames, keepIds);
       if (filteredChild) {
         matchedChildren.push(filteredChild);
       }
@@ -292,7 +295,7 @@ export function filterTree(
   }
 
   // Determine the result
-  if (allFiltersMatch || matchedChildren.length > 0) {
+  if (allFiltersMatch || matchedChildren.length > 0 || keepIds.has(tree.id)) {
     const cloned = { ...tree, children: matchedChildren };
     return cloned;
   }

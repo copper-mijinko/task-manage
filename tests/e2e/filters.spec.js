@@ -192,3 +192,30 @@ test("completed nodes stay until their notice ends, then hide; the toggle is rem
     await expect(row(page, "work/spec")).toBeVisible();
   });
 });
+
+test("a node added while filtering stays visible, marked, until the filter is cleared", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await filterStatus(page, ["未着手"]);
+    await select(page, "root/work/spec");
+    await page.keyboard.press("Enter");
+    // 追加した行は条件（未着手）に合わないが、名前を入れられるよう残る。
+    const name = page.getByRole("textbox", { name: "新しいノードのノード名", exact: true });
+    await expect(name).toBeFocused();
+    await name.fill("Added while filtering");
+    await name.press("Enter");
+    const added = page.locator(".TableRow[data-row-path]").filter({
+      has: page.getByRole("textbox", { name: "Added while filteringのノード名", exact: true }),
+    });
+    await expect(added).toBeVisible();
+    await expect(added.getByText("絞り込み外")).toBeVisible();
+    // 条件に合わないほかの行は、今までどおり隠れたまま。
+    await expect(row(page, "root/work/build")).toHaveCount(0);
+
+    // 絞り込みを外すと、印は消えて普通の行になる。
+    await activeFilters(page).getByRole("button", { name: "すべてクリア" }).click();
+    await expect(added).toBeVisible();
+    await expect(added.getByText("絞り込み外")).toHaveCount(0);
+    await expect(row(page, "root/work/build")).toBeVisible();
+  });
+});
