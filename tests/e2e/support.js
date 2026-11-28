@@ -247,3 +247,11 @@ export async function overflow(page, item, role = "menuitem") {
 export async function saved(page) {
   await expect(page.getByRole("status").filter({ hasText: "保存済み" })).toBeVisible();
 }
+
+/**
+ * 詳細ペインの「概要」タブを開く（既定は「本文」タブ）。`scope` はページ・ウィンドウ・
+ * 詳細ペインのどれでもよい。
+ */
+export async function overview(scope) {
+  await scope.getByRole("tab", { name: "概要", exact: true }).click();
+}

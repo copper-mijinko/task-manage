@@ -364,6 +364,45 @@
     if (!readOnly) void startEdit("edit");
   }
 
+  /**
+   * プレビューから編集に入る（ダブルクリック・Enter）。以前は表示モードのメニューから
+   * 「編集」を選ぶ 2 手が要った。リンクやボタン、チェックボックスの上では入らない
+   * （それぞれの操作を優先する）。
+   */
+  /**
+   * プレビューをダブルクリック・Enter で編集に入れるようにする。キーボードでも入れるよう
+   * フォーカスを受け取れるようにする（読む場所なので、要素の役割は文書のまま）。
+   */
+  function editableFromPreview(node: HTMLElement, enabled: boolean) {
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === "Enter" && event.target === node) {
+        event.preventDefault();
+        editFromPreview(event);
+      }
+    };
+    const apply = (on: boolean) => {
+      if (on) node.tabIndex = 0;
+      else node.removeAttribute("tabindex");
+    };
+    apply(enabled);
+    node.addEventListener("dblclick", editFromPreview);
+    node.addEventListener("keydown", onKeydown);
+    return {
+      update: apply,
+      destroy() {
+        node.removeEventListener("dblclick", editFromPreview);
+        node.removeEventListener("keydown", onKeydown);
+      },
+    };
+  }
+
+  function editFromPreview(event: Event) {
+    if (readOnly) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("a, button, input, summary, select, textarea")) return;
+    void startEdit("edit");
+  }
+
   let imageInput: HTMLInputElement | undefined = $state();
   let imageTarget: EditorView | null = null;
   async function insertChosenImage(event: Event) {
@@ -1581,6 +1620,16 @@
         for (let offset = 0; offset < text.length; offset += 1) {
           const character = text[offset];
           if (character !== " " && character !== "\u3000") continue;
+          // 語と語の間の 1 つだけの半角スペースは出さない。和文と欧文の混じる文では
+          // 点だらけになって読みにくい。行末の空白と、続けて並ぶ空白（字下げなど）、
+          // 見分けにくい全角スペースだけを出す。
+          if (character === " ") {
+            const before = text[offset - 1];
+            const after = text[offset + 1];
+            const lone = before !== " " && after !== " ";
+            const trailing = after === undefined || after === "\n";
+            if (lone && !trailing) continue;
+          }
 
           const marker = createVisibleSpaceMarker(
             view,
@@ -1982,16 +2031,20 @@
 
   onMount(() => {
     if (readOnly) return;
-    void platform.getMetaData(MARKDOWN_LAYOUT_KEY).then((saved) => {
-      if (!saved || typeof saved !== "object") return;
+    void platform.getMetaData(MARKDOWN_LAYOUT_KEY).then((value) => {
+      const saved = value && typeof value === "object" ? value : {};
       const savedMode = (saved as { mode?: unknown }).mode;
       const savedPercent = (saved as { splitPercent?: unknown }).splitPercent;
       if (typeof savedPercent === "number" && Number.isFinite(savedPercent)) {
         applyMarkdownSplitPercent(savedPercent);
       }
-      if (savedMode === "edit" || savedMode === "split") {
-        // 復元なのでフォーカスは取らない。ツリーの矢印移動を奪わないため。
-        void startEdit(savedMode, false);
+      // 中身のある本文は、まず読む（プレビュー）。空の本文（作ったばかりのノードなど）は、
+      // すぐ書けるよう編集で開く。編集の形（編集 / 分割）は最後に選んだものを使う。
+      // 以前は最後に選んだモードをすべてのノードで引き継ぎ、プレビューのときは新しい
+      // ノードでも押してから書き始めていた。
+      if (!currentContent.trim()) {
+        // フォーカスは取らない。ツリーで名前を入れている最中などを奪わないため。
+        void startEdit(savedMode === "split" ? "split" : "edit", false);
       }
     });
   });
@@ -2660,8 +2713,17 @@
         </div>
       {/if}
       {#if hasRenderedContent}
-        <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-        <div class="preview" bind:this={previewEl}>{@html renderedHtml}</div>
+        <!-- 本文を読む場所だが、ダブルクリックと Enter で編集に入れる（editableFromPreview）。 -->
+        <div
+          class="preview"
+          bind:this={previewEl}
+          role="document"
+          aria-label={readOnly ? undefined : "本文（ダブルクリックか Enter で編集）"}
+          use:editableFromPreview={!readOnly}
+        >
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+          {@html renderedHtml}
+        </div>
       {:else if !readOnly}
         <!-- 空のときはここが「書き始める」ボタンそのもの。クリックでも
              Enter / Space でも編集モードに入る。 -->
@@ -3273,6 +3335,10 @@
     background-color: color-mix(in srgb, var(--theme-color-Main-light) 94%, black);
   }
 
+  .preview:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
   .preview {
     flex: 1 1 auto;
     min-height: 0;

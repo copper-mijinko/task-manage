@@ -76,8 +76,8 @@ Electron アプリ全体を起動して確認する。
 | --- | --- |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
 | `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知も見る） |
-| `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細 |
-| `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク） |
+| `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文） |
+| `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |
 | `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` | ナビゲーションと検索（ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |
 | `WorkspaceGraphViews.test.js` | グラフ／Finder ビュー（開発中） |
@@ -103,7 +103,7 @@ Electron アプリ全体を起動して確認する。
 などの浮いた層は除く）、画面外へのはみ出しを報告する。スクロールできる領域は
 送りながら調べる。新しい画面や状態を足したら `layout.spec.js` の巡回に加える。
 
-`support.js` は共通部品（一時ワークスペース、起動と後片付け、行や保存状態の操作）。ワークスペースは Markdown ファイルとして作り（`createWorkspace`）、`graphAt` / `graphOf` は、ディスクに書かれたファイルを読み直して確かめる。
+`support.js` は共通部品（一時ワークスペース、起動と後片付け、行や保存状態の操作）。詳細ペインの既定のタブは「本文」なので、概要の欄を操作するテストは先に `overview()` で「概要」タブを開く。ワークスペースは Markdown ファイルとして作り（`createWorkspace`）、`graphAt` / `graphOf` は、ディスクに書かれたファイルを読み直して確かめる。
 `run()` を通したテストは、画面で捕捉されない例外（`pageerror`）が 1 件でもあれば
 失敗する。操作が「何も起きない」だけで例外が出る不具合を見逃さないため。
 

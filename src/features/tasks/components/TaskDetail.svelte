@@ -77,10 +77,12 @@
 
   const detailDateStyle =
     "border: 0; padding: 0 var(--sp7) 0 var(--sp2); font-size: 0.75rem; background-color: transparent;";
-  let activeTab = $state("overview");
+  // 既定は本文。ノードを選ぶ目的の多くは中身を読む・書くことで、概要（状態・日付）は
+  // 一覧の列でも見える。以前は既定が概要で、書くたびに「本文」タブへ切り替えていた。
+  let activeTab = $state("body");
   let editingProperties = $state(false);
   let editingBody = $state(false);
-  let bodyVisited = $state(false);
+  let bodyVisited = $state(true);
   let memoEditor = $state();
   let detailMenu = $state(false);
   let detailTrigger;

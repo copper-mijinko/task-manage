@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { graphAt, writeWorkspaceFiles } from "./support.js";
+import { graphAt, writeWorkspaceFiles, overview } from "./support.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -243,6 +243,7 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
   try {
     const page = app.window;
     await select(page, "root/alpha");
+    await overview(page);
     await page.getByRole("button", { name: "所属先を追加", exact: true }).click();
     await page.getByRole("textbox", { name: "親ノードを追加", exact: true }).fill("review");
     await page.getByRole("listbox", { name: "親の候補" }).getByRole("option").first().click();
@@ -252,7 +253,8 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
     await expect.poll(() => graphOf(app).nodes.alpha.parents.map((p) => p.id)).toEqual(["root"]);
     await select(page, "root/alpha/shared");
     await page.getByRole("tab", { name: /添付/ }).click();
-    await page.locator('input[type="file"]').setInputFiles({
+    // 本文タブの画像の挿入にもファイルの入力があるので、添付タブの中に絞る。
+    await page.locator('#detail-panel-attachments input[type="file"]').setInputFiles({
       name: "notes.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("TreeGrid attachment"),
@@ -620,6 +622,7 @@ test("detail windows share canonical edits and history", async () => {
         detail.evaluate(() => document.documentElement.classList.contains("density-compact"))
       )
       .toBe(true);
+    await overview(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).fill("window edit");
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -640,6 +643,7 @@ test("shared node edits, atomic bulk undo and graph persistence across restart",
   try {
     const page = app.window;
     await select(page, "root/beta/shared");
+    await overview(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("updated shared");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -784,6 +788,7 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
     await expect(page.locator(".detail-header h2")).toHaveText("shared");
     await page.getByRole("button", { name: "進む", exact: true }).click();
     await expect(page.locator(".detail-header h2")).toHaveText("alpha");
+    await overview(page);
     await select(page, "alpha/review");
     const labels = page.locator(".detail-label");
     const positions = await labels.evaluateAll((nodes) =>
@@ -823,6 +828,7 @@ test("drop copy preserves source edges and creates an independently editable sub
     expect(copy.parents.some((p) => p.id === "beta")).toBe(true);
     expect(graphOf(app).nodes.shared).toEqual(original);
     await select(page, `root/beta/${copy.id}`);
+    await overview(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("Independent copy");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();

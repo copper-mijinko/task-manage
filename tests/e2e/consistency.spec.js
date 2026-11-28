@@ -15,6 +15,7 @@ import {
   run,
   saved,
   select,
+  overview,
 } from "./support.js";
 
 /** 表示上の「値なし」をそろえる（行は「—」、詳細は「未設定」）。 */
@@ -139,6 +140,7 @@ test("tree row, detail pane, Gantt, sidebar and file agree through edits, undo a
     await page.getByRole("option", { name: "進行中", exact: true }).click();
     // 詳細で開始日を入れる → 行とガント（期限だけ → 期間）が追従する。
     const detail = page.getByRole("region", { name: "ノード詳細" });
+    await overview(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByLabel("開始日", { exact: true }).fill("2026-10-02");
     await expect.poll(() => graphOf(app).nodes.spec.startDate).toBe("2026-10-02");
@@ -338,6 +340,7 @@ test("a node shown under two parents, the Inbox badge and the detail window stay
     await page.getByRole("menuitem", { name: "別Windowで開く", exact: true }).click();
     const detailWindow = await opened;
     const other = detailWindow.getByRole("region", { name: "ノード詳細" });
+    await overview(other);
     await other.getByRole("button", { name: "編集", exact: true }).click();
     await other.getByRole("textbox", { name: "ノード名", exact: true }).fill("Shared 2");
     await other.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -371,6 +374,7 @@ test("the parent list in the detail pane lays out name, current-path chip and me
   await run(createWorkspace(), async (app) => {
     const page = app.window;
     await select(page, "root/work/spec");
+    await overview(page);
     const location = page
       .getByRole("region", { name: "所属する場所" })
       .locator(".parent-location")

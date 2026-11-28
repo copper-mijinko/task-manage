@@ -69,13 +69,15 @@ describe("TaskDetail", () => {
     expect(screen.getByText("ノードを選択してください")).toBeInTheDocument();
   });
 
-  test("starts with a reading overview and loads the body on demand", async () => {
+  // 既定のタブは本文（ノードを選ぶ目的の多くは中身を読む・書くこと）。
+  test("opens on the body tab, and the overview is one tab away", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
-    expect(screen.getByRole("tab", { name: "概要" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByTestId("memo-stub")).toBeNull();
-    await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
+    expect(screen.getByRole("tab", { name: "本文" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("memo-stub")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
+    expect(screen.getByRole("tab", { name: "概要" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "概要" })).toBeVisible();
   });
 
   test("opens the selected task detail from the card header action", async () => {
@@ -223,6 +225,7 @@ describe("TaskDetail", () => {
   test("edits task detail fields independent of visible table columns", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
+    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     await fireEvent.click(screen.getByRole("button", { name: "編集", exact: true }));
 
     await fireEvent.input(screen.getByLabelText("ノード名"), {
@@ -403,6 +406,7 @@ describe("TaskDetail", () => {
   test("プロジェクトを切り替えたあとに、前のプロジェクトでの名前の変更を適用しない", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
+    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     await fireEvent.click(screen.getByRole("button", { name: "編集", exact: true }));
     await fireEvent.input(screen.getByLabelText("ノード名"), {
       target: { value: "Typed before switching" },
