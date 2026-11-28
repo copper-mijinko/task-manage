@@ -632,6 +632,22 @@ describe("workspace graph persistence", () => {
       ).resolves.toMatch(/note-3\.txt$/);
     });
 
+    it("gives the node's attachment folder, creating it when it does not exist yet", async () => {
+      projectFixture(tempDir);
+      await graphStore.readWorkspaceGraph(tempDir);
+      const dir = await graphStore.nodeAssetFolder(tempDir, "task-a");
+      expect(dir).toMatch(/attachments$/);
+      expect(fs.statSync(dir).isDirectory()).toBe(true);
+      // ノードのフォルダーの中にある（添付を保存する場所と同じ）。
+      const saved = await graphStore.saveNodeAsset(tempDir, "task-a", "x.txt", Buffer.from("x"));
+      expect(fs.existsSync(path.join(dir, saved.relativePath.replace("./attachments/", "")))).toBe(
+        true
+      );
+      await expect(graphStore.nodeAssetFolder(tempDir, "no-such-node")).rejects.toThrow(
+        "Unknown node"
+      );
+    });
+
     it("refuses to read outside the node's folder", async () => {
       projectFixture(tempDir);
       await graphStore.readWorkspaceGraph(tempDir);

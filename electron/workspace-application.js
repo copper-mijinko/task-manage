@@ -5,7 +5,15 @@
  * 操作の結果は、グラフ全体ではなく差分（変わったノードだけ）で返す。画面は
  * 持っているグラフにそれを当てる（`docs/architecture.md` の「差分で伝える」）。
  */
-function createWorkspaceApplication({ authorize, initialize, repository, publish, openAsset }) {
+function createWorkspaceApplication({
+  authorize,
+  initialize,
+  repository,
+  publish,
+  openAsset,
+  openFolder,
+  revealFile,
+}) {
   async function prepare(workspacePath) {
     await authorize(workspacePath);
     return initialize(workspacePath);
@@ -65,6 +73,20 @@ function createWorkspaceApplication({ authorize, initialize, repository, publish
       await prepare(workspacePath);
       const resolved = await repository.resolveNodeAsset(workspacePath, nodeId, relativePath);
       await openAsset(resolved, chooseProgram === true);
+    },
+    /**
+     * ノードの添付のフォルダーを OS のファイルマネージャーで開く。`relativePath` を
+     * 渡すと、そのファイルを選んだ状態で開く。どちらもノードのフォルダーの外は開かない。
+     */
+    async openAssetFolder({ workspacePath, nodeId, relativePath }) {
+      await prepare(workspacePath);
+      if (relativePath) {
+        const resolved = await repository.resolveNodeAsset(workspacePath, nodeId, relativePath);
+        await revealFile(resolved);
+        return { success: true };
+      }
+      const dir = await repository.nodeAssetFolder(workspacePath, nodeId, "attachment");
+      return openFolder(dir);
     },
   };
 }

@@ -379,7 +379,57 @@
     if (result?.error) showNotice(result.error);
   }
   let attachments = $derived(node ? (node.data["attachments"] ?? []) : []);
+  let attachmentsField = $state();
+  let fileDragOver = $state(false);
+  /**
+   * 詳細ペインのどこにファイルを落としても添付にする。以前は「添付」タブの欄の中
+   * だけが受け口で、ほかの場所に落とすと何も起きなかった。
+   * 本文の編集欄（画像を貼る）と添付欄（自分で受け取る）の上では、それぞれに任せる。
+   */
+  function detailFileDrop(element) {
+    const hasFiles = (event) =>
+      Boolean(event.dataTransfer) && Array.from(event.dataTransfer.types ?? []).includes("Files");
+    const handledElsewhere = (event) =>
+      event.target instanceof Element &&
+      Boolean(event.target.closest(".cm-editor, .ql-editor, [data-testid='task-attachments']"));
+    const accepts = (event) => hasFiles(event) && !handledElsewhere(event) && canDropFiles;
+    const onDragOver = (event) => {
+      if (!accepts(event)) {
+        fileDragOver = false;
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      fileDragOver = true;
+    };
+    const onDragLeave = (event) => {
+      if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
+      fileDragOver = false;
+    };
+    const onDrop = async (event) => {
+      fileDragOver = false;
+      if (!accepts(event)) return;
+      event.preventDefault();
+      const count = await attachmentsField?.addFiles(event.dataTransfer.files);
+      if (count > 0 && activeTab !== "attachments")
+        showNotice(`${count} 件を添付しました`, {
+          actionLabel: "添付を見る",
+          action: () => changeTab("attachments"),
+        });
+    };
+    element.addEventListener("dragover", onDragOver);
+    element.addEventListener("dragleave", onDragLeave);
+    element.addEventListener("drop", onDrop);
+    return {
+      destroy() {
+        element.removeEventListener("dragover", onDragOver);
+        element.removeEventListener("dragleave", onDragLeave);
+        element.removeEventListener("drop", onDrop);
+      },
+    };
+  }
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
+  let canDropFiles = $derived(Boolean(node) && !isArchived);
   let isDark = $derived($theme === "dark");
   /** 動かせない・片付けられないノードの理由（メニューの無効な項目に出す）。 */
   let protectedReason = $derived(
@@ -465,7 +515,12 @@
 </script>
 
 {#if is_selected && node}
-  <section class="node-detail" aria-label="ノード詳細">
+  <section
+    class="node-detail"
+    class:FileDragOver={fileDragOver}
+    aria-label="ノード詳細"
+    use:detailFileDrop
+  >
     <header class="detail-header">
       <h2>{cardTitle}</h2>
       <div class="task-detail-actions">
@@ -749,7 +804,12 @@
         aria-labelledby="detail-tab-attachments"
         hidden={activeTab !== "attachments"}
       >
-        <TaskAttachments {attachments} readOnly={isArchived} taskId={$table_selected_id ?? null} />
+        <TaskAttachments
+          bind:this={attachmentsField}
+          {attachments}
+          readOnly={isArchived}
+          taskId={$table_selected_id ?? null}
+        />
       </div>
 
       <div
@@ -882,7 +942,27 @@
   :global(.density-compact) .node-detail {
     border-radius: 0;
   }
+  /* ファイルを持って詳細ペインの上に来たら、どこに落としても添付になることを示す。 */
+  .node-detail.FileDragOver {
+    outline: 2px dashed var(--accent-fg);
+    outline-offset: -4px;
+  }
+  .node-detail.FileDragOver::after {
+    content: "ここに落とすと添付します";
+    position: absolute;
+    left: 50%;
+    bottom: var(--sp4);
+    transform: translateX(-50%);
+    padding: var(--sp1) var(--sp3);
+    border-radius: var(--shape-pill);
+    background-color: var(--accent-emphasis);
+    color: var(--accent-on-emphasis);
+    font-size: var(--font-label-md);
+    pointer-events: none;
+    z-index: 5;
+  }
   .node-detail {
+    position: relative;
     border-radius: var(--shape-lg);
     box-shadow: var(--elevation-1);
     overflow: hidden;

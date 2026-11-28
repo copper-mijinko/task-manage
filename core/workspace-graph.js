@@ -505,6 +505,23 @@ async function resolveNodeAsset(workspacePath, nodeId, relativePath) {
   return real;
 }
 
+/**
+ * ノードの添付（または画像）のフォルダーの、ディスク上の場所。まだ無ければ作る
+ * （「フォルダを開く」を押したときに、空でも開けるように）。
+ */
+async function nodeAssetFolder(workspacePath, nodeId, kind = "attachment") {
+  const { location } = await enqueue(workspacePath, async () => {
+    const state = await getState(workspacePath);
+    if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
+    return { location: state.locations.get(nodeId) };
+  });
+  if (!location) throw new Error("Unknown node");
+  const folder = ASSET_KINDS[kind] ?? ASSET_KINDS.attachment;
+  const dir = path.join(absolute(workspacePath, location), folder);
+  await fs.promises.mkdir(dir, { recursive: true });
+  return dir;
+}
+
 /** 書き込み待ちのグラフ操作があるか。 */
 function hasPendingWrites() {
   return queues.size > 0;
@@ -539,6 +556,7 @@ module.exports = {
   redoWorkspaceGraph: (workspacePath, revision) => changeHistory(workspacePath, "redo", revision),
   saveNodeAsset,
   resolveNodeAsset,
+  nodeAssetFolder,
   hasPendingWrites,
   whenIdle,
   isWorkspaceFolder,

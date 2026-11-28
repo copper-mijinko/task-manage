@@ -35,9 +35,9 @@ Electron アプリ全体を起動して確認する。
 | `convert-legacy.test.js` | 旧形式の変換（一時機能）: 単一の `memo` を親の本文へ移すこと、複数メモ・名前付き・親に本文ありは移さないこと、元のフォルダーを変更しないこと、書き出し先の検証 |
 | `self-write-detection.test.js` | 自分の書き込みを外での変更と取り違えないこと: 編集・本文の編集・元に戻す・やり直し・削除の取り消しを続けても止まらず、元に戻したあとに外で変えられたファイルは止まること |
 | `early-read.test.js` | `electron/early-read.js`：起動の最初にワークスペースを読み始める |
-| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・パスの脱出拒否 |
+| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・添付のフォルダー・パスの脱出拒否 |
 | `workspace-graph-migration.test.js` | `core/store/migrate-graph-json.js`：旧 `graph-v1.json` から Markdown への一度きりの変換（本文・画像・添付・旧フォルダーの退避・途中で止まった場合の再開） |
-| `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知・読み直し |
+| `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知・読み直し・添付を開く / 添付のフォルダーを開く（認可のあとだけ） |
 | `ipc-security.test.js` | `electron/ipc-security.js`：外部 URL とワークスペースパスの検証 |
 | `window-state.test.js` | `electron/window-state.js`：ウィンドウ状態の正規化・保存・復元 |
 | `performance-metrics.test.js` / `event-loop-probe.test.js` | 計測まわり |
@@ -77,7 +77,7 @@ Electron アプリ全体を起動して確認する。
 | --- | --- |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
 | `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知も見る） |
-| `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文） |
+| `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |
 | `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` | ナビゲーションと検索（ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |

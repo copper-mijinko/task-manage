@@ -106,6 +106,25 @@ describe("TaskDetail", () => {
     expect(get(notice)?.message).toBe("「No such node」という名前のノードは見つかりません");
   });
 
+  // 詳細ペインのどこに落としても添付になる（添付タブを開いていなくても）。
+  test("dropping a file anywhere on the detail pane attaches it", async () => {
+    table_selected_id.set("task-1");
+    await renderDetail();
+    const pane = screen.getByRole("region", { name: "ノード詳細" });
+    const file = new File(["hello"], "dropped.txt", { type: "text/plain" });
+    const dataTransfer = { types: ["Files"], files: [file], dropEffect: "none" };
+
+    await fireEvent.dragOver(pane, { dataTransfer });
+    expect(pane).toHaveClass("FileDragOver");
+    await fireEvent.drop(pane, { dataTransfer });
+    await settle();
+
+    expect(backend.node("task-1").attachments.map((item) => item.name)).toEqual(["dropped.txt"]);
+    expect(pane).not.toHaveClass("FileDragOver");
+    expect(get(notice)?.message).toBe("1 件を添付しました");
+    expect(get(notice)?.actionLabel).toBe("添付を見る");
+  });
+
   test("opens the selected task detail from the card header action", async () => {
     table_selected_id.set("task-2");
     await renderDetail();

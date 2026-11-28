@@ -845,5 +845,12 @@ export function createTreeGridApplication(workspacePath) {
       (await platform.wsResolveGraphAsset(workspacePath, id, path)).url,
     openAsset: (id, path, chooseProgram = false) =>
       platform.wsOpenGraphAsset(workspacePath, id, path, chooseProgram),
+    /** 添付のフォルダーを開く。`path` を渡すと、そのファイルを選んだ状態で開く。 */
+    openAssetFolder: async (id, path) => {
+      const result = await platform.wsOpenGraphAssetFolder(workspacePath, id, path);
+      if (result && result.success === false)
+        throw new Error(result.error || "フォルダーを開けませんでした");
+      return result;
+    },
   };
 }

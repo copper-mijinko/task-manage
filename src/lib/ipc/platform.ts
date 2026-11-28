@@ -300,6 +300,17 @@ export function wsResolveGraphAsset(
   return fn(workspacePath, nodeId, relativePath);
 }
 
+/** ノードの添付のフォルダーを開く（`relativePath` を渡すと、そのファイルを選んだ状態で）。 */
+export function wsOpenGraphAssetFolder(
+  workspacePath: string,
+  nodeId: string,
+  relativePath?: string
+): Promise<{ success: boolean; error?: string }> {
+  const fn = api()?.wsOpenGraphAssetFolder;
+  if (!fn) return Promise.reject(new Error("Workspace graph asset API unavailable"));
+  return fn(workspacePath, nodeId, relativePath);
+}
+
 export function wsOpenGraphAsset(
   workspacePath: string,
   nodeId: string,
