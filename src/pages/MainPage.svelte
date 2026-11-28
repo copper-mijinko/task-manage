@@ -566,6 +566,21 @@
         ($tree_data?.data && $table_selected_id === $tree_data.data.id))
     )
   );
+  /**
+   * 動かせない・片付けられない行を選んでいるときの理由。ボタンが無効になるだけで
+   * 理由が出ないと、なぜ押せないのか分からない（Inbox を選んだときなど）。
+   */
+  let protectedReason = $derived.by(() => {
+    if (isMultiSelect || !$table_selected_id) return "";
+    const id = $table_selected_id;
+    if (application.isInbox(id))
+      return "Inbox は移動・アーカイブできません（中のノードはできます）";
+    if ($workspaceNavigation?.rootId === id)
+      return "ワークスペースのいちばん上は移動・アーカイブできません";
+    if ($tree_data?.data && id === $tree_data.data.id)
+      return "いま開いている範囲のいちばん上は移動・アーカイブできません";
+    return "";
+  });
   let selectionTreeCapabilities = $derived(
     (() => {
       const unavailable = { moveUp: false, moveDown: false, indent: false, outdent: false };
@@ -888,7 +903,7 @@
                   tooltipContent={!hasRemoveTarget
                     ? "アーカイブするノードを選択してください"
                     : anchorIsRoot
-                      ? "プロジェクトルートはアーカイブできません"
+                      ? protectedReason || "このノードはアーカイブできません"
                       : isMultiSelect
                         ? `${selectionSize}件を削除（アーカイブ／完全削除を自動振り分け） (Delete)`
                         : anchorIsArchived
@@ -949,7 +964,7 @@
                     ? canMultiSiblingMove
                       ? `${selectionSize}件 上に移動`
                       : "同じ親の連続した兄弟のみ移動できます"
-                    : "上に移動 (Alt+↑)"}
+                    : protectedReason || "上に移動 (Alt+↑)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 上に移動` : "上に移動"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -972,7 +987,7 @@
                     ? canMultiSiblingMove
                       ? `${selectionSize}件 下に移動`
                       : "同じ親の連続した兄弟のみ移動できます"
-                    : "下に移動 (Alt+↓)"}
+                    : protectedReason || "下に移動 (Alt+↓)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 下に移動` : "下に移動"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -997,7 +1012,7 @@
                       : canMultiTreeOp
                         ? "これ以上アウトデントできません"
                         : "同じ親の兄弟のみアウトデントできます"
-                    : "アウトデント (Shift+Tab)"}
+                    : protectedReason || "アウトデント (Shift+Tab)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 アウトデント` : "アウトデント"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -1020,7 +1035,7 @@
                     ? canMultiTreeOp
                       ? `${selectionSize}件 インデント`
                       : "同じ親の兄弟のみインデントできます"
-                    : "インデント (Tab)"}
+                    : protectedReason || "インデント (Tab)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 インデント` : "インデント"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}

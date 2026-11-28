@@ -10,6 +10,7 @@
     workspaceNavigation,
   } from "@features/workspace/application/workspace";
   import { onDestroy, tick } from "svelte";
+  import { inbox_count } from "@features/inbox/stores/inbox";
   import { slide } from "svelte/transition";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   let projectMenu = $state(null);
@@ -308,7 +309,17 @@
     if (workspace_open_error_timer) clearTimeout(workspace_open_error_timer);
   });
 
-  let workspaceProjects = $derived($workspaceNavigation?.scopes ?? []);
+  /** Inbox はプロジェクトの一覧から外し、専用の行に出す。 */
+  let inboxScope = $derived(
+    ($workspaceNavigation?.scopes ?? []).find(
+      (scope) => scope.rootId === $workspaceNavigation?.inboxId
+    )
+  );
+  let workspaceProjects = $derived(
+    ($workspaceNavigation?.scopes ?? []).filter(
+      (scope) => scope.rootId !== $workspaceNavigation?.inboxId
+    )
+  );
   let activeWorkspaceName = $derived(
     $workspace_store.workspaces.find((w) => w.path === $workspace_store.activeWorkspacePath)
       ?.label ??
@@ -451,6 +462,43 @@
       </svg>
     </button>
   </div>
+  {#if inboxScope}
+    <!-- Inbox は「とりあえず入れる」専用の場所。プロジェクトと並べず、アイコンと
+         未整理の件数を付けて、ワークスペースの直下に置く。 -->
+    <div
+      class="MenuRow InboxRow"
+      class:Selected={inboxScope.rootId === $selected_id && $selected_type === "WorkspaceProject"}
+    >
+      <button
+        type="button"
+        class="ItemButton"
+        aria-label={$inbox_count > 0 ? `Inbox（未整理 ${$inbox_count} 件）` : "Inbox"}
+        onclick={() => selectWorkspaceProject(inboxScope)}
+      >
+        <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M3 12H8L9.5 14H14.5L16 12H21"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="ItemText TextOverFlow">{inboxScope.name}</span>
+        {#if $inbox_count > 0}
+          <span class="SubsectionCount InboxCount">{$inbox_count}</span>
+        {/if}
+      </button>
+    </div>
+  {/if}
   {#if workspace_open_error}
     <div class="WorkspaceOpenError" role="alert">{workspace_open_error}</div>
   {/if}
@@ -770,6 +818,18 @@
   }
   .WorkspaceRow {
     gap: var(--sp1);
+  }
+  /* 項目の文字の位置はそろえたまま、アイコンを見出しのアイコンの列に置く。 */
+  .RowIcon {
+    position: absolute;
+    left: var(--menu-pad-x);
+    width: var(--menu-icon);
+    height: var(--menu-icon);
+    color: var(--accent-fg);
+  }
+  .InboxCount {
+    margin-left: auto;
+    margin-right: var(--sp1);
   }
   .ItemButton,
   .ProjectSelectButton {

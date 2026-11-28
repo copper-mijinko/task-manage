@@ -354,6 +354,14 @@
   let attachments = $derived(node ? (node.data["attachments"] ?? []) : []);
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
   let isDark = $derived($theme === "dark");
+  /** 動かせない・片付けられないノードの理由（メニューの無効な項目に出す）。 */
+  let protectedReason = $derived(
+    node && application.isProtected(node.id)
+      ? application.isInbox(node.id)
+        ? "Inbox は移動・アーカイブできません（中のノードはできます）"
+        : "ワークスペースのいちばん上は移動・アーカイブできません"
+      : ""
+  );
   let detailMenuItems = $derived([
     ...(node
       ? [
@@ -361,6 +369,7 @@
             title: "移動…",
             action: "move",
             disabled: isArchived || application.isProtected(node.id),
+            disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
           },
           { title: "コピー先を指定", action: "copy", disabled: isArchived },
           ...(isArchived
@@ -376,6 +385,7 @@
             title: isArchived ? "完全削除…" : "アーカイブ",
             action: "danger",
             disabled: application.isProtected(node.id),
+            disabledReason: protectedReason,
           },
         ]
       : []),

@@ -819,13 +819,18 @@
 
   /* Inbox quick-capture trigger sits just before the right group so it stays
      visually close to the page-search field (both are "input affordances"). */
+  /* 件数はアイコンの横に並べる。以前はアイコンの右上に重ねていて、
+     アイコンの半分が隠れていた。 */
   .InboxBtn {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--tap-min);
+    gap: var(--sp1);
+    min-width: var(--tap-min);
     height: var(--tap-min);
+    padding: 0 var(--sp1);
+    box-sizing: border-box;
     flex-shrink: 0;
     border: 1px solid transparent;
     border-radius: var(--shape-sm);
@@ -864,9 +869,6 @@
      文字サイズも 0.4875rem（7.8px）ではトークン最小の 11px を下回っていて
      読めなかったので --font-label-sm に揃える。 */
   .InboxBtnBadge {
-    position: absolute;
-    top: -4px;
-    right: -4px;
     min-width: 0.9375rem;
     height: 0.9375rem;
     padding: 0 0.225rem;

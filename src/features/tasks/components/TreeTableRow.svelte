@@ -560,6 +560,32 @@
             </svg>
             <span class="SharedMarkCount">{sharedPlaces.length}</span>
           </span>
+        {:else if application.isInbox(id)}
+          <!-- Inbox は入れたものの置き場で、ほかのノードと役割が違う。印でも分ける。 -->
+          <span
+            class="SharedMarkSingle InboxMark"
+            role="img"
+            aria-label="Inbox"
+            title="Inbox：とりあえず入れておく場所"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M3 12H8L9.5 14H14.5L16 12H21"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
         {:else}
           <span
             class="SharedMarkSingle"
@@ -1102,6 +1128,10 @@
     display: flex;
     justify-content: center;
     align-items: center;
+  }
+  .TableData .SharedMarkSingle.InboxMark {
+    color: var(--accent-fg);
+    opacity: 1;
   }
   /* 共有の印。`.TableData span`（flex:1 / 中央寄せ）の共通ルールより強く
      指定しないと、セルの半分を占めて名前を押し出してしまう。 */

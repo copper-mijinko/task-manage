@@ -533,6 +533,7 @@ export function createTreeGridApplication(workspacePath) {
     filtered,
     records,
     isProtected: (id) => id === graphNow()?.rootId || id === graphNow()?.inboxId,
+    isInbox: (id) => Boolean(id) && id === graphNow()?.inboxId,
     update,
     updateMany,
     /** 隠している終わったノードの数。 */

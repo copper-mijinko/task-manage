@@ -64,6 +64,35 @@ describe("MenuList project list", () => {
     expect(get(sidebarCollapsed)).toBe(true);
   });
 
+  // Inbox はプロジェクトの一覧に混ぜず、アイコンと未整理の件数付きの専用の行に出す。
+  test("Inbox has its own row with its count, outside the project list", async () => {
+    backend = installGraphBackend(
+      graphFromTree(
+        [
+          { id: "workspace-alpha", data: { name: "Workspace Alpha" }, children: [] },
+          {
+            id: "inbox",
+            data: { name: "Inbox" },
+            children: [{ id: "idea", data: { name: "Idea" }, children: [] }],
+          },
+        ],
+        { inboxId: "inbox" }
+      )
+    );
+    workspace_store.set({
+      workspaces: [{ path: TEST_WORKSPACE, label: "Workspace" }],
+      activeWorkspacePath: TEST_WORKSPACE,
+    });
+    await workspace_graph_store.load(TEST_WORKSPACE);
+    render(MenuList);
+
+    const list = document.getElementById("workspace-project-list");
+    expect(within(list).queryByText("Inbox")).toBeNull();
+    expect(within(list).getByText("Workspace Alpha")).toBeInTheDocument();
+    await fireEvent.click(await screen.findByRole("button", { name: "Inbox（未整理 1 件）" }));
+    expect(get(selected_id)).toBe("inbox");
+  });
+
   test("collapses and expands the workspace project list", async () => {
     await seedProjects();
     render(MenuList);

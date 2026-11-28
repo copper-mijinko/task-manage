@@ -182,6 +182,7 @@
               role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
               aria-checked={item.checked === undefined ? undefined : item.checked}
               aria-disabled={item.disabled ? "true" : undefined}
+              title={item.disabled && item.disabledReason ? item.disabledReason : undefined}
               aria-keyshortcuts={item.shortcut ? toAriaShortcut(item.shortcut) : undefined}
               onclick={(event) => triggerAction(item, event)}
             >

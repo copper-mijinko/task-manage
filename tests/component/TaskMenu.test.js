@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 
 import TaskMenuHarness from "../mocks/TaskMenuHarness.svelte";
+import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
 
 async function openMenu() {
   await fireEvent.click(screen.getByRole("button", { name: "ノードメニューを開く" }));
@@ -10,6 +11,28 @@ async function openMenu() {
 }
 
 describe("TaskMenu", () => {
+  // 無効の項目には、押せない理由をツールチップで出す（Inbox の「移動…」など）。
+  test("a disabled item shows why it is disabled", () => {
+    render(TaskMenu, {
+      show: true,
+      position: { x: 0, y: 0, position: "right" },
+      menuItems: [
+        {
+          title: "移動…",
+          action: "move",
+          disabled: true,
+          disabledReason: "Inbox は移動できません",
+        },
+        { title: "コピー先を指定", action: "copy" },
+      ],
+    });
+    expect(screen.getByRole("menuitem", { name: "移動…" })).toHaveAttribute(
+      "title",
+      "Inbox は移動できません"
+    );
+    expect(screen.getByRole("menuitem", { name: "コピー先を指定" })).not.toHaveAttribute("title");
+  });
+
   test("closes with Escape", async () => {
     render(TaskMenuHarness);
     await openMenu();
