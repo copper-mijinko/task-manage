@@ -35,7 +35,7 @@ Electron アプリ全体を起動して確認する。
 | `convert-legacy.test.js` | 旧形式の変換（一時機能）: 単一の `memo` を親の本文へ移すこと、複数メモ・名前付き・親に本文ありは移さないこと、元のフォルダーを変更しないこと、書き出し先の検証 |
 | `self-write-detection.test.js` | 自分の書き込みを外での変更と取り違えないこと: 編集・本文の編集・元に戻す・やり直し・削除の取り消しを続けても止まらず、元に戻したあとに外で変えられたファイルは止まること |
 | `early-read.test.js` | `electron/early-read.js`：起動の最初にワークスペースを読み始める |
-| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・添付のフォルダー・パスの脱出拒否 |
+| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：ナレッジの置き場所（`kind: knowledge`）の書き込みと再起動・元に戻す・差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・添付のフォルダー・パスの脱出拒否 |
 | `workspace-graph-migration.test.js` | `core/store/migrate-graph-json.js`：旧 `graph-v1.json` から Markdown への一度きりの変換（本文・画像・添付・旧フォルダーの退避・途中で止まった場合の再開） |
 | `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知・読み直し・添付を開く / 添付のフォルダーを開く（認可のあとだけ） |
 | `ipc-security.test.js` | `electron/ipc-security.js`：外部 URL とワークスペースパスの検証 |

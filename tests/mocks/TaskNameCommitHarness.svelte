@@ -1,6 +1,6 @@
 <script>
+  import { applicationStub } from "../helpers/application_stub.js";
   import { setContext, untrack } from "svelte";
-  import { writable } from "svelte/store";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import TaskName from "@features/tasks/components/TaskName.svelte";
 
@@ -13,7 +13,7 @@
   /** @type {Props} */
   let { initialText = "Task 1", reject = false } = $props();
   // TaskName が読むのはクリップボードだけ。
-  setContext(TREEGRID_APPLICATION, { copied: writable([]) });
+  setContext(TREEGRID_APPLICATION, applicationStub());
   let currentText = $state(untrack(() => initialText));
   let committedCount = $state(0);
   let lastCommitted = $state("");

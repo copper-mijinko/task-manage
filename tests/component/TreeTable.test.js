@@ -770,3 +770,32 @@ describe("TreeTable after archiving or deleting a row", () => {
     expect(get(notice)?.actionLabel).toBe("元に戻す");
   });
 });
+
+describe("TreeTable: also placing a node in the knowledge place", () => {
+  afterEach(() => dismissNotice());
+
+  // ナレッジの置き場所を決め、「ナレッジにも置く」で、いまの置き場所はそのままに
+  // そこにも置く（多親）。どちらも通知から元に戻せる。
+  test("sets the knowledge place and adds a node there without removing it from where it is", async () => {
+    await renderTree(createProjectData());
+    await app.setKnowledge("task-1");
+    await settle();
+    expect(get(app.knowledgeId)).toBe("task-1");
+    expect(get(notice)?.message).toBe("「Parent Task」をナレッジの置き場所にしました");
+
+    const extra = await app.addToKnowledge(["project-1", "task-1-1"]);
+    await settle();
+    // task-1-1 はすでに task-1 の子なので、足すのは project-1 だけ。
+    expect(extra).toBeDefined();
+    expect(backend.node("project-1").parents.map((p) => p.id)).toContain("task-1");
+    expect(get(notice)?.message).toBe("「Sample Project」を「Parent Task」にも置きました");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+
+    // すでにナレッジにあるものだけなら、何もしない。
+    expect(await app.addToKnowledge(["task-1-1"])).toBeUndefined();
+
+    await app.setKnowledge(null);
+    await settle();
+    expect(get(app.knowledgeId)).toBeUndefined();
+  });
+});

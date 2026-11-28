@@ -9,6 +9,9 @@ export function applicationStub(overrides = {}) {
     copied: writable([]),
     isProtected: () => false,
     isInbox: () => false,
+    isKnowledge: () => false,
+    knowledgeId: writable(undefined),
+    records: writable({}),
     ...overrides,
   };
 }

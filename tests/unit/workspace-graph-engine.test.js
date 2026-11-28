@@ -80,6 +80,32 @@ describe("workspace graph commands", () => {
     ).toThrow("Invalid node status");
   });
 
+  // ナレッジの置き場所（「ナレッジにも置く」の行き先）。Inbox と同じく 1 つ。
+  it("sets and clears the knowledge place, refusing the root, the Inbox and archived nodes", () => {
+    const input = {
+      ...graph([node("root"), node("k", ["root"]), node("inbox", ["root"])]),
+      inboxId: "inbox",
+    };
+    const set = executeGraphCommand(input, { type: "set-knowledge", nodeId: "k" }).graph;
+    expect(set.knowledgeId).toBe("k");
+    expect(input.knowledgeId).toBeUndefined();
+    expect(
+      executeGraphCommand(set, { type: "set-knowledge", nodeId: null }).graph.knowledgeId
+    ).toBeUndefined();
+    expect(() => executeGraphCommand(input, { type: "set-knowledge", nodeId: "root" })).toThrow();
+    expect(() => executeGraphCommand(input, { type: "set-knowledge", nodeId: "inbox" })).toThrow();
+    const archived = executeGraphCommand(input, {
+      type: "update-node",
+      nodeId: "k",
+      changes: { archived: true },
+    }).graph;
+    expect(() => executeGraphCommand(archived, { type: "set-knowledge", nodeId: "k" })).toThrow();
+    // 置き場所のノードを消したら、指定も外れる。
+    expect(
+      executeGraphCommand(set, { type: "delete-node", nodeId: "k" }).graph.knowledgeId
+    ).toBeUndefined();
+  });
+
   it("protects the Inbox identity after renaming while allowing item deletion", () => {
     const input = graph([
       node("root"),

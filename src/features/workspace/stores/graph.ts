@@ -174,6 +174,10 @@ export function applyGraphDelta(graph: WorkspaceGraph, delta: WorkspaceGraphDelt
     if (fields.inboxId) next.inboxId = fields.inboxId;
     else delete next.inboxId;
   }
+  if ("knowledgeId" in fields) {
+    if (fields.knowledgeId) next.knowledgeId = fields.knowledgeId;
+    else delete next.knowledgeId;
+  }
   if ("positions" in fields) {
     if (fields.positions) next.positions = fields.positions;
     else delete next.positions;

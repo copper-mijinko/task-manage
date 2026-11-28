@@ -262,6 +262,10 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     const writeIds = new Set(changedIds.filter((id) => after.nodes[id]));
     if (before.inboxId !== after.inboxId)
       for (const id of [before.inboxId, after.inboxId]) if (id && after.nodes[id]) writeIds.add(id);
+    // ナレッジの置き場所も同じ（`kind: knowledge`）。
+    if (before.knowledgeId !== after.knowledgeId)
+      for (const id of [before.knowledgeId, after.knowledgeId])
+        if (id && after.nodes[id]) writeIds.add(id);
     const today = new Date().toISOString().slice(0, 10);
     await runAll([...writeIds], WRITE_CONCURRENCY, async (id) => {
       const listed = after.nodes[id];
@@ -293,6 +297,7 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
       const attachmentKey = Boolean(info?.attachmentKey) || (node.attachments?.length ?? 0) > 0;
       const text = renderNodeFile(node, {
         inbox: after.inboxId === id,
+        knowledge: after.knowledgeId === id,
         keepAttachments: attachmentKey,
         extraBlocks: existing === null ? [] : extraBlocksOf(existing),
         today,
@@ -417,6 +422,7 @@ async function rewriteNodes(state, ids) {
     const attachmentKey = Boolean(info?.attachmentKey) || (node.attachments?.length ?? 0) > 0;
     const text = renderNodeFile(node, {
       inbox: state.graph.inboxId === id,
+      knowledge: state.graph.knowledgeId === id,
       keepAttachments: attachmentKey,
       extraBlocks: existing === null ? [] : extraBlocksOf(existing),
       today,

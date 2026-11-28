@@ -300,3 +300,47 @@ test("a project can be renamed from the sidebar menu", async () => {
     ).toBeVisible();
   });
 });
+
+test("a node can also be placed in the knowledge place in one step, and the place is remembered", async () => {
+  const context = createWorkspace();
+  await run(context, async (app) => {
+    let page = app.window;
+    // 置き場所が無いうちは、押せない理由を出す。
+    await row(page, "root/work/spec").getByRole("button", { name: "ノード操作を開く" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "ナレッジにも置く", exact: true })
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    await rowMenu(page, "root/home", "ナレッジの置き場所にする");
+    await expect.poll(() => graphOf(app).knowledgeId).toBe("home");
+    // ファイルにも印が残る（`kind: knowledge`）。
+    const homeFile = fs.readFileSync(
+      path.join(context.workspacePath, "home", "_project.md"),
+      "utf8"
+    );
+    expect(homeFile).toMatch(/^kind: knowledge$/m);
+
+    // いまの置き場所（Work）はそのままに、ナレッジ（Home）にも置く。
+    await rowMenu(page, "root/work/spec", "ナレッジにも置く");
+    await expect
+      .poll(() =>
+        graphOf(app)
+          .nodes.spec.parents.map((parent) => parent.id)
+          .sort()
+      )
+      .toEqual(["home", "work"]);
+    await expect(page.getByText("「Spec」を「Home」にも置きました")).toBeVisible();
+    await expect(row(page, "root/home/spec")).toBeVisible();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+
+    // 起動し直しても、置き場所は覚えている。
+    await app.restart();
+    page = app.window;
+    await row(page, "root/work/build").getByRole("button", { name: "ノード操作を開く" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "ナレッジにも置く", exact: true })
+    ).toBeEnabled();
+    await page.keyboard.press("Escape");
+  });
+});

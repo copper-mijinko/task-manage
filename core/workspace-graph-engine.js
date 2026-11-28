@@ -202,6 +202,16 @@ function executeGraphCommand(input, command, origin = "graph") {
       createdAt: supplied.createdAt || new Date().toISOString().slice(0, 10),
     };
     selectedNodeIds.push(id);
+  } else if (command.type === "set-knowledge") {
+    // ナレッジの置き場所（Inbox と同じく、ワークスペースに 1 つ）。`nodeId: null` で外す。
+    if (command.nodeId) {
+      if (command.nodeId === graph.rootId || command.nodeId === graph.inboxId)
+        throw new Error("ワークスペースのいちばん上と Inbox は、ナレッジの置き場所にできません。");
+      if (graph.nodes[command.nodeId].archived)
+        throw new Error("アーカイブ済みのノードは、ナレッジの置き場所にできません。");
+      graph.knowledgeId = command.nodeId;
+      selectedNodeIds.push(command.nodeId);
+    } else delete graph.knowledgeId;
   } else if (command.type === "set-position") {
     assertNode(graph, command.nodeId);
     if (!Number.isFinite(command.x) || !Number.isFinite(command.y))
@@ -292,6 +302,7 @@ function executeGraphCommand(input, command, origin = "graph") {
     if (command.nodeId === graph.rootId) throw new Error("The workspace root is protected");
     delete graph.nodes[command.nodeId];
     if (graph.positions) delete graph.positions[command.nodeId];
+    if (graph.knowledgeId === command.nodeId) delete graph.knowledgeId;
     for (const child of Object.values(graph.nodes)) {
       if ((child.parents || []).some((parent) => parent.id === command.nodeId))
         writable(child.id).parents = child.parents.filter((parent) => parent.id !== command.nodeId);
@@ -383,7 +394,8 @@ function executeGraphCommand(input, command, origin = "graph") {
   // 到達可能性は変わらない。新しいノードは既存の親の下に付く）。
   if (command.type === "update-node") validateGraph(graph, [command.nodeId]);
   else if (command.type === "create-node") validateGraph(graph, selectedNodeIds);
-  else if (command.type === "set-position") validateGraph(graph, []);
+  else if (command.type === "set-position" || command.type === "set-knowledge")
+    validateGraph(graph, []);
   else validateGraph(graph);
   graph.revision = (input.revision || 0) + 1;
   return { graph, selectedNodeIds, copiedFrom };
