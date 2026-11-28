@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import graphStore from "../../electron/workspace-graph.js";
+import graphStore from "../../core/workspace-graph.js";
 
 /**
  * 自分の書き込み（編集・元に戻す・やり直し）を、アプリの外での変更と取り違えないこと。

@@ -44,14 +44,16 @@ task-manage/
 │  └─ （electron-builder 成果物。git 管理外）
 ├─ renderer/
 │  └─ （Vite ビルド成果物。git 管理外）
-├─ electron/
-│  ├─ index.js                  （起動とウィンドウ生成）
-│  ├─ preload.js
-│  ├─ ipc/                      （IPC ハンドラ）
+├─ core/                       （共通コア。Electron に依存しない）
 │  ├─ workspace-graph.js        （ワークスペースの保存の入口）
 │  ├─ store/                    （Markdown ファイルの読み書き・履歴・ごみ箱）
 │  ├─ workspace-graph-engine.js （グラフのコマンド適用）
-│  └─ workspace.js              （Markdown の共通部品）
+│  ├─ workspace.js              （Markdown の共通部品）
+│  └─ settings-store.js         （アプリ設定 meta.json の読み書き）
+├─ electron/
+│  ├─ index.js                  （起動とウィンドウ生成）
+│  ├─ preload.js
+│  └─ ipc/                      （IPC ハンドラ）
 ├─ public/
 │  ├─ global.css
 │  └─ static/
@@ -106,8 +108,8 @@ task-manage/
 
 `electron/index.js` が起動とウィンドウ生成を行い、各責務は次のモジュールに分かれている。
 
-- アプリ設定（`meta.json`）の読み書き: `electron/settings-store.js` / `electron/ipc/settings-ipc.js`
-- ワークスペースのグラフの読み書き・Undo/Redo・画像/添付: `electron/workspace-graph.js` / `electron/ipc/workspace-ipc.js`
+- アプリ設定（`meta.json`）の読み書き: `core/settings-store.js` / `electron/ipc/settings-ipc.js`
+- ワークスペースのグラフの読み書き・Undo/Redo・画像/添付: `core/workspace-graph.js` / `electron/ipc/workspace-ipc.js`
 - ノード詳細用サブウィンドウの作成: `electron/task-detail-window.js`
 - `findInPage` を使ったページ内検索: `electron/ipc/find-in-page-ipc.js`
 - 外部リンク・画像の表示: `electron/ipc/external-ipc.js`

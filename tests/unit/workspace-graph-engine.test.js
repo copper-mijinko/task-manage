@@ -1,4 +1,4 @@
-import graphEngine from "../../electron/workspace-graph-engine.js";
+import graphEngine from "../../core/workspace-graph-engine.js";
 
 const { executeGraphCommand, reachableFromRoot, validateGraph } = graphEngine;
 

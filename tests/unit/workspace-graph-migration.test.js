@@ -1,11 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import graphStore from "../../electron/workspace-graph.js";
-import {
-  migrateGraphJson,
-  rewriteBodyReferences,
-} from "../../electron/store/migrate-graph-json.js";
+import graphStore from "../../core/workspace-graph.js";
+import { migrateGraphJson, rewriteBodyReferences } from "../../core/store/migrate-graph-json.js";
 
 /**
  * 以前の保存形式（`graph-v1.json`）から Markdown への一度きりの変換のテスト。

@@ -10,11 +10,27 @@
 ## 2. ソースコード階層
 
 ```
-electron/                        # main プロセス
+core/                            # 共通コア（Electron に依存しない。アプリの main プロセスと、今後の CLI が使う）
+├── settings-store.js            # meta.json（アプリ設定）の読み書き。原子的書込 + 遅延保存
+├── workspace-graph.js           # ワークスペースの保存の入口（読み込み・本文の読み込み・コマンド実行・Undo/Redo・資産）
+├── store/                       # Markdown ファイルの読み書き（1 ノード 1 ファイル）
+│   ├── frontmatter.js           # frontmatter の読み書き（未知のキーは元の行のまま残す）
+│   ├── node-file.js             # ノード ⇄ ファイル内容
+│   ├── loader.js                # フォルダー → グラフ（読み込み時の修復を含む。frontmatter だけを読む `lazy` あり）
+│   ├── body.js                  # ノードの本文をディスクから読む（読んでいないノードの本文）
+│   ├── writer.js                # グラフの変化 → 変わったファイルだけの書き込み（競合検出・巻き戻し）
+│   ├── history.js / trash.js    # 元に戻す履歴（1 段 1 ファイル）・削除したノードのごみ箱
+│   ├── layout.js                # グラフビューの座標（.task-manage/layout.json）
+│   ├── files.js                 # 画像・添付のファイル名と安全なパス
+│   ├── convert-legacy.js        # 旧形式のワークスペースの変換
+│   └── migrate-graph-json.js    # 旧 graph-v1.json から Markdown への一度きりの変換
+├── workspace-graph-engine.js    # グラフのコマンド適用（純粋関数）
+└── workspace.js                 # Markdown の共通部品（旧メモの解釈・ファイル名・原子的書込）
+
+electron/                        # main プロセス（Electron に依存する部分）
 ├── index.js                     # 起動とウィンドウ生成、各 IPC モジュールの登録だけを行う
 ├── preload.js                   # contextBridge で window.electronAPI を公開
 ├── app-paths.js                 # データディレクトリ（TASK_MANAGE_DATA_DIR）の解決
-├── settings-store.js            # meta.json（アプリ設定）の読み書き。原子的書込 + 遅延保存
 ├── ipc-registrar.js             # 送信元を検証する ipcMain ラッパと broadcast
 ├── ipc-security.js              # 外部 URL・ワークスペースパスの検証
 ├── ipc/
@@ -28,21 +44,10 @@ electron/                        # main プロセス
 ├── os-open.js                   # OS のファイラ・プログラム選択で開く
 ├── workspace-application.js     # ワークスペース単位のアプリケーション層（読込・コマンド実行・通知）
 ├── early-read.js                # Electron の ready より前に、開いているワークスペースを読み始める
-├── workspace-graph.js           # ワークスペースの保存の入口（読み込み・本文の読み込み・コマンド実行・Undo/Redo・資産）
-├── store/                       # Markdown ファイルの読み書き（1 ノード 1 ファイル）
-│   ├── frontmatter.js           # frontmatter の読み書き（未知のキーは元の行のまま残す）
-│   ├── node-file.js             # ノード ⇄ ファイル内容
-│   ├── loader.js                # フォルダー → グラフ（読み込み時の修復を含む。frontmatter だけを読む `lazy` あり）
-│   ├── body.js                  # ノードの本文をディスクから読む（読んでいないノードの本文）
-│   ├── writer.js                # グラフの変化 → 変わったファイルだけの書き込み（競合検出・巻き戻し）
-│   ├── history.js / trash.js    # 元に戻す履歴（1 段 1 ファイル）・削除したノードのごみ箱
-│   ├── layout.js                # グラフビューの座標（.task-manage/layout.json）
-│   ├── files.js                 # 画像・添付のファイル名と安全なパス
-│   └── migrate-graph-json.js    # 旧 graph-v1.json から Markdown への一度きりの変換
-├── workspace-graph-engine.js    # グラフのコマンド適用（純粋関数）
-├── workspace.js                 # Markdown の共通部品（旧メモの解釈・ファイル名・原子的書込）
 ├── performance-metrics.js       # 起動・詳細ウィンドウの計測
 └── agent-debug.js               # 開発用 CDP（loopback のみ）
+
+`core/` は Electron を読み込まない（Node の標準モジュールと `marked` だけに依存する）。`electron/` から `core/` は読めるが、`core/` から `electron/` は読まない。
 
 src/
 ├── lib/                         # 再利用可能な汎用層（ドメイン非依存）
@@ -275,7 +280,7 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 | ツリーの三点リーダメニュー                                         | `TaskMenu.svelte` + `TaskName.svelte`                                                                                                            |
 | ワークスペース管理ダイアログ | `WorkspaceSetup.svelte`（登録・切替・削除、ディスクから読み込み直す、旧形式の変換 `ws:convert-legacy`） |
 | ウィンドウ状態の保存 / 復元（main プロセス） | `electron/window-state.js`（`loadWindowState` / `trackWindowState`）+ `electron/index.js` の BrowserWindow 生成 |
-| グラフの保存（main プロセス） | `electron/workspace-graph.js` + `electron/store/*.js` + `electron/workspace-graph-engine.js` + `electron/workspace-application.js` + `electron/ipc/workspace-ipc.js`（§ 8.9） |
+| グラフの保存（main プロセス） | `core/workspace-graph.js` + `core/store/*.js` + `core/workspace-graph-engine.js` + `electron/workspace-application.js` + `electron/ipc/workspace-ipc.js`（§ 8.9） |
 | 保存エラーのバナー | `src/App.svelte` の `save-error-banner`（`saveStatus` が `error` のとき） |
 | 予定ビューの選択状態 | `src/features/agenda/stores/agenda.ts`（`AGENDA_SELECTED_ID`） |
 | ノードのタグ | `src/lib/primitives/TagField.svelte` + `src/lib/utils/tags.ts` + `TaskDetail.svelte` のタグ欄 + `TreeTableRow.svelte` の `tags` 列 + `@features/memos/stores/tags` の統合索引。保存先はグラフのノードの `tags` |
@@ -417,9 +422,9 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 
 | 要素 | 配置 | 役割 |
 | --- | --- | --- |
-| コマンド適用 | `electron/workspace-graph-engine.js` | `create-node` / `update-node` / `link` / `detach` / `move` / `archive-edge` / `delete-node` / `copy` / `set-position` / `batch` を純粋関数として適用し、逆パッチを返す |
-| 保存と履歴 | `electron/workspace-graph.js` | `readWorkspaceGraph` / `executeWorkspaceGraphCommand` / `undoWorkspaceGraph` / `redoWorkspaceGraph` / `reloadWorkspaceGraph`、画像・添付の保存（`saveNodeAsset`）、`hasPendingWrites` / `whenIdle` |
-| ファイルの読み書き | `electron/store/*.js` | 読み込みと修復（`loader.js`）、差分書き込み・競合検出・巻き戻し（`writer.js`）、履歴（`history.js`）、ごみ箱（`trash.js`）、座標（`layout.js`）、旧 JSON からの変換（`migrate-graph-json.js`） |
+| コマンド適用 | `core/workspace-graph-engine.js` | `create-node` / `update-node` / `link` / `detach` / `move` / `archive-edge` / `delete-node` / `copy` / `set-position` / `batch` を純粋関数として適用し、逆パッチを返す |
+| 保存と履歴 | `core/workspace-graph.js` | `readWorkspaceGraph` / `executeWorkspaceGraphCommand` / `undoWorkspaceGraph` / `redoWorkspaceGraph` / `reloadWorkspaceGraph`、画像・添付の保存（`saveNodeAsset`）、`hasPendingWrites` / `whenIdle` |
+| ファイルの読み書き | `core/store/*.js` | 読み込みと修復（`loader.js`）、差分書き込み・競合検出・巻き戻し（`writer.js`）、履歴（`history.js`）、ごみ箱（`trash.js`）、座標（`layout.js`）、旧 JSON からの変換（`migrate-graph-json.js`） |
 | アプリケーション層 | `electron/workspace-application.js` | ワークスペースの認可済みパスでの読込とコマンド実行、更新の通知 |
 | IPC | `electron/ipc/workspace-ipc.js` | `ws:*` チャネルの登録。登録済みでないワークスペースへのアクセスは拒否する |
 | renderer ストア | `src/features/workspace/stores/graph.ts` | グラフの写し、差分の適用（`applyGraphDelta`）、`execute` / `undo` / `redo` / `reload`、`saveStatus` の更新 |

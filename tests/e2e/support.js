@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, _electron as electron } from "@playwright/test";
-import { loadWorkspaceSync } from "../../electron/store/loader.js";
+import { loadWorkspaceSync } from "../../core/store/loader.js";
 import { writeWorkspaceFiles } from "../../tools/workspace-fixture.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");

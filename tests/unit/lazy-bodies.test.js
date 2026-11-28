@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import graphStore from "../../electron/workspace-graph.js";
-import { loadWorkspace, loadWorkspaceSync } from "../../electron/store/loader.js";
+import graphStore from "../../core/workspace-graph.js";
+import { loadWorkspace, loadWorkspaceSync } from "../../core/store/loader.js";
 
 /**
  * 本文の遅延ロードのテスト。
@@ -125,8 +125,8 @@ describe("lazy bodies", () => {
           lazy.revision
         );
         // 比べる相手: 全文を読んだグラフで同じ操作をしたときのファイル。
-        const { renderNodeFile } = await import("../../electron/store/node-file.js");
-        const { extraBlocksOf } = await import("../../electron/store/node-file.js");
+        const { renderNodeFile } = await import("../../core/store/node-file.js");
+        const { extraBlocksOf } = await import("../../core/store/node-file.js");
         const expected = renderNodeFile(
           { ...eager.nodes.t1, name: "Renamed" },
           {

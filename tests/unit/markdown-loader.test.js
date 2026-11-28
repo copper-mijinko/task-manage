@@ -6,7 +6,7 @@ import {
   gatherWorkspaceSync,
   loadWorkspace,
   loadWorkspaceSync,
-} from "../../electron/store/loader.js";
+} from "../../core/store/loader.js";
 
 /**
  * ワークスペースのフォルダー（旧 Markdown 形式）を読む規則のテスト。
