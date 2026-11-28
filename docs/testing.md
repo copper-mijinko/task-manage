@@ -75,7 +75,7 @@ Electron アプリ全体を起動して確認する。
 | ファイル | 対象 |
 | --- | --- |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
-| `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド |
+| `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知も見る） |
 | `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細 |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |

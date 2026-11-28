@@ -114,8 +114,8 @@
     dangerTarget = null;
     if (!target) return;
     if ((await memoEditor?.flush()) === false) return;
-    if (target.permanent) await application.remove([target.id]);
-    else await application.archive([target.id]);
+    if (target.permanent) await application.removeWithNotice({ remove: [target.id] });
+    else await application.archiveWithNotice([target.id]);
   }
   function toggleDetailMenu(event) {
     detailTrigger = event.currentTarget;

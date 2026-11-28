@@ -1004,6 +1004,21 @@
     return (after ?? before)?.path;
   }
 
+  /**
+   * 片付ける行の隣（下、無ければ上）の行を選ぶ。選択を外すだけだと詳細が空になり、
+   * 続けて次の行を見るのに選び直しが要る。片付ける前に呼ぶ（行の並びが変わる前）。
+   *
+   * @param {Iterable<string>} ids 片付けるノード
+   * @param {string} [path] 基準の行。省略すると、いま操作している行
+   */
+  export function selectNeighborOf(ids, path = $active_row_path) {
+    const next = neighborRowPath(path, new Set(ids));
+    clearSelection();
+    const row = next ? rows.find((item) => item.path === next) : undefined;
+    if (row) selectOnly(row.id, row.path);
+    if (next) $active_row_path = next;
+  }
+
   function isInMultiSelection(id) {
     return selectionSize > 1 && $selected_ids.has(id);
   }
@@ -1104,10 +1119,8 @@
     }
     // 完全削除が混ざらなければ確認せずにアーカイブする（通知から元に戻せる）。
     if (permanentIds.length === 0) {
-      const next = neighborRowPath($active_row_path, new Set(archiveIds));
+      selectNeighborOf(archiveIds);
       void application.archiveWithNotice(archiveIds);
-      clearSelection();
-      if (next) $active_row_path = next;
       return;
     }
     bulkArchiveTargetIds = archiveIds;
@@ -1194,10 +1207,8 @@
     const node = getNode(id, $tree_data.data);
     if (!node || node.id === $tree_data.data.id || application.isProtected(id)) return;
     if (mode === "archive") {
-      const next = neighborRowPath(rowFor(id)?.path);
+      selectNeighborOf([id], rowFor(id)?.path);
       void application.archiveWithNotice([id]);
-      clearSelection();
-      if (next) $active_row_path = next;
       return;
     }
 
@@ -1243,11 +1254,11 @@
       : deleteMode === "permanent"
         ? [deleteTargetId]
         : [];
-    void application.dispatch([
-      ...archives.map((nodeId) => ({ type: "update-node", nodeId, changes: { archived: true } })),
-      ...removes.map((nodeId) => ({ type: "delete-node", nodeId })),
-    ]);
-    clearSelection();
+    selectNeighborOf(
+      [...archives, ...removes],
+      bulkDeleteIsBulk ? $active_row_path : rowFor(deleteTargetId)?.path
+    );
+    void application.removeWithNotice({ archive: archives, remove: removes });
   }
 
   let rows = $derived(
@@ -1662,14 +1673,15 @@
   onedge={() => {
     const target = archiveScopeTarget;
     archiveScopeTarget = null;
-    void application.archiveEdge(target.id, target.path, true);
-    clearSelection();
+    // 片付くのはこの行だけ。同じノードの別の行は残るので、隣を探すときに除かない。
+    selectNeighborOf([], target.path);
+    void application.archiveEdgeWithNotice(target.id, target.path);
   }}
   onnode={() => {
     const target = archiveScopeTarget;
     archiveScopeTarget = null;
-    void application.archive([target.id], true);
-    clearSelection();
+    selectNeighborOf([target.id], target.path);
+    void application.archiveWithNotice([target.id]);
   }}
 />
 <BulkActionBar

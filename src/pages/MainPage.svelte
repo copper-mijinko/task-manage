@@ -84,11 +84,8 @@
       : confirm_mode === "permanent"
         ? [$table_selected_id]
         : [];
-    void application.dispatch([
-      ...archives.map((nodeId) => ({ type: "update-node", nodeId, changes: { archived: true } })),
-      ...removes.map((nodeId) => ({ type: "delete-node", nodeId })),
-    ]);
-    clearSelection();
+    selectNeighborOf([...archives, ...removes]);
+    void application.removeWithNotice({ archive: archives, remove: removes });
   };
 
   let show_alert = $state(false);
@@ -308,8 +305,8 @@
       }
       // 完全削除が混ざらなければ確認せずにアーカイブする（通知から元に戻せる）。
       if (permanentIds.length === 0) {
+        selectNeighborOf(archiveIds);
         void application.archiveWithNotice(archiveIds);
-        clearSelection();
         return;
       }
       archive_target_ids = archiveIds;
@@ -343,8 +340,9 @@
           }
         }
         if (mode === "archive") {
-          void application.archiveWithNotice([$table_selected_id]);
-          clearSelection();
+          const id = $table_selected_id;
+          selectNeighborOf([id]);
+          void application.archiveWithNotice([id]);
           return;
         }
         confirm_mode = mode;
@@ -381,6 +379,12 @@
   const isCompact = true;
   let showOverflowMenu = $state(false);
   let treeComponent = $state();
+  /** 片付ける行の隣の行を選ぶ（ツリーが無ければ選択を外す）。 */
+  function selectNeighborOf(ids, path) {
+    if (typeof treeComponent?.selectNeighborOf === "function")
+      treeComponent.selectNeighborOf(ids, path);
+    else clearSelection();
+  }
   let overflowMenuPosition = $state({ x: 0, y: 0, position: "left" });
   let overflowTrigger = null;
 
@@ -1300,12 +1304,14 @@
     onedge={() => {
       const target = archive_scope_target;
       archive_scope_target = null;
-      void application.archiveEdge(target.id, target.path, true);
+      selectNeighborOf([], target.path);
+      void application.archiveEdgeWithNotice(target.id, target.path);
     }}
     onnode={() => {
       const target = archive_scope_target;
       archive_scope_target = null;
-      void application.archive([target.id], true);
+      selectNeighborOf([target.id], target.path);
+      void application.archiveWithNotice([target.id]);
     }}
   />
   <Dialog

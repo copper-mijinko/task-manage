@@ -570,6 +570,33 @@ export function createTreeGridApplication(workspacePath) {
       );
       return result;
     },
+    /**
+     * アーカイブと完全な削除をまとめて行い、取り消せる通知を出す。完全な削除も
+     * 元に戻せる（履歴に残る）ので、確認のあとに「元に戻す」を出す。
+     */
+    removeWithNotice: async ({ archive = [], remove = [] } = {}) => {
+      const nameOf = (id) => graphNow()?.nodes?.[id]?.name || "（名前なし）";
+      const message = (() => {
+        const total = archive.length + remove.length;
+        if (total === 1)
+          return archive.length
+            ? `「${nameOf(archive[0])}」をアーカイブしました`
+            : `「${nameOf(remove[0])}」を完全に削除しました`;
+        if (!remove.length) return `${archive.length} 件をアーカイブしました`;
+        if (!archive.length) return `${remove.length} 件を完全に削除しました`;
+        return `${archive.length} 件をアーカイブし、${remove.length} 件を完全に削除しました`;
+      })();
+      const result = await dispatch([
+        ...archive.map((nodeId) => ({
+          type: "update-node",
+          nodeId,
+          changes: { archived: true },
+        })),
+        ...remove.map((nodeId) => ({ type: "delete-node", nodeId })),
+      ]);
+      notifyUndoable(result, message);
+      return result;
+    },
     notifyUndoable,
     isFreshNode,
     cancelCreation,
@@ -584,6 +611,20 @@ export function createTreeGridApplication(workspacePath) {
         parentId: context(nodeId, path).parentId,
         archived,
       }),
+    /** その行（辺）だけをアーカイブして、取り消せる通知を出す。 */
+    archiveEdgeWithNotice: async (nodeId, path) => {
+      const name = graphNow()?.nodes?.[nodeId]?.name || "（名前なし）";
+      const parentId = context(nodeId, path).parentId;
+      const parentName = graphNow()?.nodes?.[parentId]?.name || "（名前なし）";
+      const result = await dispatch({
+        type: "archive-edge",
+        childId: nodeId,
+        parentId,
+        archived: true,
+      });
+      notifyUndoable(result, `「${name}」を「${parentName}」の下からアーカイブしました`);
+      return result;
+    },
     archiveStateOf,
     restoreOccurrence,
     remove: (targets) => dispatch(targets.map((nodeId) => ({ type: "delete-node", nodeId }))),

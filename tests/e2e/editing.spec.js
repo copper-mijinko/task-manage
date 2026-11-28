@@ -342,6 +342,10 @@ test("detail edit mode stays on across rows; archive needs no confirmation and i
     await expect(archived).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect.poll(() => graphOf(app).nodes.release.archived).toBe(true);
+    // 選択は次の行へ移り、詳細ペインは空にならない（編集モードのまま次の行を見られる）。
+    await expect(detail.getByRole("textbox", { name: "ノード名", exact: true })).toHaveValue(
+      "Home"
+    );
     await archived.getByRole("button", { name: "元に戻す" }).click();
     await expect.poll(() => graphOf(app).nodes.release.archived).toBeFalsy();
     await expect(row(page, "root/work/release")).toBeVisible();
