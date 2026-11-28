@@ -93,10 +93,15 @@ export const THEME_DARK = {
        */
       text: "#FBA9C7",
     },
+    /**
+     * ヘッダーの帯の色。ライトと同じ鮮やかな青では暗い画面の中で帯だけが
+     * 目立つので、彩度と明るさを落とす。帯の上の文字(--on-theme-*)は
+     * テーマに関係なく同じ色なので、その下限を theme_contrast.test.ts で守る。
+     */
     Theme: {
-      light: "#2B52BC",
-      main: "#143693",
-      dark: "#082062",
+      light: "#2C4377",
+      main: "#1F3160",
+      dark: "#15234A",
     },
   },
 };

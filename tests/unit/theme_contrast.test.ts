@@ -60,20 +60,48 @@ describe("focus ring on the theme band (header)", () => {
   // --focus-ring-color を差し替える)。強調色(accent-fg)のままだと、ライトでは
   // 1.85:1 で見えなかった。
   const css = fs.readFileSync(path.resolve(__dirname, "../../public/global.css"), "utf8");
-  const onThemeText = css.match(/--on-theme-text:\s*(#[0-9a-f]{6})/i)?.[1];
+  const token = (name: string) =>
+    css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1] ?? "";
+  const onThemeText = token("on-theme-text");
+  // 帯の上に載る文字。帯の色(Theme.main)はテーマごとに違うが、
+  // 文字の色はテーマに関係なく同じなので、両方の帯で AA を満たすこと。
+  const textsOnBand = {
+    "on-theme-text": onThemeText,
+    "on-theme-text-muted": token("on-theme-text-muted"),
+    "on-theme-primary-light": token("on-theme-primary-light"),
+  };
 
-  it("--on-theme-text is defined", () => {
-    expect(onThemeText).toMatch(/^#[0-9a-f]{6}$/i);
+  it("--on-theme-* text colors are defined", () => {
+    for (const color of Object.values(textsOnBand)) expect(color).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
   for (const [themeName, theme] of [
     ["dark", THEME_DARK],
     ["light", THEME_LIGHT],
   ] as const) {
+    const band = theme.color.Theme.main;
     it(`${themeName}: the focus ring color on the header meets 3:1`, () => {
-      expect(contrastRatio(onThemeText, theme.color.Theme.main)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(onThemeText, band)).toBeGreaterThanOrEqual(3);
+    });
+    for (const [name, color] of Object.entries(textsOnBand)) {
+      it(`${themeName}: ${name} meets AA on the header band`, () => {
+        expect(contrastRatio(color, band)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+      });
+    }
+    it(`${themeName}: header text stays readable on the hovered chip`, () => {
+      // --on-theme-surface-hover は白の 24%。
+      expect(contrastRatio(onThemeText, blend("#ffffff", band, 0.24))).toBeGreaterThanOrEqual(
+        WCAG_AA_NORMAL_TEXT
+      );
     });
   }
+
+  it("dark: the header band is darker than the light theme's", () => {
+    // ダークでは帯だけが目立たないよう、ライトより暗くしてある。
+    expect(contrastRatio(onThemeText, THEME_DARK.color.Theme.main)).toBeGreaterThan(
+      contrastRatio(onThemeText, THEME_LIGHT.color.Theme.main)
+    );
+  });
 });
 
 describe("theme contrast", () => {
