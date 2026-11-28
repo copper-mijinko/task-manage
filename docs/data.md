@@ -200,7 +200,7 @@ attachments:
 | `set-knowledge` | ナレッジの置き場所を決める／外す |
 | `batch` | 複数のコマンドを 1 つの操作（1 回の「元に戻す」）としてまとめる |
 
-操作の送り元（`origin`）は `tree`・`graph`・`finder`・`cli`。`finder` と `cli` は循環を作れない。`cli` の `create-node` は、まとめた操作の中で後から指せるよう、新しいノードの id（UUID）を先に決めて渡せる。`update-node` の `status`・`startDate`・`dueDate` の `null` は値を外す。
+操作の送り元（`origin`）は `tree`・`graph`・`finder`・`cli`。`finder` と `cli` は循環を作れない。`cli` の `create-node` は、まとめた操作の中で後から指せるよう、新しいノードの id（UUID）を先に決めて渡せる。`update-node` の `status`・`startDate`・`dueDate`・`archivedAt` の `null` は値を外す。
 
 ルート（ワークスペース自身）は親を持たず、削除・移動・複製・アーカイブできない。Inbox も削除・アーカイブ・移動できない。
 

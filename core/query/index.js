@@ -103,9 +103,11 @@ function summarize(graph, id, { fileOf } = {}) {
     parents: (node.parents ?? []).map((parent) => ({
       id: parent.id,
       name: graph.nodes[parent.id]?.name ?? null,
+      order: parent.order ?? 0,
       ...(parent.archived ? { archived: true } : {}),
     })),
     children: childrenOf(graph, id).length,
+    attachments: (node.attachments ?? []).length,
     status: node.status || null,
     tags: node.tags ?? [],
     start: node.startDate || null,
@@ -218,20 +220,24 @@ function findIds(graph, filter = {}, bodies) {
 /**
  * 階層の要約。循環は印（`cycle: true`）を付けて打ち切る。
  *
- * @returns {{ id: string, name: string, status: string | null, cycle?: true, children: any[] }}
+ * @returns {{ id: string, name: string, status: string | null, archived?: "node" | "edge",
+ *   cycle?: true, more?: number, children: any[] }}
  */
 function treeOf(graph, id, { depth = 3, archived = false } = {}) {
-  const visit = (current, level, ancestors) => {
+  const visit = (current, level, ancestors, edgeArchived = false) => {
     const node = graph.nodes[current];
+    /** @type {any} */
     const item = { id: current, name: node.name ?? "", status: node.status || null, children: [] };
+    // `--archived` で出したアーカイブ済み（ノードごと、またはこの親の下だけ）に印。
+    if (node.archived || edgeArchived) item.archived = node.archived ? "node" : "edge";
     if (ancestors.has(current)) return { ...item, cycle: true };
     if (level >= depth) {
       const rest = childrenOf(graph, current, { archived }).length;
       return rest ? { ...item, more: rest } : item;
     }
     const next = new Set(ancestors).add(current);
-    item.children = childrenOf(graph, current, { archived }).map(({ node: child }) =>
-      visit(child.id, level + 1, next)
+    item.children = childrenOf(graph, current, { archived }).map(({ node: child, link }) =>
+      visit(child.id, level + 1, next, Boolean(link.archived))
     );
     return item;
   };

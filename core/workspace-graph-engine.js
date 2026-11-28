@@ -257,7 +257,7 @@ function executeGraphCommand(input, command, origin = "graph") {
     }
     const updated = { ...node, ...clone(command.changes), id: command.nodeId };
     // `null` は値を外す（JSON で送る CLI は `undefined` を送れない）。
-    for (const key of ["status", "startDate", "dueDate"])
+    for (const key of ["status", "startDate", "dueDate", "archivedAt"])
       if (updated[key] === null) delete updated[key];
     // 本文を渡したなら、そのノードは本文を持っている（読み込みで付く `bodyLoaded: false` の
     // 印が残ると、書くときにディスクの本文で上書きされてしまう）。

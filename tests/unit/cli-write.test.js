@@ -153,6 +153,98 @@ describe("planOps（CLI の操作 → グラフのコマンド）", () => {
     expect(commands[5].changes).toMatchObject({ archived: true });
   });
 
+  it("並び順: order・add/move/link の before/after/first/last で兄弟の order を振り直す", () => {
+    const graph = memoryGraph();
+    // 営業の下: t1(0)・t4(1)。開発の下: t2・q1。
+    graph.nodes.t4.parents = [
+      { id: "t2", order: 0 },
+      { id: "p1", order: 1 },
+    ];
+    const orderOf = (g, parentId) =>
+      Object.values(g.nodes)
+        .filter((n) => n.parents?.some((p) => p.id === parentId))
+        .sort(
+          (a, b) =>
+            a.parents.find((p) => p.id === parentId).order -
+            b.parents.find((p) => p.id === parentId).order
+        )
+        .map((n) => n.id);
+    expect(
+      orderOf(planOps(graph, [{ op: "order", node: "t4", in: "p1", first: true }]).graph, "p1")
+    ).toEqual(["t4", "t1"]);
+    const added = planOps(graph, [{ op: "add", name: "x", to: "p1", after: "t1" }], { newId });
+    expect(orderOf(added.graph, "p1")).toEqual(["t1", added.results[0].id, "t4"]);
+    expect(
+      orderOf(planOps(graph, [{ op: "move", node: "t2", to: "p1", before: "t4" }]).graph, "p1")
+    ).toEqual(["t1", "t2", "t4"]);
+    expect(
+      orderOf(planOps(graph, [{ op: "link", node: "q1", to: "p1", first: true }]).graph, "p1")
+    ).toEqual(["q1", "t1", "t4"]);
+    // 親が複数なら in が要る。兄弟でないものの前後には置けない。位置の指定は 1 つだけ。
+    const code = (ops) => {
+      try {
+        planOps(graph, ops);
+      } catch (error) {
+        return error.code;
+      }
+      return "OK";
+    };
+    expect(code([{ op: "order", node: "t4", first: true }])).toBe("AMBIGUOUS");
+    expect(code([{ op: "order", node: "t1", before: "t2" }])).toBe("NOT_FOUND");
+    expect(code([{ op: "order", node: "t1" }])).toBe("USAGE");
+    expect(code([{ op: "order", node: "t1", first: true, last: true }])).toBe("USAGE");
+  });
+
+  it("並び順の振り直しで、その親の下だけアーカイブした兄弟は動かさない（戻さない）", () => {
+    const graph = memoryGraph();
+    graph.nodes.t4.parents = [
+      { id: "t2", order: 0 },
+      { id: "p1", order: 1, archived: true },
+    ];
+    const plan = planOps(graph, [{ op: "add", name: "x", to: "p1", first: true }], { newId });
+    expect(plan.command.commands.some((c) => c.type === "move" && c.childId === "t4")).toBe(false);
+    expect(plan.graph.nodes.t4.parents.find((p) => p.id === "p1").archived).toBe(true);
+  });
+
+  it("その親の下だけのアーカイブを戻すと、元の前後関係の位置に戻り、order は重ならない", () => {
+    const graph = memoryGraph();
+    // 営業の下: t1(0)・t4(1, アーカイブ)。アーカイブ中に t2 を先頭に足して振り直した。
+    graph.nodes.t4.parents = [{ id: "p1", order: 1, archived: true }];
+    const moved = planOps(graph, [{ op: "move", node: "t2", to: "p1", first: true }]).graph;
+    const restored = planOps(moved, [{ op: "restore", node: "t4", from: "p1" }]).graph;
+    const orders = ["t2", "t1", "t4"].map(
+      (id) => restored.nodes[id].parents.find((p) => p.id === "p1").order
+    );
+    expect(orders).toEqual([0, 1, 2]);
+  });
+
+  it("restore はノードのアーカイブを、--from はその親の下だけのアーカイブを戻す", () => {
+    const graph = memoryGraph();
+    graph.nodes.t1.archived = true;
+    graph.nodes.t1.archivedAt = "2026-11-01T00:00:00.000Z";
+    graph.nodes.t4.parents = [
+      { id: "t2", order: 0 },
+      { id: "p1", order: 1, archived: true },
+    ];
+    const restored = planOps(graph, [{ op: "restore", node: "t1" }]).graph.nodes.t1;
+    expect(restored.archived).toBe(false);
+    expect(restored).not.toHaveProperty("archivedAt");
+    const edge = planOps(graph, [{ op: "restore", node: "t4", from: "p1" }]).graph.nodes.t4.parents;
+    expect(edge.find((p) => p.id === "p1")).toEqual({ id: "p1", order: 1 });
+    const code = (ops) => {
+      try {
+        planOps(graph, ops);
+      } catch (error) {
+        return error.code;
+      }
+      return "OK";
+    };
+    // ノードはアーカイブされていない（親の下だけ）→ 候補を返す。どこにもアーカイブが無い → 競合。
+    expect(code([{ op: "restore", node: "t4" }])).toBe("AMBIGUOUS");
+    expect(code([{ op: "restore", node: "t2" }])).toBe("CONFLICT");
+    expect(code([{ op: "restore", node: "t4", from: "t2" }])).toBe("CONFLICT");
+  });
+
   it("循環・重複・最後の親を外す・Inbox を動かすは断り、何件目かを添える", () => {
     const refuse = (ops) => {
       try {
@@ -341,6 +433,44 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     expect((await tm(["move", "t1"])).code).toBe(EXIT.USAGE);
     expect((await tm(["tag", "t1"])).code).toBe(EXIT.USAGE);
     expect(await tm(["apply", "-"], "{")).toMatchObject({ code: EXIT.USAGE });
+  });
+
+  it("添付の一覧・子と親の並び順とアーカイブ・木のアーカイブの印を読める", async () => {
+    const dir = path.join(workspace, "p1", "t1", "attachments");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "見積.pdf"), "12345");
+    expect((await tm(["archive", "t4", "--from", "営業"])).code).toBe(EXIT.OK);
+    const files = (await tm(["attachments", "t1"])).json();
+    expect(files).toEqual([
+      expect.objectContaining({
+        name: "見積.pdf",
+        size: 5,
+        path: path.join(dir, "見積.pdf"),
+        exists: true,
+      }),
+    ]);
+    expect((await tm(["show", "t1"])).json().attachments).toHaveLength(1);
+    expect((await tm(["find", "見積書"])).json()[0].attachments).toBe(1);
+    const children = (await tm(["children", "営業", "--archived"])).json();
+    expect(children.map((item) => [item.id, item.order, item.edgeArchived])).toEqual([
+      ["t1", 0, false],
+      ["t4", 1, true],
+    ]);
+    expect((await tm(["children", "営業"])).json().map((item) => item.id)).toEqual(["t1"]);
+    expect(
+      (await tm(["parents", "t4"])).json().map((item) => [item.id, item.edgeArchived])
+    ).toEqual([
+      ["t2", false],
+      ["p1", true],
+    ]);
+    const tree = (await tm(["tree", "営業", "--archived"])).json();
+    expect(tree.children.map((item) => [item.id, item.archived ?? null])).toEqual([
+      ["t1", null],
+      ["t4", "edge"],
+    ]);
+    expect((await tm(["restore", "t4", "--from", "営業"])).code).toBe(EXIT.OK);
+    expect((await tm(["order", "t4", "--in", "営業", "--first"])).code).toBe(EXIT.OK);
+    expect((await tm(["children", "営業"])).json().map((item) => item.id)).toEqual(["t4", "t1"]);
   });
 
   it("ほかの tm が書き込み中なら断り、落ちた tm の印は片付けて進む", async () => {

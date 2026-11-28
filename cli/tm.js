@@ -13,7 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const { appDataDirectory } = require("../core/paths");
 const { loadWorkspace } = require("../core/store/loader");
-const { readBody } = require("../core/store/body");
+const { readBody, absoluteDir } = require("../core/store/body");
 const query = require("../core/query");
 const { applyOps, WriteError } = require("./write");
 const { readRecentSteps } = require("../core/store/history");
@@ -39,6 +39,7 @@ const HELP = `使い方: tm <command> [引数] [オプション]
   parents <ノード>             親の一覧
   tree [<ノード>]              階層（--depth 既定 3）
   path <ノード>                ルートからの名前の経路
+  attachments <ノード>         添付の一覧（名前・大きさ・絶対パス）
   log                          最近の変更（誰が・なぜ。--limit 既定 20）
 
 書く（1 回の実行が 1 回の「元に戻す」になる）:
@@ -46,13 +47,17 @@ const HELP = `使い方: tm <command> [引数] [オプション]
   move <ノード> --to <親>      移す（親が複数なら --from で移動元）
   link <ノード> --to <親>      ほかの親の下にも置く（多親）
   unlink <ノード> --from <親>  その親の下から外す（親が 1 つのときは外せない）
+  order <ノード> [--in <親>]   並び順を変える（--before <兄弟> / --after <兄弟> / --first / --last）
   tag <ノード> +<タグ> -<タグ> タグを足す・外す
   done <ノード>...             完了にする
   set <ノード> [--name --status --start --due --tags --body --body-file]
                                項目を変える（none で外す）
   archive <ノード> [--from <親>]
                                アーカイブ（--from でその親の下だけ）
+  restore <ノード> [--from <親>]
+                               アーカイブから戻す（--from でその親の下だけのアーカイブを戻す）
   apply <ファイル | ->         操作の列（JSON）をまとめて実行する
+  add・move・link の並び順: --before <兄弟> / --after <兄弟> / --first / --last（既定は末尾）
   書くときの共通: --dry-run（書かずに結果だけ） --reason <理由> --actor <名前>
 
 ノードの指し方: id（推奨）・root・inbox・knowledge・名前・「親/子」の経路
@@ -91,7 +96,7 @@ function parseArgs(argv, flags) {
   return { positional, options };
 }
 
-const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run"]);
+const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run", "first", "last"]);
 /** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
 const COMMAND_FLAGS = { show: ["body"] };
 const list = (value) =>
@@ -190,7 +195,27 @@ async function openContext(options, env, runtime) {
       throw error;
     }
   };
-  return { workspace, graph, loaded, relFile, bodyOf, ref, env };
+  /** 添付の一覧。`path` は絶対パス（ノードのフォルダーの外を指すものは出さない）。 */
+  const attachmentsOf = (id) => {
+    const location = locations.get(id);
+    if (!location || location.memo) return [];
+    const dir = absoluteDir(workspace.path, location);
+    return (graph.nodes[id].attachments ?? [])
+      .map((item) => {
+        const file = path.resolve(dir, item.relativePath ?? "");
+        if (!file.startsWith(dir + path.sep)) return null;
+        return {
+          name: item.name,
+          size: item.size ?? null,
+          modified: item.modifiedAt ?? null,
+          relativePath: item.relativePath,
+          path: file,
+          exists: fs.existsSync(file),
+        };
+      })
+      .filter(Boolean);
+  };
+  return { workspace, graph, loaded, relFile, bodyOf, ref, env, attachmentsOf };
 }
 
 /** 書く操作の共通（`--dry-run`・`--reason`・`--actor`）。 */
@@ -224,6 +249,16 @@ function fieldOptions(options, io) {
   const body = bodyOption(options, io);
   if (body !== undefined) fields.body = body;
   return fields;
+}
+
+/** `--before`・`--after`・`--first`・`--last`（並び順）。 */
+function positionOptions(options) {
+  /** @type {Record<string, any>} */
+  const position = {};
+  for (const key of ["before", "after"])
+    if (options[key] !== undefined) position[key] = String([].concat(options[key]).at(-1));
+  for (const key of ["first", "last"]) if (options[key]) position[key] = true;
+  return position;
 }
 
 const single = (value, name) => {
@@ -286,22 +321,39 @@ const commands = {
 
   async show(args, options, ctx) {
     const id = ctx.ref(required(args, "ノード"));
-    const item = query.summarize(ctx.graph, id, { fileOf: ctx.relFile });
+    const item = {
+      ...query.summarize(ctx.graph, id, { fileOf: ctx.relFile }),
+      attachments: ctx.attachmentsOf(id),
+    };
     return options.body ? { ...item, body: await ctx.bodyOf(id) } : item;
   },
 
   async children(args, options, ctx) {
     const id = ctx.ref(required(args, "ノード"));
+    // 並び順（order）と、この親の下だけのアーカイブ（edgeArchived）も添える。
     return query
       .childrenOf(ctx.graph, id, { archived: Boolean(options.archived) })
-      .map(({ node }) => query.summarize(ctx.graph, node.id, { fileOf: ctx.relFile }));
+      .map(({ node, link }) => ({
+        ...query.summarize(ctx.graph, node.id, { fileOf: ctx.relFile }),
+        order: link.order ?? 0,
+        edgeArchived: Boolean(link.archived),
+      }));
   },
 
   async parents(args, _options, ctx) {
     const id = ctx.ref(required(args, "ノード"));
     return (ctx.graph.nodes[id].parents ?? [])
       .filter((parent) => ctx.graph.nodes[parent.id])
-      .map((parent) => query.summarize(ctx.graph, parent.id, { fileOf: ctx.relFile }));
+      .map((parent) => ({
+        ...query.summarize(ctx.graph, parent.id, { fileOf: ctx.relFile }),
+        order: parent.order ?? 0,
+        edgeArchived: Boolean(parent.archived),
+      }));
+  },
+
+  async attachments(args, _options, ctx) {
+    const id = ctx.ref(required(args, "ノード"));
+    return ctx.attachmentsOf(id);
   },
 
   async tree(args, options, ctx) {
@@ -333,21 +385,31 @@ const commands = {
     const name = args.join(" ");
     if (!name.trim()) throw new CliError("USAGE", "名前を指定してください");
     /** @type {Record<string, any>} */
-    const op = { op: "add", ...fieldOptions(options, ctx.io), name };
+    const op = { op: "add", ...fieldOptions(options, ctx.io), ...positionOptions(options), name };
     if (options.to !== undefined) op.to = single(options.to, "to");
     return write(ctx, options, [op]);
   },
 
   move(args, options, ctx) {
     /** @type {Record<string, any>} */
-    const op = { op: "move", node: required(args, "ノード"), to: single(options.to, "to") };
+    const op = {
+      op: "move",
+      node: required(args, "ノード"),
+      to: single(options.to, "to"),
+      ...positionOptions(options),
+    };
     if (options.from !== undefined) op.from = single(options.from, "from");
     return write(ctx, options, [op]);
   },
 
   link(args, options, ctx) {
     return write(ctx, options, [
-      { op: "link", node: required(args, "ノード"), to: single(options.to, "to") },
+      {
+        op: "link",
+        node: required(args, "ノード"),
+        to: single(options.to, "to"),
+        ...positionOptions(options),
+      },
     ]);
   },
 
@@ -385,6 +447,20 @@ const commands = {
     return write(ctx, options, [
       { op: "set", node: required(args, "ノード"), ...fieldOptions(options, ctx.io) },
     ]);
+  },
+
+  order(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "order", node: required(args, "ノード"), ...positionOptions(options) };
+    if (options.in !== undefined) op.in = single(options.in, "in");
+    return write(ctx, options, [op]);
+  },
+
+  restore(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "restore", node: required(args, "ノード") };
+    if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
   },
 
   archive(args, options, ctx) {
@@ -436,7 +512,12 @@ function pretty(value) {
     const walk = (node, depth) => {
       const mark = node.cycle ? " ↻" : node.more ? ` …(${node.more})` : "";
       const status = node.status ? ` [${node.status}]` : "";
-      lines.push(`${"  ".repeat(depth)}${node.name}${status}  ${node.id}${mark}`);
+      const archived = node.archived
+        ? node.archived === "edge"
+          ? " （この親の下ではアーカイブ）"
+          : " （アーカイブ）"
+        : "";
+      lines.push(`${"  ".repeat(depth)}${node.name}${status}${archived}  ${node.id}${mark}`);
       node.children.forEach((child) => walk(child, depth + 1));
     };
     walk(value, 0);

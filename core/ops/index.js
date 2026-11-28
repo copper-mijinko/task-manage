@@ -9,7 +9,7 @@
  */
 const crypto = require("crypto");
 const { executeGraphCommand } = require("../workspace-graph-engine");
-const { QueryError, resolveRef, namePath } = require("../query");
+const { QueryError, resolveRef, namePath, childrenOf } = require("../query");
 
 const ORIGIN = "cli";
 const STATUS = {
@@ -38,7 +38,7 @@ const ENGINE_MESSAGES = {
   "The workspace root is protected": "ワークスペースのいちばん上は変えられません",
   "Edge not found": "その親の下にはありません",
 };
-const OPS = ["add", "move", "link", "unlink", "tag", "done", "set", "archive"];
+const OPS = ["add", "move", "link", "unlink", "order", "tag", "done", "set", "archive", "restore"];
 
 /** 状態の名前を正式な値にする。`none`・`なし` は `null`（状態を外す）。 */
 function canonicalStatus(value) {
@@ -91,12 +91,82 @@ function fieldsOf(op, graph, nodeId) {
 const withoutEmpty = (fields) =>
   Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
 
+/**
+ * 並び順の指定（`before`・`after`・`first`・`last`）。指定が無ければ `null`（末尾に付く）。
+ *
+ * @returns {{ kind: "first" | "last" } | { kind: "before" | "after", siblingId: string } | null}
+ */
+function positionOf(op, ref) {
+  /** @type {("before" | "after" | "first" | "last")[]} */
+  const kinds = ["before", "after", "first", "last"];
+  const given = kinds.filter((key) => op[key] !== undefined && op[key] !== false);
+  if (given.length > 1)
+    throw new QueryError(
+      "USAGE",
+      "並び順は before・after・first・last のどれか 1 つで指定してください"
+    );
+  if (!given.length) return null;
+  const kind = given[0];
+  if (kind === "first" || kind === "last") return { kind };
+  return { kind, siblingId: ref(op[kind], kind === "before" ? "前に置く兄弟" : "後に置く兄弟") };
+}
+
+/** 親が 1 つならその親。複数なら指定が要る（候補を返す）。 */
+function onlyParent(current, id, label) {
+  const parents = (current.nodes[id].parents ?? []).map((parent) => parent.id);
+  if (parents.length === 1) return parents[0];
+  throw new QueryError("AMBIGUOUS", `親が複数あります。${label}で親を指定してください`, {
+    candidates: parents.map((parentId) => ({
+      id: parentId,
+      path: namePath(current, parentId).join("/"),
+    })),
+  });
+}
+
+/**
+ * 親の下の並び順を決め直すコマンド（画面の「上へ・下へ」・ドラッグと同じく、兄弟の
+ * order を 0 から振り直す）。アーカイブ済みの辺は動かさない（動かすと復元されるため）。
+ */
+function reorderCommands(current, parentId, childId, position) {
+  const siblings = childrenOf(current, parentId, { archived: true })
+    .filter(({ node, link }) => !link.archived && node.id !== childId)
+    .map(({ node }) => node.id);
+  let index = siblings.length;
+  if (position.kind === "first") index = 0;
+  else if (position.kind === "index") index = Math.min(position.index, siblings.length);
+  else if (position.kind === "before" || position.kind === "after") {
+    const at = siblings.indexOf(position.siblingId);
+    if (at === -1)
+      throw new QueryError(
+        "NOT_FOUND",
+        `「${current.nodes[position.siblingId]?.name ?? position.siblingId}」は「${current.nodes[parentId]?.name ?? parentId}」の下にありません`
+      );
+    index = position.kind === "before" ? at : at + 1;
+  }
+  siblings.splice(index, 0, childId);
+  return siblings
+    .map((id, order) => ({ id, order }))
+    .filter(
+      ({ id, order }) =>
+        current.nodes[id].parents.find((parent) => parent.id === parentId)?.order !== order
+    )
+    .map(({ id, order }) => ({
+      type: "move",
+      childId: id,
+      fromParentId: parentId,
+      toParentId: parentId,
+      order,
+    }));
+}
+
 /** 1 つの操作を、グラフのコマンドにする。 */
 function commandsOf(op, current, ref, aliases, newId) {
   /** @type {any[]} */
   const step = [];
   /** @type {Record<string, any>} */
   const result = { op: op.op };
+  /** @type {{ parentId: string, position: any } | null} 並び順を決め直す親と位置 */
+  let place = null;
   switch (op.op) {
     case "add": {
       const parentId =
@@ -106,6 +176,7 @@ function commandsOf(op, current, ref, aliases, newId) {
       step.push({ type: "create-node", id, parentId, node });
       if (op.as) aliases.set(String(op.as).replace(/^\$/, ""), id);
       Object.assign(result, { id, parent: parentId });
+      place = { parentId, position: positionOf(op, ref) };
       break;
     }
     case "move": {
@@ -128,6 +199,7 @@ function commandsOf(op, current, ref, aliases, newId) {
         );
       step.push({ type: "move", childId: id, fromParentId, toParentId });
       Object.assign(result, { id, from: fromParentId, to: toParentId });
+      place = { parentId: toParentId, position: positionOf(op, ref) };
       break;
     }
     case "link": {
@@ -135,6 +207,7 @@ function commandsOf(op, current, ref, aliases, newId) {
       const parentId = ref(op.to, "親");
       step.push({ type: "link", childId: id, parentId });
       Object.assign(result, { id, to: parentId });
+      place = { parentId, position: positionOf(op, ref) };
       break;
     }
     case "unlink": {
@@ -144,6 +217,21 @@ function commandsOf(op, current, ref, aliases, newId) {
         throw new QueryError("CONFLICT", "親が 1 つしかないので外せません（移すときは move）");
       step.push({ type: "detach", childId: id, parentId });
       Object.assign(result, { id, from: parentId });
+      break;
+    }
+    case "order": {
+      const id = ref(op.node, "ノード");
+      const parentId =
+        op.in !== undefined ? ref(op.in, "親") : onlyParent(current, id, "in（--in）");
+      const link = (current.nodes[id].parents ?? []).find((parent) => parent.id === parentId);
+      if (!link) throw new QueryError("NOT_FOUND", "その親の下にはありません");
+      if (link.archived)
+        throw new QueryError("CONFLICT", "その親の下ではアーカイブされています（先に restore）");
+      const position = positionOf(op, ref);
+      if (!position)
+        throw new QueryError("USAGE", "並び順を指定してください（before・after・first・last）");
+      Object.assign(result, { id, in: parentId });
+      place = { parentId, position };
       break;
     }
     case "tag": {
@@ -190,10 +278,56 @@ function commandsOf(op, current, ref, aliases, newId) {
       }
       break;
     }
+    case "restore": {
+      const id = ref(op.node, "ノード");
+      const node = current.nodes[id];
+      if (op.from !== undefined) {
+        // その親の下でだけアーカイブしたものを戻す。
+        const parentId = ref(op.from, "親");
+        const link = (node.parents ?? []).find((parent) => parent.id === parentId);
+        if (!link) throw new QueryError("NOT_FOUND", "その親の下にはありません");
+        if (!link.archived)
+          throw new QueryError("CONFLICT", "その親の下ではアーカイブされていません");
+        step.push({ type: "archive-edge", childId: id, parentId, archived: false });
+        Object.assign(result, { id, from: parentId });
+        // アーカイブしていたあいだに兄弟の順番が振り直されていると、同じ order が重なる。
+        // アーカイブ前の前後関係の位置に戻して、振り直す。
+        const index = childrenOf(current, parentId, { archived: true }).filter(
+          ({ node: sibling, link: edge }) =>
+            sibling.id !== id && !edge.archived && (edge.order ?? 0) <= (link.order ?? 0)
+        ).length;
+        place = { parentId, position: { kind: "index", index } };
+      } else {
+        if (!node.archived) {
+          const archivedEdges = (node.parents ?? []).filter((parent) => parent.archived);
+          throw new QueryError(
+            archivedEdges.length ? "AMBIGUOUS" : "CONFLICT",
+            archivedEdges.length
+              ? "ノードはアーカイブされていません。親の下だけのアーカイブは from（--from）で戻します"
+              : "アーカイブされていません",
+            archivedEdges.length
+              ? {
+                  candidates: archivedEdges.map((parent) => ({
+                    id: parent.id,
+                    path: namePath(current, parent.id).join("/"),
+                  })),
+                }
+              : {}
+          );
+        }
+        step.push({
+          type: "update-node",
+          nodeId: id,
+          changes: { archived: false, archivedAt: null },
+        });
+        Object.assign(result, { id });
+      }
+      break;
+    }
     default:
       throw new QueryError("USAGE", `知らない操作です: ${op.op}（${OPS.join("・")}）`);
   }
-  return { step, result };
+  return { step, result, place };
 }
 
 /**
@@ -228,9 +362,15 @@ function planOps(graph, ops, { newId = () => crypto.randomUUID() } = {}) {
         }
         return resolveRef(current, text);
       };
-      const { step, result } = commandsOf(op, current, ref, aliases, newId);
+      const { step, result, place } = commandsOf(op, current, ref, aliases, newId);
       for (const command of step) current = executeGraphCommand(current, command, ORIGIN).graph;
       commands.push(...step);
+      if (place?.position) {
+        const reorder = reorderCommands(current, place.parentId, result.id, place.position);
+        for (const command of reorder)
+          current = executeGraphCommand(current, command, ORIGIN).graph;
+        commands.push(...reorder);
+      }
       results.push({ ...result, name: current.nodes[result.id]?.name ?? null });
     } catch (error) {
       // エンジンが断ったもの（循環・重複・保護されたノード）は、いまのグラフとの競合。
