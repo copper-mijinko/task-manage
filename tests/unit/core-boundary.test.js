@@ -10,6 +10,9 @@ import path from "node:path";
  */
 const ROOT = path.resolve(__dirname, "../..");
 const CORE = path.join(ROOT, "core");
+/** CLI（`cli/`）も同じ境界に置く。読み込めるのは `core/` と `cli/` の中だけ。 */
+const CLI = path.join(ROOT, "cli");
+const INSIDE = [CORE, CLI];
 
 /** `core/` から読み込んでよい外部パッケージ。増やすときは CLI でも使えるか確かめる。 */
 const ALLOWED_PACKAGES = new Set(["marked"]);
@@ -33,9 +36,9 @@ function specifiersOf(source) {
   return patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
 }
 
-const files = listJsFiles(CORE);
+const files = [...listJsFiles(CORE), ...listJsFiles(CLI)];
 
-describe("core/ の依存の境界", () => {
+describe("core/・cli/ の依存の境界", () => {
   it("core/ にファイルがある", () => {
     expect(files.length).toBeGreaterThan(0);
   });
@@ -46,7 +49,7 @@ describe("core/ の依存の境界", () => {
       const offending = specifiersOf(fs.readFileSync(file, "utf8")).filter((specifier) => {
         if (specifier.startsWith(".")) {
           const resolved = path.resolve(path.dirname(file), specifier);
-          return !resolved.startsWith(CORE + path.sep) && resolved !== CORE;
+          return !INSIDE.some((dir) => resolved.startsWith(dir + path.sep));
         }
         const packageName = specifier.startsWith("@")
           ? specifier.split("/").slice(0, 2).join("/")

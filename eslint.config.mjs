@@ -70,7 +70,7 @@ export default [
     },
   },
   {
-    files: ["core/**/*.js", "electron/**/*.js", "tools/**/*.js"],
+    files: ["core/**/*.js", "electron/**/*.js", "cli/**/*.js", "tools/**/*.js"],
     languageOptions: {
       globals: {
         ...globals.node,
