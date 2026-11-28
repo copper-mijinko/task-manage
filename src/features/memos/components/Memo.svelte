@@ -11,6 +11,7 @@
     freezeTarget?: boolean;
     readOnly?: boolean;
     memoTitles?: string[];
+    memoLinkOptions?: { label: string; apply: string; detail?: string }[];
     currentMemoTitle?: string;
     openMemoLink?: ((title: string) => void) | undefined;
     format?: MemoFormat | undefined;
@@ -25,6 +26,7 @@
     freezeTarget = false,
     readOnly = false,
     memoTitles = [],
+    memoLinkOptions = [],
     currentMemoTitle = "",
     openMemoLink = undefined,
     format = undefined,
@@ -136,6 +138,7 @@
         content={editorContent}
         {readOnly}
         {memoTitles}
+        {memoLinkOptions}
         {currentMemoTitle}
         {openMemoLink}
         {saveImage}

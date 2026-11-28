@@ -29,6 +29,8 @@
   import MoveNodeDialog from "@features/tasks/components/MoveNodeDialog.svelte";
   import { nodePathLabels } from "@features/tasks/utils/node_search";
   import { normalizeTagList } from "@lib/utils/tags";
+  import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
+  import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
   import {
     convertMemoContent,
@@ -353,6 +355,29 @@
       .map((child) => child?.data?.name)
       .filter((childName) => Boolean(childName) && childName !== node?.data?.name)
   );
+  // `[[…]]` の候補はワークスペース全体から。同じ名前のものは所属を横に出し、
+  // 選ぶと `親/名前` の形で入る（memo_links.ts）。
+  let linkRootId = $derived(Object.values($records ?? {}).find((r) => !r.parents?.length)?.id);
+  let memoLinkOptions = $derived(
+    node
+      ? buildLinkTargets($records ?? {}, node.id, linkRootId).map((target) => ({
+          label: target.name,
+          apply: target.apply,
+          detail: target.path,
+        }))
+      : []
+  );
+  /** 本文のリンクを押したら、そのノードへ移る。以前は押しても何も起きなかった。 */
+  async function openMemoLink(text) {
+    const id = resolveLinkTarget($records ?? {}, text, node?.id, linkRootId);
+    if (!id) {
+      showNotice(`「${text}」という名前のノードは見つかりません`);
+      return;
+    }
+    if ((await memoEditor?.flush()) === false) return;
+    const result = await application.navigateToNode(id);
+    if (result?.error) showNotice(result.error);
+  }
   let attachments = $derived(node ? (node.data["attachments"] ?? []) : []);
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
   let isDark = $derived($theme === "dark");
@@ -767,6 +792,8 @@
                   content={nodeBody}
                   readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}
                   memoTitles={siblingNodeNames}
+                  {memoLinkOptions}
+                  {openMemoLink}
                   currentMemoTitle={node?.data?.name ?? ""}
                   format={bodyFormat}
                 />

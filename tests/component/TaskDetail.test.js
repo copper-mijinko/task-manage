@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
+import { get } from "svelte/store";
 import { vi } from "vitest";
 
 vi.mock("@features/memos/components/Memo.svelte", async () => {
@@ -10,6 +11,7 @@ vi.mock("@features/memos/components/Memo.svelte", async () => {
 import TaskDetail from "@features/tasks/components/TaskDetail.svelte";
 import { selected_id, table_selected_id } from "@stores";
 import { clearSelection } from "@stores/ui";
+import { notice } from "@stores/notice";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 import { TEST_WORKSPACE, graphFromTree, makeBodiesLazy } from "../helpers/graph_backend.js";
 
@@ -78,6 +80,30 @@ describe("TaskDetail", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     expect(screen.getByRole("tab", { name: "概要" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel", { name: "概要" })).toBeVisible();
+  });
+
+  // 本文のリンクは、ワークスペース全体のノードを候補にし、押すとそのノードへ移る。
+  test("body links offer workspace-wide nodes and open the linked node", async () => {
+    table_selected_id.set("task-1");
+    await renderDetail();
+    const link = screen.getByTestId("memo-open-link");
+    const options = JSON.parse(link.dataset.linkOptions);
+    expect(options.map((option) => option.label)).toEqual(
+      expect.arrayContaining(["Sample Project", "Second Task"])
+    );
+    expect(options.find((option) => option.label === "Second Task").detail).toBe("Sample Project");
+
+    link.dataset.target = "Second Task";
+    await fireEvent.click(link);
+    await settle();
+    expect(get(table_selected_id)).toBe("task-2");
+
+    // 移った先のノードの本文で、見つからない名前を押す。
+    const next = screen.getByTestId("memo-open-link");
+    next.dataset.target = "No such node";
+    await fireEvent.click(next);
+    await settle();
+    expect(get(notice)?.message).toBe("「No such node」という名前のノードは見つかりません");
   });
 
   test("opens the selected task detail from the card header action", async () => {

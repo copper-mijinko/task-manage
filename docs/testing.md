@@ -60,6 +60,7 @@ Electron アプリ全体を起動して確認する。
 | `error_messages.test.ts` | エラーメッセージの日本語化 |
 | `graph_change.test.ts` | グラフの変更の取り込みと通知（`notice`） |
 | `node_search.test.js` | ノードの検索 |
+| `memo_links.test.ts` | 本文の `[[…]]` リンクの候補（全体から・所属・同名は `親/名前`）と行き先の決め方 |
 | `platform.test.ts` | レンダラーの IPC 境界（`platform.ts`） |
 | `status_labels.test.ts` | ステータスの選択肢と並べ替え |
 | `text_context_menu.test.js` | テキストの右クリックメニュー |

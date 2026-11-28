@@ -104,6 +104,11 @@
     content?: unknown;
     readOnly?: boolean;
     memoTitles?: string[];
+    /**
+     * `[[…]]` の補完候補（名前・入れる文字・所属）。渡されたら memoTitles より優先する。
+     * 同じ名前のノードは、所属で見分けられるよう detail に出す。
+     */
+    memoLinkOptions?: { label: string; apply: string; detail?: string }[];
     currentMemoTitle?: string;
     openMemoLink?: ((title: string) => void) | undefined;
     saveImage?: ((file: File) => Promise<string | null>) | undefined;
@@ -115,6 +120,7 @@
     content = "",
     readOnly = false,
     memoTitles = [],
+    memoLinkOptions = [],
     currentMemoTitle = "",
     openMemoLink = undefined,
     saveImage = undefined,
@@ -255,6 +261,24 @@
 
     const query = normalizeMemoTitle(match[1]);
     const normalizedCurrentTitle = normalizeMemoTitle(currentMemoTitle);
+    if (memoLinkOptions.length) {
+      const linkOptions = memoLinkOptions
+        .filter(
+          (option) =>
+            !query ||
+            normalizeMemoTitle(option.label).includes(query) ||
+            normalizeMemoTitle(option.apply).includes(query)
+        )
+        .slice(0, 50)
+        .map((option) => ({
+          label: option.label,
+          type: "text",
+          apply: option.apply,
+          detail: option.detail || "",
+        }));
+      if (linkOptions.length === 0 && !context.explicit) return null;
+      return { from: context.pos - match[1].length, options: linkOptions, validFor: /^[^\]\n|]*$/ };
+    }
     const options = memoTitles
       .map((title) => {
         const label = String(title || "").trim();
@@ -303,7 +327,13 @@
   }
 
   function preprocessWikiLinks(markdownText: string): string {
-    const knownTitles = new Set(memoTitles.map((title) => normalizeMemoTitle(String(title || ""))));
+    const knownTitles = new Set([
+      ...memoTitles.map((title) => normalizeMemoTitle(String(title || ""))),
+      ...memoLinkOptions.flatMap((option) => [
+        normalizeMemoTitle(option.label),
+        normalizeMemoTitle(option.apply),
+      ]),
+    ]);
 
     return markdownText.replace(/\[\[([^\]]+)\]\]/g, (fullMatch, rawTarget) => {
       const [targetPart, aliasPart] = String(rawTarget).split("|");
