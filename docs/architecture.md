@@ -285,7 +285,7 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 | 予定ビューの選択状態 | `src/features/agenda/stores/agenda.ts`（`AGENDA_SELECTED_ID`） |
 | ノードのタグ | `src/lib/primitives/TagField.svelte` + `src/lib/utils/tags.ts` + `TaskDetail.svelte` のタグ欄 + `TreeTableRow.svelte` の `tags` 列 + `@features/memos/stores/tags` の統合索引。保存先はグラフのノードの `tags` |
 | Inbox UI | `src/features/inbox/components/QuickCapture.svelte`（`workspaceApplication.capture` でワークスペースの Inbox ノードへ追加） |
-| Inbox 入り口 | `Ctrl+Shift+I`（`App.svelte` のグローバル keydown）でクイックキャプチャを開く。Inbox ノード自体はツリーに表示される |
+| Inbox 入り口 | `Ctrl+N`（`App.svelte` のグローバル keydown）でクイックキャプチャを開く。Inbox ノード自体はツリーに表示される |
 | 設定モーダル                                                       | `src/features/settings/components/SettingsModal.svelte`、トリガは `Header.svelte` の ⚙ ボタン                                                    |
 | 入力ショートカット（日付・時刻）                                   | `src/lib/utils/datetime_shortcuts.ts`（`registerDateTimeShortcuts`）、`App.svelte` の `onMount` で登録                                            |
 | ページ遷移履歴（戻る・進む）                                       | `src/stores/navigation_history.ts`（`navigation_history` / `canGoBack` / `canGoForward`）+ `Header.svelte` の戻る／進むボタン + `App.svelte` のショートカット (Alt+←/Alt+→) と XButton 受け |

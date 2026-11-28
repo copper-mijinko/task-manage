@@ -18,6 +18,8 @@ export interface WorkspaceGraph {
   workspaceId: string;
   rootId: string;
   inboxId?: string;
+  /** ナレッジの置き場所（`kind: knowledge`）。「ナレッジにも置く」の行き先。 */
+  knowledgeId?: string;
   revision: number;
   nodes: Record<string, WorkspaceGraphNode>;
   positions?: Record<string, { x: number; y: number }>;
@@ -39,6 +41,8 @@ export type WorkspaceGraphCommand =
       order?: number;
     }
   | { type: "set-position"; nodeId: string; x: number; y: number }
+  /** ナレッジの置き場所を決める（`null` で外す）。 */
+  | { type: "set-knowledge"; nodeId: string | null }
   | { type: "update-node"; nodeId: string; changes: Partial<WorkspaceGraphNode> }
   | { type: "link"; childId: string; parentId: string; order?: number }
   | {
@@ -74,8 +78,12 @@ export interface WorkspaceGraphDelta {
   revision: number;
   /** 変わった・増えたノード。`null` はそのノードが消えたこと。 */
   nodes: Record<string, WorkspaceGraphNode | null>;
-  /** ノード以外の欄（`inboxId`・`positions`）で変わったもの。`null` はその欄が無くなったこと。 */
-  fields: { inboxId?: string | null; positions?: WorkspaceGraph["positions"] | null };
+  /** ノード以外の欄（`inboxId`・`knowledgeId`・`positions`）で変わったもの。`null` はその欄が無くなったこと。 */
+  fields: {
+    inboxId?: string | null;
+    knowledgeId?: string | null;
+    positions?: WorkspaceGraph["positions"] | null;
+  };
   history: { undo: number; redo: number };
 }
 

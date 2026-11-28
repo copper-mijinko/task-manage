@@ -98,6 +98,7 @@ function oneLine(value) {
  * @property {boolean} hasParents `parents:` が書いてあるか
  * @property {number | undefined} legacyOrder 旧形式の、ノード直下の `order`
  * @property {boolean} inbox `kind: inbox`
+ * @property {boolean} knowledge `kind: knowledge`（ナレッジの置き場所）
  * @property {boolean} hasAttachments `attachments:` が書いてあるか
  * @property {string[]} extraBlocks 未知のキーの元の行
  * @property {string[]} warnings
@@ -176,6 +177,7 @@ function parseNodeFile(text, { lazy = false } = {}) {
     hasParents: data.parents != null,
     legacyOrder,
     inbox: data.kind === "inbox",
+    knowledge: data.kind === "knowledge",
     hasAttachments,
     extraBlocks: blocks.filter((block) => !KNOWN_KEYS.has(block.key)).map((block) => block.text),
     warnings,
@@ -208,6 +210,7 @@ function linkToFrontmatter(link) {
  * @param {any} node
  * @param {object} [options]
  * @param {boolean} [options.inbox] Inbox のノードか（`kind: inbox` を書く）
+ * @param {boolean} [options.knowledge] ナレッジの置き場所か（`kind: knowledge` を書く）
  * @param {boolean} [options.keepAttachments] 添付が 0 件でも `attachments:` を書く
  *   （書かないと、次に読むとき添付フォルダーの中身が添付として現れる）
  * @param {string[]} [options.extraBlocks] 未知のキーの元の行
@@ -215,7 +218,7 @@ function linkToFrontmatter(link) {
  */
 function renderNodeFile(
   node,
-  { inbox = false, keepAttachments = false, extraBlocks = [], today = "" } = {}
+  { inbox = false, knowledge = false, keepAttachments = false, extraBlocks = [], today = "" } = {}
 ) {
   // 本文を読んでいないノードをそのまま書くと、本文が空のファイルになる。呼ぶ側が、
   // ディスクの本文を読んでから渡す（`writer.js`）。
@@ -229,6 +232,7 @@ function renderNodeFile(
   if (node.startDate) data.start = node.startDate;
   if (node.dueDate) data.due = node.dueDate;
   if (inbox) data.kind = "inbox";
+  else if (knowledge) data.kind = "knowledge";
   if (node.parents?.length > 0) data.parents = node.parents.map(linkToFrontmatter);
   // 本文の形式。既定（markdown）のときはキーを書かない。
   if (normalizeMemoFormat(node.format, "markdown") === "quill") data.format = "quill";

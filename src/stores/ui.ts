@@ -274,7 +274,7 @@ export const showPageSearch = writable(false);
 
 /**
  * Whether the Inbox Quick Capture overlay is currently shown. Toggled by
- * the header button and the global Ctrl+Shift+I shortcut.
+ * the header button and the global Ctrl+N shortcut.
  */
 export const showQuickCapture = writable(false);
 

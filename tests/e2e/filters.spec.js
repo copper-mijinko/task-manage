@@ -1,7 +1,16 @@
 // 絞り込み・並べ替えの組み合わせ。条件を重ね、1 つずつ外し、編集や
 // スコープの切り替えと混ぜても、見えている行が条件どおりであることを確かめる。
 import { test, expect } from "@playwright/test";
-import { createWorkspace, graphOf, overflow, row, run, select, visibleRows } from "./support.js";
+import {
+  createWorkspace,
+  graphOf,
+  overflow,
+  projectNodes,
+  row,
+  run,
+  select,
+  visibleRows,
+} from "./support.js";
 
 const filterBox = (page) => page.getByRole("textbox", { name: "ノード一覧を絞り込み" });
 const activeFilters = (page) => page.getByRole("status").filter({ hasText: "絞り込み中" });
@@ -217,5 +226,63 @@ test("a node added while filtering stays visible, marked, until the filter is cl
     await expect(added).toBeVisible();
     await expect(added.getByRole("img", { name: "絞り込み外" })).toHaveCount(0);
     await expect(row(page, "root/work/build")).toBeVisible();
+  });
+});
+
+test("the created-date column can be shown from the header's right end and sorts rows by when they were made", async () => {
+  const nodes = projectNodes().map((item) =>
+    item.id === "release" ? { ...item, createdAt: "2025-12-01" } : item
+  );
+  await run(createWorkspace(nodes), async (app) => {
+    const page = app.window;
+    // 既定の列は変えない（作成日は出ていない）。
+    await expect(page.getByRole("columnheader", { name: /作成日/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "列の設定", exact: true }).click();
+    await page.getByRole("checkbox", { name: /作成日/ }).check();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("columnheader", { name: /作成日/ })).toBeVisible();
+    // 日付は設定の書式で出る。
+    await expect(page.getByLabel("Releaseの作成日")).toHaveText("2025/12/01");
+    await expect(page.getByLabel("Specの作成日")).toHaveText("2026/01/01");
+
+    // 作成日で並べる（1 回目は新しい順、2 回目は古い順）。
+    await page.getByRole("button", { name: "作成日を並べ替え" }).click();
+    await expect.poll(() => rowsUnder(page, "Work")).toEqual(["Spec", "Build", "Release"]);
+    await page.getByRole("button", { name: "作成日：降順" }).click();
+    await expect.poll(() => rowsUnder(page, "Work")).toEqual(["Release", "Spec", "Build"]);
+  });
+});
+
+test("the find view searches bodies by default, shows where each hit is, and opens the chosen node", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await page.getByRole("button", { name: /^探す/ }).click();
+    const input = page.getByRole("searchbox", { name: /ノードを探す/ });
+    await expect(input).toBeFocused();
+    // 「first draft」は Spec の本文にだけある。
+    await input.fill("draft");
+    const results = page.getByRole("list", { name: "探した結果" });
+    await expect(results.getByRole("button")).toHaveCount(1);
+    await expect(results).toContainText("Spec");
+    await expect(results).toContainText("Work");
+    await expect(results.locator("mark")).toHaveText("draft");
+    await results.getByRole("button", { name: /Spec/ }).click();
+
+    // 一覧に戻り、そのノードが選ばれている。
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+
+    // Ctrl+K でも開け、Esc で戻る。
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+
+    // 本文を書いている最中でも Ctrl+K で開ける（リンクの挿入は Ctrl+Shift+K）。
+    await page.locator("#detail-panel-body .preview").dblclick();
+    await page.locator("#detail-panel-body .cm-content").click();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
+    await page.keyboard.press("Escape");
   });
 });

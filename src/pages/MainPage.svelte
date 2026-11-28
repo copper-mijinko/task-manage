@@ -28,6 +28,8 @@
     selected_type,
   } from "@stores";
   import { workspaceNavigation } from "@features/workspace/application/workspace";
+  import SearchResults from "@features/search/components/SearchResults.svelte";
+  import { search_view } from "@features/search/stores/search";
   import {
     convertMemoContent,
     isEmptyMemoContent,
@@ -831,117 +833,103 @@
               {/each}
             </nav>
           </header>
-          <div class="TaskListToolbar">
-            <!-- Keep filter search on a separate row at narrow widths. -->
-            <div class="TbRow TbButtonsRow" class:TbButtonsRowCompact={isCompact}>
-              <!-- Primary actions: add / add-child / delete (+ restore when
+          {#if $search_view.open}
+            <SearchResults />
+          {/if}
+          <!-- 探しているあいだもツリーは残しておく（閉じたら選択とスクロールのまま戻る）。 -->
+          <div class="ListBody" class:ListBodyHidden={$search_view.open}>
+            <div class="TaskListToolbar">
+              <!-- Keep filter search on a separate row at narrow widths. -->
+              <div class="TbRow TbButtonsRow" class:TbButtonsRowCompact={isCompact}>
+                <!-- Primary actions: add / add-child / delete (+ restore when
                    the selection contains archived rows). Everything else
                    lives in the overflow ("⋯") menu so the toolbar stays
                    readable at any width. -->
-              <div class="TbGroup">
-                <IconButton
-                  tooltipContent={anchorIsArchived
-                    ? "アーカイブ済みノードには追加できません"
-                    : "ノード追加 (Enter)"}
-                  ariaLabel="ノード追加"
-                  disabled={anchorIsArchived}
-                  variant="text"
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  onclick={(e) => handleAdd(e, "insert_after")}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
-                    ><path
-                      d="M12 5V19M5 12H19"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    ></path></svg
-                  >
-                </IconButton>
-                <IconButton
-                  tooltipContent={anchorIsArchived
-                    ? "アーカイブ済みノードには追加できません"
-                    : "子ノード追加 (Ctrl+Enter)"}
-                  ariaLabel="子ノード追加"
-                  disabled={anchorIsArchived}
-                  variant="text"
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  onclick={(e) => handleAdd(e, "append")}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M5 4V12C5 13.1 5.9 14 7 14H14"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                    />
-                    <path
-                      d="M11 11L14 14L11 17"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                    <path
-                      d="M18 14V18M16 16H20"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                    />
-                  </svg>
-                </IconButton>
-              </div>
-              <span class="TbSep" aria-hidden="true"></span>
-
-              <!-- Destructive actions live in their own group: archive / delete
-                   (and restore) must never sit flush against "add". -->
-              <div class="TbGroup">
-                <IconButton
-                  tooltipContent={!hasRemoveTarget
-                    ? "アーカイブするノードを選択してください"
-                    : anchorIsRoot
-                      ? protectedReason || "このノードはアーカイブできません"
-                      : isMultiSelect
-                        ? `${selectionSize}件を削除（アーカイブ／完全削除を自動振り分け） (Delete)`
-                        : anchorIsArchived
-                          ? "完全に削除 (Delete)"
-                          : "アーカイブ (Delete)"}
-                  ariaLabel={isMultiSelect
-                    ? `${selectionSize}件を削除`
-                    : anchorIsArchived
-                      ? "完全に削除"
-                      : "アーカイブ"}
-                  variant="text"
-                  disabled={removeDisabled}
-                  activeColor={"var(--theme-color-Error-main)"}
-                  normalColor={"var(--theme-color-Error-main)"}
-                  onclick={(e) => handleRemove(e, anchorIsArchived ? "permanent" : "archive")}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M3 6H21M8 6V4C8 3.4 8.4 3 9 3H15C15.6 3 16 3.4 16 4V6M10 11V17M14 11V17M5 6L6 20C6 20.6 6.4 21 7 21H17C17.6 21 18 20.6 18 20L19 6"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-                {#if selectionHasArchived}
+                <div class="TbGroup">
                   <IconButton
-                    tooltipContent={isMultiSelect ? "選択中のアーカイブ済みノードを復元" : "復元"}
-                    ariaLabel="アーカイブから復元"
+                    tooltipContent={anchorIsArchived
+                      ? "アーカイブ済みノードには追加できません"
+                      : "ノード追加 (Enter)"}
+                    ariaLabel="ノード追加"
+                    disabled={anchorIsArchived}
                     variant="text"
                     activeColor={"var(--theme-color-Primary-text)"}
-                    normalColor={"var(--theme-color-Primary-main)"}
-                    onclick={handleRestore}
+                    normalColor={"var(--theme-color-Sub-main)"}
+                    onclick={(e) => handleAdd(e, "insert_after")}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
+                      ><path
+                        d="M12 5V19M5 12H19"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      ></path></svg
+                    >
+                  </IconButton>
+                  <IconButton
+                    tooltipContent={anchorIsArchived
+                      ? "アーカイブ済みノードには追加できません"
+                      : "子ノード追加 (Ctrl+Enter)"}
+                    ariaLabel="子ノード追加"
+                    disabled={anchorIsArchived}
+                    variant="text"
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    normalColor={"var(--theme-color-Sub-main)"}
+                    onclick={(e) => handleAdd(e, "append")}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
-                        d="M3 12a9 9 0 1 1 3.6 7.2M3 12V6M3 12h6"
+                        d="M5 4V12C5 13.1 5.9 14 7 14H14"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                      />
+                      <path
+                        d="M11 11L14 14L11 17"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                      <path
+                        d="M18 14V18M16 16H20"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </IconButton>
+                </div>
+                <span class="TbSep" aria-hidden="true"></span>
+
+                <!-- Destructive actions live in their own group: archive / delete
+                   (and restore) must never sit flush against "add". -->
+                <div class="TbGroup">
+                  <IconButton
+                    tooltipContent={!hasRemoveTarget
+                      ? "アーカイブするノードを選択してください"
+                      : anchorIsRoot
+                        ? protectedReason || "このノードはアーカイブできません"
+                        : isMultiSelect
+                          ? `${selectionSize}件を削除（アーカイブ／完全削除を自動振り分け） (Delete)`
+                          : anchorIsArchived
+                            ? "完全に削除 (Delete)"
+                            : "アーカイブ (Delete)"}
+                    ariaLabel={isMultiSelect
+                      ? `${selectionSize}件を削除`
+                      : anchorIsArchived
+                        ? "完全に削除"
+                        : "アーカイブ"}
+                    variant="text"
+                    disabled={removeDisabled}
+                    activeColor={"var(--theme-color-Error-main)"}
+                    normalColor={"var(--theme-color-Error-main)"}
+                    onclick={(e) => handleRemove(e, anchorIsArchived ? "permanent" : "archive")}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path
+                        d="M3 6H21M8 6V4C8 3.4 8.4 3 9 3H15C15.6 3 16 3.4 16 4V6M10 11V17M14 11V17M5 6L6 20C6 20.6 6.4 21 7 21H17C17.6 21 18 20.6 18 20L19 6"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
@@ -949,127 +937,51 @@
                       />
                     </svg>
                   </IconButton>
-                {/if}
-              </div>
-              <span class="TbSep" aria-hidden="true"></span>
+                  {#if selectionHasArchived}
+                    <IconButton
+                      tooltipContent={isMultiSelect ? "選択中のアーカイブ済みノードを復元" : "復元"}
+                      ariaLabel="アーカイブから復元"
+                      variant="text"
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      normalColor={"var(--theme-color-Primary-main)"}
+                      onclick={handleRestore}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                          d="M3 12a9 9 0 1 1 3.6 7.2M3 12V6M3 12h6"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                  {/if}
+                </div>
+                <span class="TbSep" aria-hidden="true"></span>
 
-              <!-- Moving tasks is a primary editing action in both density modes.
+                <!-- Moving tasks is a primary editing action in both density modes.
                    Compact keeps these icon buttons visible instead of requiring
                    the overflow menu for every reorder. At very narrow widths CSS
                    leaves up/down visible and lets indent/outdent remain available
                    from the overflow menu. -->
-              <div class="TbGroup" class:TbCompactTreeActions={isCompact}>
-                <IconButton
-                  tooltipContent={isMultiSelect
-                    ? canMultiSiblingMove
-                      ? `${selectionSize}件 上に移動`
-                      : "同じ親の連続した兄弟のみ移動できます"
-                    : protectedReason || "上に移動 (Alt+↑)"}
-                  ariaLabel={isMultiSelect ? `${selectionSize}件 上に移動` : "上に移動"}
-                  variant="text"
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  disabled={!selectionTreeCapabilities.moveUp}
-                  onclick={handleMoveUp}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M12 19V5M5 12L12 5L19 12"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-                <IconButton
-                  tooltipContent={isMultiSelect
-                    ? canMultiSiblingMove
-                      ? `${selectionSize}件 下に移動`
-                      : "同じ親の連続した兄弟のみ移動できます"
-                    : protectedReason || "下に移動 (Alt+↓)"}
-                  ariaLabel={isMultiSelect ? `${selectionSize}件 下に移動` : "下に移動"}
-                  variant="text"
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  disabled={!selectionTreeCapabilities.moveDown}
-                  onclick={handleMoveDown}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M12 5V19M5 12L12 19L19 12"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-                <IconButton
-                  tooltipContent={isMultiSelect
-                    ? canMultiTreeOp && canMultiOutdent
-                      ? `${selectionSize}件 アウトデント`
-                      : canMultiTreeOp
-                        ? "これ以上アウトデントできません"
-                        : "同じ親の兄弟のみアウトデントできます"
-                    : protectedReason || "アウトデント (Shift+Tab)"}
-                  ariaLabel={isMultiSelect ? `${selectionSize}件 アウトデント` : "アウトデント"}
-                  variant="text"
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  disabled={!selectionTreeCapabilities.outdent}
-                  onclick={handleOutdent}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M21 4H10M21 12H10M21 20H10M7 8L3 12L7 16"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-                <IconButton
-                  tooltipContent={isMultiSelect
-                    ? canMultiTreeOp
-                      ? `${selectionSize}件 インデント`
-                      : "同じ親の兄弟のみインデントできます"
-                    : protectedReason || "インデント (Tab)"}
-                  ariaLabel={isMultiSelect ? `${selectionSize}件 インデント` : "インデント"}
-                  variant="text"
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  disabled={!selectionTreeCapabilities.indent}
-                  onclick={handleIndent}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M3 4H14M3 12H14M3 20H14M17 8L21 12L17 16"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-              </div>
-              <span class="TbSep" aria-hidden="true"></span>
-
-              {#if !isCompact}
-                <!-- Expand / Collapse -->
-                <div class="TbGroup">
+                <div class="TbGroup" class:TbCompactTreeActions={isCompact}>
                   <IconButton
-                    tooltipContent="すべて展開"
-                    ariaLabel="すべて展開"
+                    tooltipContent={isMultiSelect
+                      ? canMultiSiblingMove
+                        ? `${selectionSize}件 上に移動`
+                        : "同じ親の連続した兄弟のみ移動できます"
+                      : protectedReason || "上に移動 (Alt+↑)"}
+                    ariaLabel={isMultiSelect ? `${selectionSize}件 上に移動` : "上に移動"}
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
                     activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={handleExpandAll}
+                    disabled={!selectionTreeCapabilities.moveUp}
+                    onclick={handleMoveUp}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
-                        d="M8 10L12 6L16 10M8 14L12 18L16 14"
+                        d="M12 19V5M5 12L12 5L19 12"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
@@ -1078,16 +990,69 @@
                     </svg>
                   </IconButton>
                   <IconButton
-                    tooltipContent="すべて折りたたみ"
-                    ariaLabel="すべて折りたたみ"
+                    tooltipContent={isMultiSelect
+                      ? canMultiSiblingMove
+                        ? `${selectionSize}件 下に移動`
+                        : "同じ親の連続した兄弟のみ移動できます"
+                      : protectedReason || "下に移動 (Alt+↓)"}
+                    ariaLabel={isMultiSelect ? `${selectionSize}件 下に移動` : "下に移動"}
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
                     activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={handleCollapseAll}
+                    disabled={!selectionTreeCapabilities.moveDown}
+                    onclick={handleMoveDown}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
-                        d="M8 6L12 10L16 6M8 18L12 14L16 18"
+                        d="M12 5V19M5 12L12 19L19 12"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
+                  <IconButton
+                    tooltipContent={isMultiSelect
+                      ? canMultiTreeOp && canMultiOutdent
+                        ? `${selectionSize}件 アウトデント`
+                        : canMultiTreeOp
+                          ? "これ以上アウトデントできません"
+                          : "同じ親の兄弟のみアウトデントできます"
+                      : protectedReason || "アウトデント (Shift+Tab)"}
+                    ariaLabel={isMultiSelect ? `${selectionSize}件 アウトデント` : "アウトデント"}
+                    variant="text"
+                    normalColor={"var(--theme-color-Sub-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    disabled={!selectionTreeCapabilities.outdent}
+                    onclick={handleOutdent}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path
+                        d="M21 4H10M21 12H10M21 20H10M7 8L3 12L7 16"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
+                  <IconButton
+                    tooltipContent={isMultiSelect
+                      ? canMultiTreeOp
+                        ? `${selectionSize}件 インデント`
+                        : "同じ親の兄弟のみインデントできます"
+                      : protectedReason || "インデント (Tab)"}
+                    ariaLabel={isMultiSelect ? `${selectionSize}件 インデント` : "インデント"}
+                    variant="text"
+                    normalColor={"var(--theme-color-Sub-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    disabled={!selectionTreeCapabilities.indent}
+                    onclick={handleIndent}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path
+                        d="M3 4H14M3 12H14M3 20H14M17 8L21 12L17 16"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
@@ -1097,71 +1062,67 @@
                   </IconButton>
                 </div>
                 <span class="TbSep" aria-hidden="true"></span>
-              {/if}
 
-              <!-- Edit history: Undo / Redo. Kept visible because Ctrl+Z/Y
+                {#if !isCompact}
+                  <!-- Expand / Collapse -->
+                  <div class="TbGroup">
+                    <IconButton
+                      tooltipContent="すべて展開"
+                      ariaLabel="すべて展開"
+                      variant="text"
+                      normalColor={"var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={handleExpandAll}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                          d="M8 10L12 6L16 10M8 14L12 18L16 14"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                    <IconButton
+                      tooltipContent="すべて折りたたみ"
+                      ariaLabel="すべて折りたたみ"
+                      variant="text"
+                      normalColor={"var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={handleCollapseAll}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                          d="M8 6L12 10L16 6M8 18L12 14L16 18"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                  </div>
+                  <span class="TbSep" aria-hidden="true"></span>
+                {/if}
+
+                <!-- Edit history: Undo / Redo. Kept visible because Ctrl+Z/Y
                  also relies on these being the canonical "edit" affordance. -->
-              <div class="TbGroup">
-                <IconButton
-                  tooltipContent={undoAvailable
-                    ? "元に戻す (Ctrl+Z)"
-                    : "元に戻せる操作がありません"}
-                  ariaLabel="元に戻す"
-                  variant="text"
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  disabled={!undoAvailable}
-                  onclick={() => application.history("undo")}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M3 7L7 3M3 7L7 11M3 7H15C18.3 7 21 9.7 21 13C21 16.3 18.3 19 15 19H9"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-                <IconButton
-                  tooltipContent={redoAvailable
-                    ? "やり直し (Ctrl+Y)"
-                    : "やり直せる操作がありません"}
-                  ariaLabel="やり直し"
-                  variant="text"
-                  normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-text)"}
-                  disabled={!redoAvailable}
-                  onclick={() => application.history("redo")}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path
-                      d="M21 7L17 3M21 7L17 11M21 7H9C5.7 7 3 9.7 3 13C3 16.3 5.7 19 9 19H15"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </IconButton>
-              </div>
-              <span class="TbSep" aria-hidden="true"></span>
-
-              {#if !isCompact}
-                <!-- Bulk memo format conversion -->
                 <div class="TbGroup">
                   <IconButton
-                    tooltipContent="全メモをMarkdownへ変換"
-                    ariaLabel="全メモをMarkdownへ変換"
+                    tooltipContent={undoAvailable
+                      ? "元に戻す (Ctrl+Z)"
+                      : "元に戻せる操作がありません"}
+                    ariaLabel="元に戻す"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
                     activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={markdownConvertCount === 0}
-                    onclick={() => requestBulkMemoFormat("markdown")}
+                    disabled={!undoAvailable}
+                    onclick={() => application.history("undo")}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
-                        d="M4 17V7L8 13L12 7V17M17 7V15M14 12L17 15L20 12"
+                        d="M3 7L7 3M3 7L7 11M3 7H15C18.3 7 21 9.7 21 13C21 16.3 18.3 19 15 19H9"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
@@ -1170,17 +1131,19 @@
                     </svg>
                   </IconButton>
                   <IconButton
-                    tooltipContent="全メモをQuillへ変換"
-                    ariaLabel="全メモをQuillへ変換"
+                    tooltipContent={redoAvailable
+                      ? "やり直し (Ctrl+Y)"
+                      : "やり直せる操作がありません"}
+                    ariaLabel="やり直し"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
                     activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={quillConvertCount === 0}
-                    onclick={() => requestBulkMemoFormat("quill")}
+                    disabled={!redoAvailable}
+                    onclick={() => application.history("redo")}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
-                        d="M12 4C7.6 4 4 7.2 4 11.5S7.6 19 12 19H16M12 8C9.8 8 8 9.6 8 11.5S9.8 15 12 15H14.5L17.5 19"
+                        d="M21 7L17 3M21 7L17 11M21 7H9C5.7 7 3 9.7 3 13C3 16.3 5.7 19 9 19H15"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
@@ -1189,159 +1152,204 @@
                     </svg>
                   </IconButton>
                 </div>
-                <!-- メモの一括変換（データを書き換える操作）と、この先の
+                <span class="TbSep" aria-hidden="true"></span>
+
+                {#if !isCompact}
+                  <!-- Bulk memo format conversion -->
+                  <div class="TbGroup">
+                    <IconButton
+                      tooltipContent="全メモをMarkdownへ変換"
+                      ariaLabel="全メモをMarkdownへ変換"
+                      variant="text"
+                      normalColor={"var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      disabled={markdownConvertCount === 0}
+                      onclick={() => requestBulkMemoFormat("markdown")}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                          d="M4 17V7L8 13L12 7V17M17 7V15M14 12L17 15L20 12"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                    <IconButton
+                      tooltipContent="全メモをQuillへ変換"
+                      ariaLabel="全メモをQuillへ変換"
+                      variant="text"
+                      normalColor={"var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      disabled={quillConvertCount === 0}
+                      onclick={() => requestBulkMemoFormat("quill")}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                          d="M12 4C7.6 4 4 7.2 4 11.5S7.6 19 12 19H16M12 8C9.8 8 8 9.6 8 11.5S9.8 15 12 15H14.5L17.5 19"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                  </div>
+                  <!-- メモの一括変換（データを書き換える操作）と、この先の
                      表示切替（見せ方を変えるだけの操作）の境目。ここだけ
                      区切り線が抜けていて、性質のまったく違う 2 群が地続きに
                      見えていた。 -->
-                <span class="TbSep" aria-hidden="true"></span>
-              {/if}
+                  <span class="TbSep" aria-hidden="true"></span>
+                {/if}
 
-              {#if !isCompact}
-                <!-- View toggles: Gantt / detail pane / archived rows -->
-                <div class="TbGroup">
-                  <IconButton
-                    tooltipContent={$ganttVisible
-                      ? "ガントチャートを閉じる"
-                      : "ガントチャートを表示"}
-                    ariaLabel="ガントチャートの表示切替"
-                    ariaPressed={$ganttVisible ? "true" : "false"}
-                    variant="text"
-                    normalColor={$ganttVisible
-                      ? "var(--theme-color-Primary-main)"
-                      : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={toggleGanttPane}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <rect x="3" y="4" width="4" height="3" rx="0.5" fill="currentColor" />
-                      <rect x="3" y="10.5" width="7" height="3" rx="0.5" fill="currentColor" />
-                      <rect x="3" y="17" width="5" height="3" rx="0.5" fill="currentColor" />
-                    </svg>
-                  </IconButton>
-                  <IconButton
-                    tooltipContent={detailPaneVisible ? "詳細欄を隠す" : "詳細欄を表示"}
-                    ariaLabel={detailPaneVisible ? "詳細欄を隠す" : "詳細欄を表示"}
-                    ariaPressed={detailPaneVisible ? "true" : "false"}
-                    variant="text"
-                    normalColor={detailPaneVisible
-                      ? "var(--theme-color-Primary-main)"
-                      : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={toggleDetailPane}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <rect
-                        x="3"
-                        y="4"
-                        width="18"
-                        height="16"
-                        rx="2"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      />
-                      <path d="M15 4V20" stroke="currentColor" stroke-width="2" />
-                    </svg>
-                  </IconButton>
-                  <IconButton
-                    tooltipContent={$show_archived
-                      ? "アーカイブ済みノードを隠す"
-                      : "アーカイブ済みノードを表示"}
-                    ariaLabel="アーカイブ表示の切替"
-                    ariaPressed={$show_archived ? "true" : "false"}
-                    variant="text"
-                    normalColor={$show_archived
-                      ? "var(--theme-color-Primary-main)"
-                      : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={() => show_archived.set(!$show_archived)}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path
-                        d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </IconButton>
-                  <IconButton
-                    tooltipContent={$show_completed
-                      ? "完了・キャンセルしたノードを隠す"
-                      : "完了・キャンセルしたノードを表示"}
-                    ariaLabel="完了表示の切替"
-                    ariaPressed={$show_completed ? "true" : "false"}
-                    variant="text"
-                    normalColor={$show_completed
-                      ? "var(--theme-color-Primary-main)"
-                      : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={() => show_completed.set(!$show_completed)}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
-                      <path
-                        d="M8 12.5l2.5 2.5L16 9.5"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </IconButton>
-                </div>
-              {:else}
-                <!-- Overflow menu (compact only): move/indent, expand/collapse,
+                {#if !isCompact}
+                  <!-- View toggles: Gantt / detail pane / archived rows -->
+                  <div class="TbGroup">
+                    <IconButton
+                      tooltipContent={$ganttVisible
+                        ? "ガントチャートを閉じる"
+                        : "ガントチャートを表示"}
+                      ariaLabel="ガントチャートの表示切替"
+                      ariaPressed={$ganttVisible ? "true" : "false"}
+                      variant="text"
+                      normalColor={$ganttVisible
+                        ? "var(--theme-color-Primary-main)"
+                        : "var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={toggleGanttPane}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect x="3" y="4" width="4" height="3" rx="0.5" fill="currentColor" />
+                        <rect x="3" y="10.5" width="7" height="3" rx="0.5" fill="currentColor" />
+                        <rect x="3" y="17" width="5" height="3" rx="0.5" fill="currentColor" />
+                      </svg>
+                    </IconButton>
+                    <IconButton
+                      tooltipContent={detailPaneVisible ? "詳細欄を隠す" : "詳細欄を表示"}
+                      ariaLabel={detailPaneVisible ? "詳細欄を隠す" : "詳細欄を表示"}
+                      ariaPressed={detailPaneVisible ? "true" : "false"}
+                      variant="text"
+                      normalColor={detailPaneVisible
+                        ? "var(--theme-color-Primary-main)"
+                        : "var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={toggleDetailPane}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect
+                          x="3"
+                          y="4"
+                          width="18"
+                          height="16"
+                          rx="2"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        />
+                        <path d="M15 4V20" stroke="currentColor" stroke-width="2" />
+                      </svg>
+                    </IconButton>
+                    <IconButton
+                      tooltipContent={$show_archived
+                        ? "アーカイブ済みノードを隠す"
+                        : "アーカイブ済みノードを表示"}
+                      ariaLabel="アーカイブ表示の切替"
+                      ariaPressed={$show_archived ? "true" : "false"}
+                      variant="text"
+                      normalColor={$show_archived
+                        ? "var(--theme-color-Primary-main)"
+                        : "var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={() => show_archived.set(!$show_archived)}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                          d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                    <IconButton
+                      tooltipContent={$show_completed
+                        ? "完了・キャンセルしたノードを隠す"
+                        : "完了・キャンセルしたノードを表示"}
+                      ariaLabel="完了表示の切替"
+                      ariaPressed={$show_completed ? "true" : "false"}
+                      variant="text"
+                      normalColor={$show_completed
+                        ? "var(--theme-color-Primary-main)"
+                        : "var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={() => show_completed.set(!$show_completed)}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
+                        <path
+                          d="M8 12.5l2.5 2.5L16 9.5"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </IconButton>
+                  </div>
+                {:else}
+                  <!-- Overflow menu (compact only): move/indent, expand/collapse,
                    memo format conversion, and view toggles. The wrapping
                    span carries data-task-menu-trigger so TaskMenu's
                    outside-click handler doesn't fight the toggle click. -->
-                <span class="TbGroup" data-task-menu-trigger="overflow">
-                  <IconButton
-                    tooltipContent="表示と操作"
-                    ariaLabel="表示と操作"
-                    variant="text"
-                    normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={openOverflowMenu}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <circle cx="5" cy="12" r="1.6" fill="currentColor" />
-                      <circle cx="12" cy="12" r="1.6" fill="currentColor" />
-                      <circle cx="19" cy="12" r="1.6" fill="currentColor" />
-                    </svg>
-                  </IconButton>
-                </span>
+                  <span class="TbGroup" data-task-menu-trigger="overflow">
+                    <IconButton
+                      tooltipContent="表示と操作"
+                      ariaLabel="表示と操作"
+                      variant="text"
+                      normalColor={"var(--theme-color-Sub-main)"}
+                      activeColor={"var(--theme-color-Primary-text)"}
+                      onclick={openOverflowMenu}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="5" cy="12" r="1.6" fill="currentColor" />
+                        <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+                        <circle cx="19" cy="12" r="1.6" fill="currentColor" />
+                      </svg>
+                    </IconButton>
+                  </span>
+                {/if}
+              </div>
+              <!-- Filter row: SearchBox stretches to the full toolbar width. -->
+              <div class="TbRow TbSearchRow">
+                <SearchBox />
+              </div>
+            </div>
+            <ActiveFilterBar />
+            <div class="TreeAndGantt">
+              {#if $ganttVisible}
+                <SplitPanes
+                  defaultRatio={[3, 2]}
+                  collapsePriority="end"
+                  collapseSize={0}
+                  separatorLabel="ツリーとガントチャートの幅を変更"
+                  persistenceKey="layout.project.tree-gantt"
+                >
+                  <Pane style={"height: 100%; min-width: 4.5rem;"}>
+                    <div class="TreeTable">
+                      <TreeTable bind:this={treeComponent} />
+                    </div>
+                  </Pane>
+                  <Pane style={"height: 100%; min-width: 120px;"}>
+                    <GanttPanel />
+                  </Pane>
+                </SplitPanes>
+              {:else}
+                <div class="TreeTable">
+                  <TreeTable bind:this={treeComponent} />
+                </div>
               {/if}
             </div>
-            <!-- Filter row: SearchBox stretches to the full toolbar width. -->
-            <div class="TbRow TbSearchRow">
-              <SearchBox />
-            </div>
-          </div>
-          <ActiveFilterBar />
-          <div class="TreeAndGantt">
-            {#if $ganttVisible}
-              <SplitPanes
-                defaultRatio={[3, 2]}
-                collapsePriority="end"
-                collapseSize={0}
-                separatorLabel="ツリーとガントチャートの幅を変更"
-                persistenceKey="layout.project.tree-gantt"
-              >
-                <Pane style={"height: 100%; min-width: 4.5rem;"}>
-                  <div class="TreeTable">
-                    <TreeTable bind:this={treeComponent} />
-                  </div>
-                </Pane>
-                <Pane style={"height: 100%; min-width: 120px;"}>
-                  <GanttPanel />
-                </Pane>
-              </SplitPanes>
-            {:else}
-              <div class="TreeTable">
-                <TreeTable bind:this={treeComponent} />
-              </div>
-            {/if}
           </div>
         </section>
       </Pane>
@@ -1642,6 +1650,15 @@
     background-color: color-mix(in srgb, var(--theme-color-Sub-main) 30%, transparent);
     flex: 0 0 auto;
     align-self: center;
+  }
+  .ListBody {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .ListBodyHidden {
+    display: none;
   }
   .TreeAndGantt {
     flex: 1 1 auto;

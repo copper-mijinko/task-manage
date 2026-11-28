@@ -4,7 +4,8 @@ import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
 
 import TreeTableRow from "@features/tasks/components/TreeTableRow.svelte";
-import { renderWithApplicationStub } from "../helpers/application_stub.js";
+import { writable } from "svelte/store";
+import { applicationStub, renderWithApplicationStub } from "../helpers/application_stub.js";
 
 describe("TreeTableRow", () => {
   function createProps() {
@@ -72,6 +73,16 @@ describe("TreeTableRow", () => {
     await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
     await fireEvent.click(await screen.findByRole("menuitem", { name: "下にノードを追加" }));
     expect(onaddbelow).toHaveBeenCalledWith({ id: "task-1", path: "project-1/task-1" });
+  });
+
+  // ナレッジの置き場所の行は、名前の前に本の印を出す（置き場所が変われば印も変わる）。
+  test("marks the knowledge place row and follows changes of the place", async () => {
+    const props = createProps();
+    const knowledgeId = writable(undefined);
+    renderWithApplicationStub(TreeTableRow, props, applicationStub({ knowledgeId }));
+    expect(screen.queryByLabelText("ナレッジの置き場所")).toBeNull();
+    knowledgeId.set(props.row.id);
+    expect(await screen.findByLabelText("ナレッジの置き場所")).toBeInTheDocument();
   });
 
   test("renders array-valued columns as a count badge", () => {

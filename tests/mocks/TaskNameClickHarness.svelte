@@ -1,11 +1,11 @@
 <script>
+  import { applicationStub } from "../helpers/application_stub.js";
   import { setContext } from "svelte";
-  import { writable } from "svelte/store";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import TaskName from "@features/tasks/components/TaskName.svelte";
 
   // TaskName が読むのはクリップボードだけ。
-  setContext(TREEGRID_APPLICATION, { copied: writable([]) });
+  setContext(TREEGRID_APPLICATION, applicationStub());
   let clickCount = $state(0);
 </script>
 

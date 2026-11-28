@@ -35,7 +35,7 @@ Electron アプリ全体を起動して確認する。
 | `convert-legacy.test.js` | 旧形式の変換（一時機能）: 単一の `memo` を親の本文へ移すこと、複数メモ・名前付き・親に本文ありは移さないこと、元のフォルダーを変更しないこと、書き出し先の検証 |
 | `self-write-detection.test.js` | 自分の書き込みを外での変更と取り違えないこと: 編集・本文の編集・元に戻す・やり直し・削除の取り消しを続けても止まらず、元に戻したあとに外で変えられたファイルは止まること |
 | `early-read.test.js` | `electron/early-read.js`：起動の最初にワークスペースを読み始める |
-| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・添付のフォルダー・パスの脱出拒否 |
+| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：ナレッジの置き場所（`kind: knowledge`）の書き込みと再起動・元に戻す・差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・添付のフォルダー・パスの脱出拒否 |
 | `workspace-graph-migration.test.js` | `core/store/migrate-graph-json.js`：旧 `graph-v1.json` から Markdown への一度きりの変換（本文・画像・添付・旧フォルダーの退避・途中で止まった場合の再開） |
 | `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知・読み直し・添付を開く / 添付のフォルダーを開く（認可のあとだけ） |
 | `ipc-security.test.js` | `electron/ipc-security.js`：外部 URL とワークスペースパスの検証 |
@@ -47,7 +47,7 @@ Electron アプリ全体を起動して確認する。
 | `graph_projection.test.ts` / `treegrid_projection.test.js` | グラフからツリー行への射影 |
 | `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・パンくず・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
 | `virtual_rows.test.ts` | 仮想スクロールの行計算 |
-| `column_settings.test.js` | 列の幅・順序・可視性 |
+| `column_settings.test.js` | 列の幅・順序・可視性（作成日の列は既定で非表示） |
 | `column_fit.test.ts` | 狭いときは名前の列より先に他の列を縮める（最小幅まで、広げれば戻る） |
 | `font-size-minimum.test.js` | 文字の大きさの下限（11px）を、部品のスタイルの直書きで割らない |
 | `navigation_history.test.ts` | 戻る・進む |
@@ -62,6 +62,7 @@ Electron アプリ全体を起動して確認する。
 | `error_messages.test.ts` | エラーメッセージの日本語化 |
 | `graph_change.test.ts` | グラフの変更の取り込みと通知（`notice`） |
 | `node_search.test.js` | ノードの検索 |
+| `find_nodes.test.ts` | 「探す」ビューの検索（名前・タグ・本文、すべての語、所属・一致箇所、並び） |
 | `memo_links.test.ts` | 本文の `[[…]]` リンクの候補（全体から・所属・同名は `親/名前`）と行き先の決め方 |
 | `platform.test.ts` | レンダラーの IPC 境界（`platform.ts`） |
 | `status_labels.test.ts` | ステータスの選択肢と並べ替え |
@@ -82,7 +83,7 @@ Electron アプリ全体を起動して確認する。
 | `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、概要のその場編集、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |
-| `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` | ナビゲーションと検索（ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |
+| `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` / `SearchResults.test.js` | ナビゲーションと検索（ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |
 | `WorkspaceGraphViews.test.js` | グラフ／Finder ビュー（開発中） |
 | `SplitPanes.test.js` / `Card.test.js` / `Modal.test.js` / `ButtonState.test.js` | プリミティブ |
 
@@ -95,7 +96,7 @@ Electron アプリ全体を起動して確認する。
 | `workspace-treegrid.spec.js` | revision の食い違い、ガント、本文形式の変換、終了時の保存、多親・循環・添付、ドロップ、Inbox の保護、アーカイブ、詳細ウィンドウとの履歴共有、再起動をまたぐ保存 |
 | `editing.spec.js` | よく使う編集の組み合わせ: 行メニュー（追加・移動・インデント・アウトデント・名前変更）と元に戻す／やり直し、キーボード操作（矢印・Home/End・Ctrl+C/V・Ctrl+A・Delete）、詳細ペインの編集と再起動をまたぐ元に戻す |
 | `selection.spec.js` | 全選択・範囲選択と一括操作（状態・日付・移動・コピー）、1 回の元に戻すで 1 操作ぶん戻ること、アーカイブ済みを含む選択の削除と復元 |
-| `filters.spec.js` | 全文・状態・タグの絞り込みの重ね掛けと個別解除、入力直後の別操作、編集やスコープ切替との組み合わせ、本文検索、並べ替え（保存順は変えない）、完了したノードを通知のあとに隠すことと表示の切り替え（プロジェクトごと）、絞り込み中に追加したノードを解除まで残すこと |
+| `filters.spec.js` | 全文・状態・タグの絞り込みの重ね掛けと個別解除、入力直後の別操作、編集やスコープ切替との組み合わせ、本文検索、並べ替え（保存順は変えない）、完了したノードを通知のあとに隠すことと表示の切り替え（プロジェクトごと）、絞り込み中に追加したノードを解除まで残すこと、見出しの右端から作成日の列を出して並べ替えること、「探す」ビューで本文から探して開くこと |
 | `workflows.spec.js` | クイック追加と Inbox のバッジ、表示密度と列の設定の再起動後の保持、大きいワークスペースでの検索・末尾移動・編集、旧 Markdown フォルダーをそのまま開いて編集がファイルに戻ること、外から置いたフォルダーを「読み込み直す」で取り込むこと、外で書き換えたファイルを上書きしないこと |
 | `consistency.spec.js` | 表示の整合性: 行・詳細ペイン・ガント・サイドバー・ファイルが編集／元に戻す／再起動のあとも同じ値を出すこと、状態の名前がどこでも同じこと、ツリーとガントの行の並びと高さ、多親ノードの両方の行・Inbox のバッジ・別ウィンドウの詳細 |
 | `layout.spec.js` | 見た目の整合性: 主な画面と状態（メニュー・ダイアログ・詳細の各タブ・一括操作・絞り込み・ガント・設定・別ウィンドウ・アーカイブ・保存失敗・経路表示・Inbox）を、既定／コンパクト・ライト／幅 900・700／拡大で開き、崩れが無いこと。検出器そのものが崩れを拾えることも確かめる |

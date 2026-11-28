@@ -7,6 +7,7 @@ export const SORTABLE_COLUMNS = new Set([
   "start date",
   "due date",
   "attachments",
+  "created",
 ]);
 
 export interface SortStore extends Writable<SortState | null> {

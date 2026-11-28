@@ -117,7 +117,7 @@ attachments:
 | `created` | 作成日 `YYYY-MM-DD`（旧形式の `createdAt:` も読む） |
 | `archived` / `archived_at` | ノードごとのアーカイブ（子孫へは伝播しない） |
 | `format` | 本文の形式。`quill` のときだけ書く（既定は markdown。§ 6） |
-| `kind` | Inbox のノードにだけ `inbox` |
+| `kind` | Inbox のノードにだけ `inbox`、ナレッジの置き場所のノードにだけ `knowledge`（どちらもワークスペースに 1 つ。アプリでは `graph.inboxId` / `graph.knowledgeId`） |
 | `attachments` | 添付の一覧 `[{ name, path, size }]`（§ 4）。キーが無い旧形式のファイルは、`attachments/` フォルダーの中身が一覧になる |
 | `order` | 旧形式の、プロジェクトのルートの並び順。`parents` が無いファイルのときだけ読む |
 

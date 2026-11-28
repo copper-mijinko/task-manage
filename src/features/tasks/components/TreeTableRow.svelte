@@ -12,6 +12,8 @@
   import { getContext } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
+  import { date_time_format } from "@stores/preferences";
+  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
   const tree_data = application.tree;
 
   import { selected_ids } from "@stores/ui";
@@ -133,6 +135,8 @@
   let dragOverType = $state();
   let isDragging = $state(false);
   let isMenuOpen = $state(false);
+  // ナレッジの置き場所が変わったら、行の印も変える。
+  const knowledgeStore = application.knowledgeId;
 
   const COUNT_LABELS = { attachments: "添付" };
 
@@ -422,6 +426,9 @@
       copyTask: () => oncopytask?.({ id }),
       cutTask: () => oncuttask?.({ id }),
       pasteTask: () => onpastetask?.({ id, path }),
+      addToKnowledge: () => application.addToKnowledge([id]),
+      setKnowledge: () => application.setKnowledge(id),
+      unsetKnowledge: () => application.setKnowledge(null),
     };
     handlers[action]?.();
   }
@@ -586,6 +593,30 @@
               />
             </svg>
           </span>
+        {:else if $knowledgeStore && $knowledgeStore === id}
+          <!-- ナレッジの置き場所。「ナレッジにも置く」の行き先。 -->
+          <span
+            class="SharedMarkSingle InboxMark"
+            role="img"
+            aria-label="ナレッジの置き場所"
+            title="ナレッジの置き場所：「ナレッジにも置く」でここにも置けます"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M8 9h6M8 13h6"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
         {:else}
           <span
             class="SharedMarkSingle"
@@ -701,6 +732,11 @@
             commitData("due date", e.target.value);
           }}
         />
+      {:else if header.name == "created"}
+        <!-- 作成日は記録なので、ここでは直さない（設定の書式で出す）。 -->
+        <span class="CreatedDate" aria-label={`${data.name}の作成日`}
+          >{formatDateValue(data.created, $date_time_format) || "—"}</span
+        >
       {:else if header.name == "tags"}
         {#if rowTags.length > 0}
           <span class="TagCellChips" title={rowTags.join(", ")}>
@@ -1009,7 +1045,8 @@
     --col-min: var(--col-min-status);
   }
   .TableData[data-column="start date"],
-  .TableData[data-column="due date"] {
+  .TableData[data-column="due date"],
+  .TableData[data-column="created"] {
     --col-min: var(--col-min-date);
   }
   .TableData[data-column="attachments"] {
@@ -1042,6 +1079,12 @@
   /* 件数バッジ。0 は控えめなダッシュにして、中身のある行だけが目に入る
      ようにする（期限日の色付けと同じ「必要なものだけ目立たせる」方針）。 */
   /* `.TableData span`（flex:1）より強く指定しないと、名前を押し出す。 */
+  .TableData .CreatedDate {
+    justify-content: flex-start;
+    padding: 0 var(--sp2);
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
   .TableData .OutsideFilter {
     flex: 0 0 auto;
     width: 0.75rem;

@@ -22,6 +22,8 @@ export const DEFAULT_COLUMN_SETTINGS: ColumnSetting[] = [
   { id: "start date", label: "開始日", visible: true },
   { id: "due date", label: "期限日", visible: true },
   { id: "attachments", label: "添付数", visible: true },
+  // 作成日は既定で非表示（既定の列は変えない）。「いつ入れたか」で並べ替えたいときに出す。
+  { id: "created", label: "作成日", visible: false },
   // タグ列は既定で非表示。ノード名の可読幅を削ってまで常時出す情報ではなく、
   // 必要な人が列設定から出す想定（タグ自体はサイドバーと詳細ペインで見える）。
   { id: "tags", label: "タグ", visible: false },

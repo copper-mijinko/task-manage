@@ -699,3 +699,24 @@ test("date sorting keeps rows without a date last in both directions", () => {
   expect(order("asc")).toEqual(["early", "late", "none"]);
   expect(order("desc")).toEqual(["late", "early", "none"]);
 });
+
+// 作成日の列で並べ替えられる（いつ入れたかで取り出す）。作成日の無い行は最後。
+test("sorting by the created date orders rows by when they were made", () => {
+  const child = (id, created) => ({ id, data: { name: id, created }, children: [] });
+  const tree = {
+    id: "root",
+    data: { name: "root" },
+    children: [
+      child("mid", "2026-05-02"),
+      child("none"),
+      child("old", "2026-01-10"),
+      child("new", "2026-11-28"),
+    ],
+  };
+  expect(sortTree(tree, { column: "created", direction: "asc" }).children.map((n) => n.id)).toEqual(
+    ["old", "mid", "new", "none"]
+  );
+  expect(
+    sortTree(tree, { column: "created", direction: "desc" }).children.map((n) => n.id)
+  ).toEqual(["new", "mid", "old", "none"]);
+});

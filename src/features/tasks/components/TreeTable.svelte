@@ -105,6 +105,7 @@
     { name: "start date", default_ratio: 2.5 },
     { name: "due date", default_ratio: 2.5 },
     { name: "attachments", default_ratio: 1.2 },
+    { name: "created", default_ratio: 2.5 },
     { name: "tags", default_ratio: 2 },
   ];
 
@@ -575,16 +576,19 @@
             (default_root_width * header.default_ratio) / default_ratio_sum
         )
       );
-      // 名前列は残りの幅を受け持つ（fitNameColumn と同じ式）。ここで先に
+      // 名前列は残りの幅を受け持つ（fitNameColumn と同じ fitColumnWidths）。ここで先に
       // 合わせておけば、直後の ResizeObserver が全行の名前セルを書き換えずに
-      // 済む。
-      default_data_widths[0] = Math.max(
-        minWidths[0] ?? 0,
-        default_root_width - default_data_widths.slice(1).reduce((sum, width) => sum + width, 0)
-      );
+      // 済む。列を足したときも、名前が読める幅を割る前にほかの列が幅を出す。
+      const preferredWidths = [...default_data_widths];
+      const fitted = fitColumnWidths({
+        available: default_root_width,
+        preferred: preferredWidths,
+        mins: minWidths,
+      });
+      fitted.forEach((width, index) => (default_data_widths[index] = width));
       domHeaders.forEach((header, index) => {
         // 狭いときに一時的に縮めても、広がったら戻せるよう、望む幅を覚えておく。
-        header.dataset.preferredWidth = String(default_data_widths[index]);
+        header.dataset.preferredWidth = String(preferredWidths[index]);
         header.style.width = `calc(${default_data_widths[index]}px)`;
         data_rows.forEach((data_row, _) => {
           data_row[index].style.width = `calc(${default_data_widths[index]}px)`;
@@ -1503,6 +1507,7 @@
   <TreeTableHeader
     bind:this={headerComponent}
     oncolumnwidth={handleColumnWidth}
+    oncolumnsettings={(event) => headerComponent?.openPanel(event)}
     headers={visibleHeaders}
     {allHeaders}
     {selectedCount}

@@ -1884,7 +1884,8 @@
           },
         },
         {
-          key: "Mod-k",
+          // Ctrl+K はアプリ全体の「探す」。リンクは Ctrl+Shift+K（と、ツールバーのボタン）。
+          key: "Mod-Shift-k",
           run: () => {
             formatLink();
             return true;
@@ -2416,7 +2417,7 @@
             type="button"
             class="tool-btn"
             aria-label="リンク"
-            title="リンク (Ctrl+K)"
+            title="リンク (Ctrl+Shift+K)"
             onmousedown={(event) => event.preventDefault()}
             onclick={formatLink}
           >

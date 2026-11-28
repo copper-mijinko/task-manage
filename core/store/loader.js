@@ -552,6 +552,7 @@ function assembleWorkspace(raw, { workspacePath }) {
   locations.set(rootNode.id, { dir: "", file: WORKSPACE_FILE });
   const rootId = rootNode.id;
   let inboxId;
+  let knowledgeId;
 
   // ── プロジェクトごと ─────────────────────────────────────────────────
   raw.projects.forEach((projectRaw, projectIndex) => {
@@ -613,6 +614,7 @@ function assembleWorkspace(raw, { workspacePath }) {
           node.parents = [{ id: rootId, order: parsed.legacyOrder ?? projectIndex }];
         if (parsed.inbox || path.basename(dirRaw.rel) === "_inbox") inboxId ??= id;
       } else if (parsed.inbox) inboxId ??= id;
+      if (parsed.knowledge) knowledgeId ??= id;
       node.attachments = attachmentsFor(node, dirRaw);
       nodes[id] = node;
       locations.set(id, { dir: dirRaw.rel, file: isRoot ? PROJECT_FILE : NODE_FILE });
@@ -688,6 +690,7 @@ function assembleWorkspace(raw, { workspacePath }) {
     nodes,
   };
   if (inboxId) graph.inboxId = inboxId;
+  if (knowledgeId && knowledgeId !== inboxId) graph.knowledgeId = knowledgeId;
   fillMissingOrders(graph);
   if (raw.layoutText) {
     try {

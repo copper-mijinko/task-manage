@@ -4,6 +4,8 @@
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
   const applicationClipboard = application.copied;
+  const knowledgeStore = application.knowledgeId;
+  const recordsStore = application.records;
   import { ripple, tooltip, dismissAllTooltips } from "@lib/actions";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import { pageSearchQuery } from "@features/search/stores/search";
@@ -76,6 +78,27 @@ delete (= archive) ではなく restore / permanently delete を出す。
   }
 
   let isMulti = $derived(selectionCount > 1);
+  /**
+   * 「ナレッジにも置く」の可否と、押せないときの理由。ナレッジの置き場所は
+   * ワークスペースに 1 つ（`kind: knowledge`）。
+   */
+  let knowledgeId = $derived($knowledgeStore);
+  let isKnowledgePlace = $derived(Boolean(knowledgeId) && knowledgeId === nodeId);
+  let inKnowledge = $derived(
+    Boolean(knowledgeId) &&
+      Boolean($recordsStore?.[nodeId]?.parents?.some((parent) => parent.id === knowledgeId))
+  );
+  let addToKnowledgeReason = $derived(
+    !knowledgeId
+      ? "ナレッジの置き場所がまだありません（ナレッジにするノードのメニューで「ナレッジの置き場所にする」）"
+      : isKnowledgePlace
+        ? "このノードがナレッジの置き場所です"
+        : inKnowledge
+          ? "すでにナレッジにあります"
+          : isMulti
+            ? "1 行ずつ行います"
+            : ""
+  );
 
   let menuItems = $derived(
     withSeparators([
@@ -226,6 +249,36 @@ delete (= archive) ではなく restore / permanently delete を出す。
           },
         },
       ],
+      // ナレッジ。いまの置き場所はそのままに、ナレッジの置き場所にも置く（多親）。
+      !isRoot && !archived
+        ? [
+            {
+              title: "ナレッジにも置く",
+              action: "addToKnowledge",
+              disabled: Boolean(addToKnowledgeReason),
+              disabledReason: addToKnowledgeReason,
+              icon: {
+                viewBox: "0 0 24 24",
+                path: "M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Zm2 2v11a1 1 0 0 0 1 1h7V7a1 1 0 0 0-1-1H7Zm13 1v14H9v-2h9V7h2Z",
+              },
+            },
+            ...(!application.isInbox(nodeId)
+              ? [
+                  {
+                    title: isKnowledgePlace
+                      ? "ナレッジの置き場所をやめる"
+                      : "ナレッジの置き場所にする",
+                    action: isKnowledgePlace ? "unsetKnowledge" : "setKnowledge",
+                    disabled: isMulti,
+                    icon: {
+                      viewBox: "0 0 24 24",
+                      path: "M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Zm1 2v12.6l5-2.9 5 2.9V5H7Z",
+                    },
+                  },
+                ]
+              : []),
+          ]
+        : [],
       // 7. Delete / Restore — bulk-aware when the row is part of the multi-selection.
       // archived 行では「復元」「完全に削除」を出す。それ以外は通常の delete
       // （実体としては archive に振り替えられる）。

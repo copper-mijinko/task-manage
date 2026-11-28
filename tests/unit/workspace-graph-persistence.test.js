@@ -300,6 +300,24 @@ describe("workspace graph persistence", () => {
     });
   });
 
+  describe("knowledge place", () => {
+    it("writes kind: knowledge to the node's file, survives a restart, and undoes", async () => {
+      projectFixture(tempDir);
+      let graph = await graphStore.readWorkspaceGraph(tempDir);
+      graph = (await exec(tempDir, { type: "set-knowledge", nodeId: "task-a" }, graph.revision))
+        .graph;
+      expect(graph.knowledgeId).toBe("task-a");
+      graphStore.forgetWorkspace(tempDir);
+      let reopened = await graphStore.readWorkspaceGraph(tempDir);
+      expect(reopened.knowledgeId).toBe("task-a");
+      const undone = await graphStore.undoWorkspaceGraph(tempDir, reopened.revision);
+      expect(undone.graph.knowledgeId).toBeUndefined();
+      graphStore.forgetWorkspace(tempDir);
+      reopened = await graphStore.readWorkspaceGraph(tempDir);
+      expect(reopened.knowledgeId).toBeUndefined();
+    });
+  });
+
   describe("undo and redo", () => {
     it("persists undo and redo across restarts", async () => {
       projectFixture(tempDir);

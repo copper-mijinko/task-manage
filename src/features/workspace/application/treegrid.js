@@ -534,6 +534,46 @@ export function createTreeGridApplication(workspacePath) {
     records,
     isProtected: (id) => id === graphNow()?.rootId || id === graphNow()?.inboxId,
     isInbox: (id) => Boolean(id) && id === graphNow()?.inboxId,
+    /** ナレッジの置き場所（`kind: knowledge`）。無ければ undefined。 */
+    knowledgeId: derived(workspace_graph, (graph) => graph?.knowledgeId),
+    isKnowledge: (id) => Boolean(id) && id === graphNow()?.knowledgeId,
+    /** ナレッジの置き場所を決める（`null` で外す）。取り消せる通知を出す。 */
+    setKnowledge: async (id) => {
+      const name = id ? graphNow()?.nodes?.[id]?.name || "（名前なし）" : "";
+      const result = await dispatch({ type: "set-knowledge", nodeId: id ?? null });
+      notifyUndoable(
+        result,
+        id ? `「${name}」をナレッジの置き場所にしました` : "ナレッジの置き場所をやめました"
+      );
+      return result;
+    },
+    /**
+     * 「ナレッジにも置く」。いまの置き場所はそのままに、ナレッジの置き場所を親として
+     * 足す（多親）。すでにナレッジにあるものは飛ばす。
+     */
+    addToKnowledge: async (targets = ids()) => {
+      const graph = graphNow();
+      const knowledgeId = graph?.knowledgeId;
+      if (!knowledgeId) return undefined;
+      const adding = targets.filter(
+        (id) =>
+          id !== knowledgeId &&
+          graph.nodes[id] &&
+          !graph.nodes[id].parents?.some((parent) => parent.id === knowledgeId)
+      );
+      if (!adding.length) return undefined;
+      const result = await dispatch(
+        adding.map((childId) => ({ type: "link", childId, parentId: knowledgeId }))
+      );
+      const place = graph.nodes[knowledgeId]?.name || "ナレッジ";
+      notifyUndoable(
+        result,
+        adding.length === 1
+          ? `「${graph.nodes[adding[0]].name || "（名前なし）"}」を「${place}」にも置きました`
+          : `${adding.length} 件を「${place}」にも置きました`
+      );
+      return result;
+    },
     update,
     updateMany,
     /** 隠している終わったノードの数。 */

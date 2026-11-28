@@ -181,4 +181,17 @@ describe("column_settings store", () => {
     const settings = get(column_settings);
     expect(settings).toEqual(DEFAULT_COLUMN_SETTINGS);
   });
+
+  // 作成日の列は足すが、既定の列は変えない（作成日は既定で非表示）。
+  it("offers a created-date column that is hidden by default", () => {
+    const created = DEFAULT_COLUMN_SETTINGS.find((column) => column.id === "created");
+    expect(created).toEqual({ id: "created", label: "作成日", visible: false });
+    expect(DEFAULT_COLUMN_SETTINGS.filter((column) => column.visible).map((c) => c.id)).toEqual([
+      "name",
+      "status",
+      "start date",
+      "due date",
+      "attachments",
+    ]);
+  });
 });

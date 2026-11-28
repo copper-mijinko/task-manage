@@ -211,3 +211,15 @@ describe("TaskName", () => {
     });
   });
 });
+
+describe("TaskName knowledge menu", () => {
+  // ナレッジの置き場所が無いときは、「ナレッジにも置く」を押せない理由を出す。
+  test("explains why 'also place in knowledge' is unavailable without a knowledge place", async () => {
+    render(TaskNameClickHarness);
+    await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
+    const item = await screen.findByRole("menuitem", { name: "ナレッジにも置く" });
+    expect(item).toBeDisabled();
+    expect(item.getAttribute("title")).toMatch(/ナレッジの置き場所がまだありません/);
+    expect(screen.getByRole("menuitem", { name: "ナレッジの置き場所にする" })).toBeEnabled();
+  });
+});

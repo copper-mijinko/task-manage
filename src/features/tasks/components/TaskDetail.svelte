@@ -100,6 +100,7 @@
     else if (item.action === "restore") application.archive([node.id], false);
     else if (item.action === "move") moveDialogOpen = true;
     else if (item.action === "copy") openRelation("copy");
+    else if (item.action === "knowledge") application.addToKnowledge([node.id]);
     else if (item.action === "window") openTaskDetailInWindow();
     else if (item.action === "format")
       requestBodyFormat(bodyFormat === "markdown" ? "quill" : "markdown");
@@ -474,6 +475,21 @@
         : "ワークスペースのいちばん上は移動・アーカイブできません"
       : ""
   );
+  const knowledgeStore = application.knowledgeId;
+  /** 「ナレッジにも置く」を押せない理由（押せるなら空）。 */
+  let knowledgeReason = $derived(
+    !node
+      ? ""
+      : !$knowledgeStore
+        ? "ナレッジの置き場所がまだありません（ナレッジにするノードのメニューで「ナレッジの置き場所にする」）"
+        : node.id === $knowledgeStore
+          ? "このノードがナレッジの置き場所です"
+          : application.isProtected(node.id)
+            ? protectedReason
+            : ($records?.[node.id]?.parents ?? []).some((parent) => parent.id === $knowledgeStore)
+              ? "すでにナレッジにあります"
+              : ""
+  );
   let detailMenuItems = $derived([
     ...(node
       ? [
@@ -484,6 +500,12 @@
             disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
           },
           { title: "コピー先を指定", action: "copy", disabled: isArchived },
+          {
+            title: "ナレッジにも置く",
+            action: "knowledge",
+            disabled: isArchived || Boolean(knowledgeReason),
+            disabledReason: isArchived ? "アーカイブ済みです" : knowledgeReason,
+          },
           ...(isArchived
             ? [
                 {

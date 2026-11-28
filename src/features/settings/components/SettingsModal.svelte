@@ -42,7 +42,11 @@
           description: "画面を検索（本文の編集中は本文を検索）",
         },
         { keys: ["F3"], description: "次の検索結果へ（Shift+F3 で前へ / Ctrl+G も同じ）" },
-        { keys: ["Ctrl", "Shift", "I"], description: "Inbox にクイック追加" },
+        {
+          keys: ["Ctrl", "K"],
+          description: "探す（名前・タグ・本文から探して一覧で出す。本文の編集中も）",
+        },
+        { keys: ["Ctrl", "N"], description: "Inbox にクイック追加（編集中も）" },
         { keys: ["Alt", "←"], description: "前のページへ戻る" },
         { keys: ["Alt", "→"], description: "次のページへ進む" },
       ],
@@ -76,7 +80,7 @@
         { keys: ["Ctrl", ":"], description: "現在時刻を挿入" },
         { keys: ["Ctrl", "B"], description: "太字（Markdown メモ）" },
         { keys: ["Ctrl", "I"], description: "斜体（Markdown メモ）" },
-        { keys: ["Ctrl", "K"], description: "リンク（Markdown メモ）" },
+        { keys: ["Ctrl", "Shift", "K"], description: "リンク（Markdown メモ）" },
       ],
     },
     {
