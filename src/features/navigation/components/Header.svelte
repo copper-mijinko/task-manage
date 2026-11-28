@@ -98,15 +98,15 @@
   }
 
   function handleGlobalKeydown(e) {
-    // 「探す」ビュー（本文も含めて探し、結果を一覧で出す）。本文の編集中でも開ける
-    // （本文の中の検索は Ctrl+F のまま）。
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "F" || e.key === "f")) {
+    if (isInMarkdownEditor(e)) return;
+    // 「探す」ビュー（本文も含めて探し、結果を一覧で出す）。本文の編集中の Ctrl+K は
+    // リンクの挿入なので、ここでは扱わない（キー操作はフォーカスしている場所の中で効く）。
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "k" || e.key === "K")) {
       if (!$workspaceNavigation) return;
       e.preventDefault();
       openSearchView($pageSearchQuery);
       return;
     }
-    if (isInMarkdownEditor(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key === "f") {
       e.preventDefault();
       searchInputEl?.focus();
@@ -385,8 +385,8 @@
       type="button"
       class="ui-action FindButton"
       aria-label="探す（本文も含めて、結果を一覧で出す）"
-      aria-keyshortcuts="Control+Shift+F"
-      title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+Shift+F）"
+      aria-keyshortcuts="Control+K"
+      title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+K）"
       onclick={() => openSearchView($pageSearchQuery)}>探す</button
     >
   {/if}

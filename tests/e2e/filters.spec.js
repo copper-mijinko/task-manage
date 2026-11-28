@@ -272,8 +272,8 @@ test("the find view searches bodies by default, shows where each hit is, and ope
     await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
     await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
 
-    // Ctrl+Shift+F でも開け、Esc で戻る。
-    await page.keyboard.press("Control+Shift+F");
+    // Ctrl+K でも開け、Esc で戻る。
+    await page.keyboard.press("Control+k");
     await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);

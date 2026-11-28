@@ -42,6 +42,10 @@
           description: "画面を検索（本文の編集中は本文を検索）",
         },
         { keys: ["F3"], description: "次の検索結果へ（Shift+F3 で前へ / Ctrl+G も同じ）" },
+        {
+          keys: ["Ctrl", "K"],
+          description: "探す（名前・タグ・本文から探して一覧で出す。本文の編集中はリンクの挿入）",
+        },
         { keys: ["Ctrl", "Shift", "I"], description: "Inbox にクイック追加" },
         { keys: ["Alt", "←"], description: "前のページへ戻る" },
         { keys: ["Alt", "→"], description: "次のページへ進む" },
