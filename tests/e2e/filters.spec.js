@@ -277,5 +277,12 @@ test("the find view searches bodies by default, shows where each hit is, and ope
     await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+
+    // 本文を書いている最中でも Ctrl+K で開ける（リンクの挿入は Ctrl+Shift+K）。
+    await page.locator("#detail-panel-body .preview").dblclick();
+    await page.locator("#detail-panel-body .cm-content").click();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
+    await page.keyboard.press("Escape");
   });
 });

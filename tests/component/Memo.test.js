@@ -844,6 +844,21 @@ describe("Markdown Memo - edit mode", () => {
     expect(view.state.doc.toString()).toBe("");
   });
 
+  // Ctrl+K はアプリ全体の「探す」なので、本文の中のリンクは Ctrl+Shift+K。
+  test("Ctrl+Shift+K inserts a link, and Ctrl+K is left to the app", async () => {
+    const view = await openMarkdownEditor({ saveMemo, content: "資料" });
+    view.dispatch({ selection: { anchor: 0, head: 2 } });
+    await fireEvent.keyDown(view.contentDOM, { key: "k", keyCode: 75, ctrlKey: true });
+    expect(view.state.doc.toString()).toBe("資料");
+    await fireEvent.keyDown(view.contentDOM, {
+      key: "K",
+      keyCode: 75,
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(view.state.doc.toString()).toBe("[資料](url)");
+  });
+
   test("formats Markdown tables and moves cells with Tab", async () => {
     const initialTable = "| Name | 値 |\n| --- | --- |\n| A | 12 |";
     const view = await openMarkdownEditor({ saveMemo, content: initialTable });

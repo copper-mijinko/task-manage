@@ -98,15 +98,15 @@
   }
 
   function handleGlobalKeydown(e) {
-    if (isInMarkdownEditor(e)) return;
-    // 「探す」ビュー（本文も含めて探し、結果を一覧で出す）。本文の編集中の Ctrl+K は
-    // リンクの挿入なので、ここでは扱わない（キー操作はフォーカスしている場所の中で効く）。
+    // 「探す」ビュー（本文も含めて探し、結果を一覧で出す）。どこからでも開く（本文の
+    // 編集中も。入力と取り合わないので、領域の外でも効かせる。リンクは Ctrl+Shift+K）。
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "k" || e.key === "K")) {
       if (!$workspaceNavigation) return;
       e.preventDefault();
       openSearchView($pageSearchQuery);
       return;
     }
+    if (isInMarkdownEditor(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key === "f") {
       e.preventDefault();
       searchInputEl?.focus();
@@ -467,7 +467,8 @@
 
   <button
     class="ui-action"
-    title="Inboxへクイック追加"
+    title="Inboxへクイック追加（Ctrl+N）"
+    aria-keyshortcuts="Control+N"
     style="white-space: nowrap; flex-shrink: 0;"
     disabled={!$workspace_store.activeWorkspacePath}
     onclick={() => ($showQuickCapture = true)}>クイック追加</button

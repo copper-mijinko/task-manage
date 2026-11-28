@@ -26,7 +26,7 @@ test("quick capture adds to the Inbox from anywhere, the badge counts it, and th
     await expect(inboxBadge(page)).toHaveText("1");
 
     // Enter は続けて追加、Shift+Enter は追加して閉じる。
-    await page.keyboard.press("Control+Shift+I");
+    await page.keyboard.press("Control+n");
     const dialog = page.getByRole("dialog", { name: "Inboxへクイック追加" });
     const input = dialog.getByRole("textbox");
     await input.fill("Call Bob");

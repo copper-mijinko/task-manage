@@ -99,12 +99,13 @@
   function handleKeyDown(event) {
     // Ctrl+F is handled by Header.svelte (focuses the inline search input)
 
-    // Ctrl+Shift+I はどこからでもクイック追加を開く。編集中でも受け付けるので、
+    // Ctrl+N（新しく書く）はどこからでもクイック追加を開く。編集中でも受け付けるので、
     // 書きかけの内容を失わずに思いつきを Inbox へ入れられる。
     if (
       (event.ctrlKey || event.metaKey) &&
-      event.shiftKey &&
-      (event.key === "I" || event.key === "i")
+      !event.shiftKey &&
+      !event.altKey &&
+      (event.key === "n" || event.key === "N")
     ) {
       if (!$workspace_store.activeWorkspacePath) return;
       event.preventDefault();
