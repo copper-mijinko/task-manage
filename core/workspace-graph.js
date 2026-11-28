@@ -307,8 +307,9 @@ function bodiesNeededBy(graph, command) {
  * @param {number | undefined} expectedRevision
  * @param {(state: WorkspaceState) => Promise<{ after: any, selectedNodeIds?: string[], copiedFrom?: Record<string, string> }>} action
  * @param {(state: WorkspaceState) => Iterable<string>} [bodiesNeeded] 操作の前に本文を読むノード
+ * @param {object} [meta] 履歴の段に残す「誰が・なぜ」
  */
-async function mutate(workspacePath, expectedRevision, action, bodiesNeeded) {
+async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, meta) {
   return enqueue(workspacePath, async () => {
     const state = await getState(workspacePath);
     checkRevision(state, expectedRevision);
@@ -319,7 +320,7 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded) {
     const transaction = await applyToDisk(state, before, after, { seq, copiedFrom });
     try {
       const patch = patchFrom(before, transaction.changedIds, transaction.fieldKeys);
-      await writeStep(workspacePath, "undo", makeStep(seq, patch, transaction.trashed));
+      await writeStep(workspacePath, "undo", makeStep(seq, patch, transaction.trashed, meta));
     } catch (error) {
       await transaction.rollback();
       throw error;
@@ -345,7 +346,36 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded) {
   });
 }
 
-async function executeWorkspaceGraphCommand(workspacePath, command, origin, expectedRevision) {
+const SOURCE_TEXT_LIMIT = 200;
+
+/** 履歴の段に残す「誰が・なぜ」。長すぎる値は切る。 */
+function historyMeta(origin, source) {
+  const text = (value) =>
+    typeof value === "string" && value.trim()
+      ? value.trim().slice(0, SOURCE_TEXT_LIMIT)
+      : undefined;
+  return {
+    origin,
+    ...(text(source.actor) ? { actor: text(source.actor) } : {}),
+    ...(text(source.reason) ? { reason: text(source.reason) } : {}),
+    at: new Date().toISOString(),
+  };
+}
+
+/**
+ * @param {string} workspacePath
+ * @param {any} command
+ * @param {string} origin
+ * @param {number} [expectedRevision]
+ * @param {{ actor?: string, reason?: string }} [source] 誰が・なぜ（履歴の段に残す）
+ */
+async function executeWorkspaceGraphCommand(
+  workspacePath,
+  command,
+  origin,
+  expectedRevision,
+  source
+) {
   const bodiesNeeded = (state) => bodiesNeededBy(state.graph, command);
   return mutate(
     workspacePath,
@@ -358,7 +388,8 @@ async function executeWorkspaceGraphCommand(workspacePath, command, origin, expe
         copiedFrom: result.copiedFrom,
       };
     },
-    bodiesNeeded
+    bodiesNeeded,
+    source ? historyMeta(origin, source) : undefined
   );
 }
 
@@ -432,7 +463,7 @@ async function changeHistory(workspacePath, direction, expectedRevision) {
     });
     const other = direction === "undo" ? "redo" : "undo";
     try {
-      await writeStep(workspacePath, other, makeStep(seq, inverse, transaction.trashed));
+      await writeStep(workspacePath, other, makeStep(seq, inverse, transaction.trashed, step.meta));
       await removeStep(workspacePath, direction, seq);
     } catch (error) {
       await removeStep(workspacePath, other, seq).catch(() => {});

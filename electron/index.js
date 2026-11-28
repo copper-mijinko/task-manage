@@ -37,6 +37,16 @@ const { registerFindInPageIpc, forwardFindInPageResults } = require("./ipc/find-
 const { registerWorkspaceIpc } = require("./ipc/workspace-ipc");
 const { registerTaskDetailWindows } = require("./task-detail-window");
 
+// 同じ設定の置き場所で 2 つ目のアプリは起動しない（同じワークスペースを 2 つのアプリが
+// 書くと、履歴と内容がずれる）。2 つ目を起動しようとしたら、1 つ目のウィンドウを前に出す。
+const hasInstanceLock = app.requestSingleInstanceLock();
+if (!hasInstanceLock) app.quit();
+/** 画面の読み込みが終わらなくても、CLI の通り道はこの時間で開く。 */
+const CLI_BRIDGE_DELAY_MS = 5000;
+/** 2 つ目の起動のときに前に出すウィンドウ。ready のあとで決まる。 */
+let focusMainWindow = () => {};
+app.on("second-instance", () => focusMainWindow());
+
 const agentDebugging = configureAgentDebugging(app);
 if (portableDataDirectory) {
   log.info(`Storing user data in ${portableDataDirectory}`);
@@ -95,6 +105,7 @@ function createMainWindow() {
 }
 
 app.on("ready", () => {
+  if (!hasInstanceLock) return;
   const appReadyAt = performance.now();
   performanceMetrics.record("startup.processToAppReady", appReadyAt);
 
@@ -133,6 +144,31 @@ app.on("ready", () => {
     workspaceAuthorizer,
     knownWorkspacePaths,
   });
+  // CLI（tm）の書く操作を受け取る。アプリが起動しているあいだは、CLI はファイルへ
+  // 直接書かずにここへ渡す（docs/cli.md）。起動の速さに響かないよう、画面を
+  // 読み終えてから（遅くとも数秒後に）開く。
+  /** @type {{ close: () => void } | null} */
+  let cliBridge = null;
+  let cliBridgeStarted = false;
+  const openCliBridge = () => {
+    if (cliBridgeStarted) return;
+    cliBridgeStarted = true;
+    const { startCliBridge } = require("./cli-bridge");
+    void startCliBridge({
+      dataDirectory: path.dirname(resolveAppDataPath("meta.json")),
+      application: workspaceApplication,
+    }).then((bridge) => (cliBridge = bridge));
+  };
+  mainWindow.webContents.once("did-finish-load", openCliBridge);
+  setTimeout(openCliBridge, CLI_BRIDGE_DELAY_MS).unref();
+  app.on("will-quit", () => cliBridge?.close());
+  focusMainWindow = () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  };
+
   const detailWindows = registerTaskDetailWindows(ipc, {
     getMainWindow: () => mainWindow,
     readGraph: (workspacePath) => workspaceApplication.read(workspacePath),

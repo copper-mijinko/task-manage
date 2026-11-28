@@ -13,7 +13,8 @@
  *
  * パッチの形: `{ nodes: { [id]: node | null }, fields: { [key]: { value } | null } }`。
  * `null` は「その時点では無かった」を表す。`trashed` は、その段を適用したときに
- * ごみ箱へ移したノードの置き場所（戻すときに同じ場所へ戻す）。
+ * ごみ箱へ移したノードの置き場所（戻すときに同じ場所へ戻す）。`meta` は誰が・なぜ
+ * 変えたか（`{ origin, actor, reason, at }`。CLI からの操作で付く）。
  *
  * ごみ箱は `seq` で分ける。履歴から消えた段のごみ箱は、あとから掃除する。
  */
@@ -80,13 +81,33 @@ async function removeStep(workspacePath, stack, seq) {
   await fs.promises.rm(stepPath(workspacePath, stack, seq), { force: true });
 }
 
-/** 1 つの段の適用結果から、`trashed` を添えた履歴の段を作る。 */
-function makeStep(seq, patch, trashed = {}) {
-  return { seq, patch, trashed };
+/** 1 つの段の適用結果から、`trashed`（と、あれば `meta`）を添えた履歴の段を作る。 */
+function makeStep(seq, patch, trashed = {}, meta) {
+  return meta ? { seq, patch, trashed, meta } : { seq, patch, trashed };
+}
+
+/**
+ * 元に戻す側の新しい段から `limit` 件（読むだけ。CLI の `tm log`）。
+ *
+ * @returns {Promise<{ seq: number, meta: any, nodes: string[] }[]>} `nodes` はその段で変わったノード
+ */
+async function readRecentSteps(workspacePath, limit = 20) {
+  const seqs = (await listSeqs(historyDir(workspacePath, "undo"))).reverse().slice(0, limit);
+  const steps = [];
+  for (const seq of seqs) {
+    try {
+      const step = await readStep(workspacePath, "undo", seq);
+      steps.push({ seq, meta: step.meta ?? null, nodes: Object.keys(step.patch?.nodes ?? {}) });
+    } catch {
+      // 読めない段は飛ばす（アプリが次に元に戻すときに捨てる）。
+    }
+  }
+  return steps;
 }
 
 module.exports = {
   HISTORY_LIMIT,
+  readRecentSteps,
   loadHistoryIndex,
   readStep,
   writeStep,

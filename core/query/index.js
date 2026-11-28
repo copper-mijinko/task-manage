@@ -7,7 +7,7 @@
 
 class QueryError extends Error {
   /**
-   * @param {"NOT_FOUND" | "AMBIGUOUS" | "USAGE"} code
+   * @param {"NOT_FOUND" | "AMBIGUOUS" | "USAGE" | "CONFLICT"} code
    * @param {string} message
    * @param {object} [detail]
    */

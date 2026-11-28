@@ -22,15 +22,28 @@ function createWorkspaceApplication({
     read: prepare,
     // `requester` は要求元（Electron では webContents）。結果は戻り値で受け取る
     // ので、同じ変更を通知で二重に送らない。
-    async execute({ workspacePath, command, origin = "tree", expectedRevision, requester }) {
+    // `source` は誰が・なぜ（CLI から）。履歴の段に残し、画面への通知にも添える。
+    async execute({
+      workspacePath,
+      command,
+      origin = "tree",
+      expectedRevision,
+      requester,
+      source,
+    }) {
       await prepare(workspacePath);
       const result = await repository.executeWorkspaceGraphCommand(
         workspacePath,
         command,
         origin,
-        expectedRevision
+        expectedRevision,
+        source
       );
-      publish(workspacePath, { delta: result.delta }, requester);
+      publish(
+        workspacePath,
+        source ? { delta: result.delta, source: { origin, ...source } } : { delta: result.delta },
+        requester
+      );
       return { selectedNodeIds: result.selectedNodeIds, delta: result.delta };
     },
     async history({ workspacePath, direction, expectedRevision, requester }) {

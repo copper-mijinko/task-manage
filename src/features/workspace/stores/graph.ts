@@ -11,6 +11,7 @@ import type {
   WorkspaceGraphCommand,
   WorkspaceGraphDelta,
 } from "@app-types/workspace_graph";
+import type { WorkspaceGraphUpdate } from "@app-types/app";
 
 interface GraphStoreState {
   graph: WorkspaceGraph | null;
@@ -225,6 +226,7 @@ async function resync(workspacePath: string, operationGeneration: number) {
 platform.onWorkspaceGraphUpdated((event) => {
   const current = get(state);
   if (current.workspacePath !== event.workspacePath) return;
+  if (event.source?.origin === "cli") notifyExternalChange(event);
   const next = graphFromPayload(current.graph, event);
   if (!next) {
     // 読み込み中なら、読み込みが最新を取ってくる。読み込み済みで抜けがあれば読み直す。
@@ -238,6 +240,34 @@ platform.onWorkspaceGraphUpdated((event) => {
       : null
   );
 });
+
+/** CLI の変更を戻せる時間（読んで判断できるよう、ふつうの通知より長く出す）。 */
+const EXTERNAL_NOTICE_MS = 15000;
+
+/**
+ * CLI（人や生成 AI）がアプリに渡した変更を知らせる。画面の外で起きた変更なので、
+ * 誰が・何件・なぜを出し、そのまま「元に戻す」で戻せるようにする。
+ */
+function notifyExternalChange(event: WorkspaceGraphUpdate) {
+  const revision = event.delta?.revision;
+  const count = Object.keys(event.delta?.nodes ?? {}).length;
+  const who = event.source?.actor || "CLI";
+  const why = event.source?.reason ? `（${event.source.reason}）` : "";
+  showNotice(`${who} が ${count} 件を整理しました${why}`, {
+    actionLabel: "元に戻す",
+    timeout: EXTERNAL_NOTICE_MS,
+    action: () => {
+      if (get(state).graph?.revision !== revision) {
+        showNotice(
+          "このあとに別の変更があるため、ここからは戻せません。「元に戻す」ボタンを使ってください。"
+        );
+        return;
+      }
+      // 失敗は履歴の処理が画面に出す。
+      workspace_graph_store.undo().catch(() => {});
+    },
+  });
+}
 
 /** `select` の結果が同じオブジェクトなら通知しない派生ストア。 */
 function distinct<T>(select: (value: GraphStoreState) => T): Readable<T> {

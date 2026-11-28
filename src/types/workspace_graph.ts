@@ -31,7 +31,7 @@ export interface WorkspaceGraph {
   history?: { undo: number; redo: number };
 }
 
-export type GraphCommandOrigin = "graph" | "tree" | "finder";
+export type GraphCommandOrigin = "graph" | "tree" | "finder" | "cli";
 export type WorkspaceGraphCommand =
   | { type: "batch"; commands: WorkspaceGraphCommand[] }
   | {

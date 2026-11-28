@@ -29,6 +29,7 @@ Electron アプリ全体を起動して確認する。
 | --- | --- |
 | `core-boundary.test.js` | `core/`・`cli/` の依存の境界：Electron やアプリ側（`electron/`・`src/`）を読み込まず、Node の標準モジュールと許可したパッケージ（`marked`）と `core/`・`cli/` の中だけを使うこと |
 | `cli.test.js` | `cli/tm.js`・`core/query/`・`core/paths.js`：読むコマンド（info・find・show・children・parents・tree・path）の出力、ノードの指し方（id・別名・経路）と候補が複数のときの `AMBIGUOUS`、終了コード、`--ndjson`・`--pretty`、登録済みのワークスペースだけを扱うこと、読むだけでファイルを変えないこと、設定の置き場所の順 |
+| `cli-write.test.js` | `core/ops/`・`cli/write.js`・`core/cli-endpoint.js`・`electron/cli-bridge.js`：書く操作のコマンドへの変換（既定の置き場所・別名・移動元が複数のときの候補・断るもの：循環・重複・最後の親・Inbox）、渡したグラフを変えないこと、エンジンの `cli` の扱い（id の指定・循環・`null` で外す）、直接書くときの履歴（誰が・なぜ）・`--dry-run`・`apply` の 1 回の元に戻す・途中で断られたら書かない・書き込み中の印、アプリが起動していればアプリへ渡すこと、通り道の合言葉・権限・起動していないときの扱い、アプリが受け取るコマンドの種類 |
 | `workspace-graph-engine.test.js` | `core/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
 | `markdown-format.test.js` | `core/store/frontmatter.js` / `node-file.js`：frontmatter とノードのファイルの往復（親の並び順・辺のアーカイブ・本文に水平線・未知のキーの保持・誤った値の扱い） |
 | `markdown-loader.test.js` | `core/store/loader.js`：フォルダーからグラフの組み立てと読み込み時の修復（id の重複・親の欠落・到達不能・旧メモ・旧形式の各書き方） |
@@ -38,12 +39,12 @@ Electron アプリ全体を起動して確認する。
 | `early-read.test.js` | `electron/early-read.js`：起動の最初にワークスペースを読み始める |
 | `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：ナレッジの置き場所（`kind: knowledge`）の書き込みと再起動・元に戻す・差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・添付のフォルダー・パスの脱出拒否 |
 | `workspace-graph-migration.test.js` | `core/store/migrate-graph-json.js`：旧 `graph-v1.json` から Markdown への一度きりの変換（本文・画像・添付・旧フォルダーの退避・途中で止まった場合の再開） |
-| `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知・読み直し・添付を開く / 添付のフォルダーを開く（認可のあとだけ） |
+| `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知（CLI からのときは誰が・なぜを添える）・読み直し・添付を開く / 添付のフォルダーを開く（認可のあとだけ） |
 | `ipc-security.test.js` | `electron/ipc-security.js`：外部 URL とワークスペースパスの検証 |
 | `window-state.test.js` | `electron/window-state.js`：ウィンドウ状態の正規化・保存・復元 |
 | `performance-metrics.test.js` / `event-loop-probe.test.js` | 計測まわり |
 | `agent-debug.test.js` / `agent-ui-launch.test.js` / `agent-ui-runtime.test.js` | 開発用 CDP と Agent UI の起動・診断（本番では無効であること） |
-| `workspace_graph_store.test.ts` | `@features/workspace/stores/graph`：読込・コマンド・差分の適用と取りこぼし時の読み直し・保存状態 |
+| `workspace_graph_store.test.ts` | `@features/workspace/stores/graph`：読込・コマンド・差分の適用と取りこぼし時の読み直し・保存状態・CLI からの変更の通知と「元に戻す」 |
 | `workspace_store.test.ts` | `@features/workspace/stores/workspace` |
 | `graph_projection.test.ts` / `treegrid_projection.test.js` | グラフからツリー行への射影 |
 | `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・パンくず・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
@@ -98,6 +99,7 @@ Electron アプリ全体を起動して確認する。
 | `editing.spec.js` | よく使う編集の組み合わせ: 行メニュー（追加・移動・インデント・アウトデント・名前変更）と元に戻す／やり直し、キーボード操作（矢印・Home/End・Ctrl+C/V・Ctrl+A・Delete）、詳細ペインの編集と再起動をまたぐ元に戻す |
 | `selection.spec.js` | 全選択・範囲選択と一括操作（状態・日付・移動・コピー）、1 回の元に戻すで 1 操作ぶん戻ること、アーカイブ済みを含む選択の削除と復元 |
 | `filters.spec.js` | 全文・状態・タグの絞り込みの重ね掛けと個別解除、入力直後の別操作、編集やスコープ切替との組み合わせ、本文検索、並べ替え（保存順は変えない）、完了したノードを通知のあとに隠すことと表示の切り替え（プロジェクトごと）、絞り込み中に追加したノードを解除まで残すこと、見出しの右端から作成日の列を出して並べ替えること、「探す」ビューで本文から探して開くこと |
+| `cli.spec.js` | CLI（`tm`）: アプリが起動しているあいだの書く操作がアプリに渡って画面にすぐ出ること、通知の「元に戻す」で戻ること、循環を断ること |
 | `workflows.spec.js` | クイック追加と Inbox のバッジ、表示密度と列の設定の再起動後の保持、大きいワークスペースでの検索・末尾移動・編集、旧 Markdown フォルダーをそのまま開いて編集がファイルに戻ること、外から置いたフォルダーを「読み込み直す」で取り込むこと、外で書き換えたファイルを上書きしないこと |
 | `consistency.spec.js` | 表示の整合性: 行・詳細ペイン・ガント・サイドバー・ファイルが編集／元に戻す／再起動のあとも同じ値を出すこと、状態の名前がどこでも同じこと、ツリーとガントの行の並びと高さ、多親ノードの両方の行・Inbox のバッジ・別ウィンドウの詳細 |
 | `layout.spec.js` | 見た目の整合性: 主な画面と状態（メニュー・ダイアログ・詳細の各タブ・一括操作・絞り込み・ガント・設定・別ウィンドウ・アーカイブ・保存失敗・経路表示・Inbox）を、既定／コンパクト・ライト／幅 900・700／拡大で開き、崩れが無いこと。検出器そのものが崩れを拾えることも確かめる |

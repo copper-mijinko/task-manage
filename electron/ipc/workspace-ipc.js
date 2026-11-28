@@ -157,7 +157,8 @@ function registerWorkspaceIpc(ipc, { settings, workspaceAuthorizer, knownWorkspa
       const dest = target.filePaths[0];
       await convertLegacyWorkspace(source, dest, {
         read: (workspace) => workspaceGraph.readWorkspaceGraph(workspace),
-        execute: (...args) => workspaceGraph.executeWorkspaceGraphCommand(...args),
+        execute: (workspace, command, origin, expectedRevision) =>
+          workspaceGraph.executeWorkspaceGraphCommand(workspace, command, origin, expectedRevision),
         forget: (workspace) => workspaceGraph.forgetWorkspace(workspace),
       });
       approvedWorkspacePaths.add(normalizePathForCompare(dest));

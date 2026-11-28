@@ -1,5 +1,7 @@
 const crypto = require("crypto");
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 function clone(value) {
   return structuredClone(value);
 }
@@ -94,8 +96,13 @@ function assertEdgeAllowed(graph, childId, parentId, origin, ignoreParentId) {
   ) {
     throw new Error("Duplicate edges are not allowed");
   }
+  // ファインダーと CLI は循環を作らない（ファインダーは表示が木であるため、CLI は
+  // 生成 AI などが意図せず輪を作らないため）。グラフ・ツリーのビューは循環を許す。
   if (origin === "finder" && pathExists(graph, childId, parentId)) {
     throw new Error("This view cannot create a cycle");
+  }
+  if (origin === "cli" && pathExists(graph, childId, parentId)) {
+    throw new Error("循環になるため、この親の下には置けません");
   }
 }
 
@@ -128,7 +135,8 @@ function executeGraphCommand(input, command, origin = "graph") {
     graph.revision = (input.revision || 0) + 1;
     return { graph, selectedNodeIds: [...new Set(selectedNodeIds)], copiedFrom };
   }
-  if (!new Set(["graph", "tree", "finder"]).has(origin)) throw new Error("Invalid command origin");
+  if (!new Set(["graph", "tree", "finder", "cli"]).has(origin))
+    throw new Error("Invalid command origin");
   // 渡されたグラフは書き換えない。ただし全体を複製すると 1 回の操作ごとに
   // ノード数ぶんの仕事になるので、ノードの表だけを浅く写し、書き換える
   // ノードはその直前に `writable` で複製する（変わらないノードは共有する）。
@@ -167,7 +175,11 @@ function executeGraphCommand(input, command, origin = "graph") {
 
   if (command.type === "create-node") {
     assertNode(graph, command.parentId);
-    const id = crypto.randomUUID();
+    // CLI は、まとめて実行する操作の中で新しいノードを後から指せるよう、id を先に決めて
+    // 渡す（UUID の形だけ。既にある id は使わない）。
+    if (command.id !== undefined && (!UUID.test(command.id) || graph.nodes[command.id]))
+      throw new Error("Invalid node id");
+    const id = command.id ?? crypto.randomUUID();
     const requested = command.node && typeof command.node === "object" ? clone(command.node) : {};
     const allowed = [
       "name",
@@ -244,6 +256,9 @@ function executeGraphCommand(input, command, origin = "graph") {
       throw new Error("Structural fields require a graph command");
     }
     const updated = { ...node, ...clone(command.changes), id: command.nodeId };
+    // `null` は値を外す（JSON で送る CLI は `undefined` を送れない）。
+    for (const key of ["status", "startDate", "dueDate"])
+      if (updated[key] === null) delete updated[key];
     // 本文を渡したなら、そのノードは本文を持っている（読み込みで付く `bodyLoaded: false` の
     // 印が残ると、書くときにディスクの本文で上書きされてしまう）。
     if ("body" in command.changes) delete updated.bodyLoaded;

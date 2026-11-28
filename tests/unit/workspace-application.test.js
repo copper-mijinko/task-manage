@@ -135,6 +135,31 @@ describe("Canonical workspace application", () => {
     expect(undone).toEqual({ changed: true, delta });
     expect(publish).toHaveBeenLastCalledWith("w", { delta }, undefined);
   });
+  it("passes who and why from the CLI to history, and adds them to the published delta", async () => {
+    const delta = { baseRevision: 3, revision: 4, nodes: {} };
+    const publish = vi.fn();
+    const executeWorkspaceGraphCommand = vi.fn(async () => ({ selectedNodeIds: [], delta }));
+    const app = applicationModule.createWorkspaceApplication({
+      authorize: async () => {},
+      initialize: async () => {},
+      repository: { executeWorkspaceGraphCommand },
+      publish,
+    });
+    const source = { actor: "Claude", reason: "整理" };
+    await app.execute({ workspacePath: "w", command: { type: "batch" }, origin: "cli", source });
+    expect(executeWorkspaceGraphCommand).toHaveBeenCalledWith(
+      "w",
+      { type: "batch" },
+      "cli",
+      undefined,
+      source
+    );
+    expect(publish).toHaveBeenLastCalledWith(
+      "w",
+      { delta, source: { origin: "cli", actor: "Claude", reason: "整理" } },
+      undefined
+    );
+  });
   it("does not publish an undo that changed nothing", async () => {
     const publish = vi.fn();
     const app = applicationModule.createWorkspaceApplication({

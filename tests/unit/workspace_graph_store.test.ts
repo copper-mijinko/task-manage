@@ -12,6 +12,7 @@ import {
 } from "@features/workspace/stores/graph";
 import { filter } from "@features/search/stores/search";
 import { saveStatus } from "@stores/save_status";
+import { notice } from "@stores/notice";
 
 const mocks = vi.hoisted(() => ({
   readGraph: vi.fn(),
@@ -21,7 +22,12 @@ const mocks = vi.hoisted(() => ({
   reloadWorkspace: vi.fn(),
   readAllBodies: vi.fn(),
   graphUpdated: undefined as
-    | ((event: { workspacePath: string; graph?: unknown; delta?: unknown }) => void)
+    | ((event: {
+        workspacePath: string;
+        graph?: unknown;
+        delta?: unknown;
+        source?: { origin: string; actor?: string; reason?: string };
+      }) => void)
     | undefined,
 }));
 
@@ -581,5 +587,70 @@ describe("workspace graph store bodies", () => {
     mocks.reloadWorkspace.mockResolvedValue(graph("bodies-6", 5));
     await workspace_graph_store.reload("bodies-6");
     expect(get(node_bodies)).toEqual({});
+  });
+});
+
+describe("changes from the CLI", () => {
+  beforeEach(() => {
+    mocks.readGraph.mockReset();
+    mocks.undoGraph.mockReset();
+    notice.set(null);
+  });
+
+  it("applies the delta, says who changed how many nodes and why, and can undo it", async () => {
+    mocks.readGraph.mockResolvedValue(graph("cli", 1));
+    await workspace_graph_store.load("cli");
+    const added = {
+      id: "a",
+      name: "A",
+      parents: [{ id: "root", order: 0 }],
+      createdAt: "2026-01-01",
+    };
+    mocks.graphUpdated?.({
+      workspacePath: "cli",
+      delta: { baseRevision: 1, revision: 2, nodes: { a: added }, fields: {} },
+      source: { origin: "cli", actor: "Claude", reason: "メモを整理" },
+    });
+    expect(get(workspace_graph)?.nodes.a).toEqual(added);
+    const shown = get(notice);
+    expect(shown?.message).toBe("Claude が 1 件を整理しました（メモを整理）");
+    expect(shown?.actionLabel).toBe("元に戻す");
+
+    mocks.undoGraph.mockResolvedValue({
+      changed: true,
+      delta: { baseRevision: 2, revision: 3, nodes: { a: null }, fields: {} },
+    });
+    shown?.action?.();
+    await vi.waitFor(() => expect(get(workspace_graph)?.nodes.a).toBeUndefined());
+    expect(mocks.undoGraph).toHaveBeenCalledWith("cli", 2);
+  });
+
+  it("does not undo from the notice once something else has changed", async () => {
+    mocks.readGraph.mockResolvedValue(graph("cli2", 1));
+    await workspace_graph_store.load("cli2");
+    mocks.graphUpdated?.({
+      workspacePath: "cli2",
+      delta: { baseRevision: 1, revision: 2, nodes: {}, fields: {} },
+      source: { origin: "cli" },
+    });
+    const shown = get(notice);
+    expect(shown?.message).toBe("CLI が 0 件を整理しました");
+    mocks.graphUpdated?.({
+      workspacePath: "cli2",
+      delta: { baseRevision: 2, revision: 3, nodes: {}, fields: {} },
+    });
+    shown?.action?.();
+    expect(mocks.undoGraph).not.toHaveBeenCalled();
+    expect(get(notice)?.message).toContain("ここからは戻せません");
+  });
+
+  it("does not announce ordinary updates from other windows", async () => {
+    mocks.readGraph.mockResolvedValue(graph("cli3", 1));
+    await workspace_graph_store.load("cli3");
+    mocks.graphUpdated?.({
+      workspacePath: "cli3",
+      delta: { baseRevision: 1, revision: 2, nodes: {}, fields: {} },
+    });
+    expect(get(notice)).toBeNull();
   });
 });

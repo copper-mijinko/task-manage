@@ -15,6 +15,8 @@ const { appDataDirectory } = require("../core/paths");
 const { loadWorkspace } = require("../core/store/loader");
 const { readBody } = require("../core/store/body");
 const query = require("../core/query");
+const { applyOps, WriteError } = require("./write");
+const { readRecentSteps } = require("../core/store/history");
 
 const EXIT = { OK: 0, ERROR: 1, USAGE: 2, NOT_FOUND: 3, AMBIGUOUS: 4, CONFLICT: 5 };
 
@@ -37,10 +39,26 @@ const HELP = `使い方: tm <command> [引数] [オプション]
   parents <ノード>             親の一覧
   tree [<ノード>]              階層（--depth 既定 3）
   path <ノード>                ルートからの名前の経路
+  log                          最近の変更（誰が・なぜ。--limit 既定 20）
+
+書く（1 回の実行が 1 回の「元に戻す」になる）:
+  add <名前> [--to <親>]       足す（既定は Inbox。--status --start --due --tag --body --body-file）
+  move <ノード> --to <親>      移す（親が複数なら --from で移動元）
+  link <ノード> --to <親>      ほかの親の下にも置く（多親）
+  unlink <ノード> --from <親>  その親の下から外す（親が 1 つのときは外せない）
+  tag <ノード> +<タグ> -<タグ> タグを足す・外す
+  done <ノード>...             完了にする
+  set <ノード> [--name --status --start --due --tags --body --body-file]
+                               項目を変える（none で外す）
+  archive <ノード> [--from <親>]
+                               アーカイブ（--from でその親の下だけ）
+  apply <ファイル | ->         操作の列（JSON）をまとめて実行する
+  書くときの共通: --dry-run（書かずに結果だけ） --reason <理由> --actor <名前>
 
 ノードの指し方: id（推奨）・root・inbox・knowledge・名前・「親/子」の経路
 共通: --ws <フォルダー>（既定は TM_WORKSPACE、なければアプリで開いているワークスペース）
       --ndjson  --pretty  --help
+アプリが起動していれば、書く操作はアプリに渡す（画面にすぐ出て、アプリで元に戻せる）
 終了コード: 0 成功 / 1 失敗 / 2 使い方の誤り / 3 見つからない / 4 候補が複数 / 5 競合`;
 
 /** `--key value`・`--key=value`・`--flag` を読む。値を取らない名前は `flags`。 */
@@ -73,7 +91,9 @@ function parseArgs(argv, flags) {
   return { positional, options };
 }
 
-const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "body"]);
+const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run"]);
+/** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
+const COMMAND_FLAGS = { show: ["body"] };
 const list = (value) =>
   value === undefined
     ? []
@@ -96,11 +116,12 @@ function readAppSettings(env, runtime) {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(directory, "meta.json"), "utf8"));
     return {
+      directory,
       workspaces: Array.isArray(data.workspaces) ? data.workspaces : [],
       active: data.activeWorkspace ?? null,
     };
   } catch {
-    return { workspaces: [], active: null };
+    return { directory, workspaces: [], active: null };
   }
 }
 
@@ -129,7 +150,11 @@ function resolveWorkspace(options, env, runtime) {
   const workspacePath = path.resolve(registered?.path ?? wanted);
   if (!fs.existsSync(path.join(workspacePath, "_workspace.md")))
     throw new CliError("NOT_FOUND", `ワークスペースのフォルダーが見つかりません: ${workspacePath}`);
-  return { path: workspacePath, label: registered?.label ?? null };
+  return {
+    path: workspacePath,
+    label: registered?.label ?? null,
+    dataDirectory: settings.directory,
+  };
 }
 
 /** 本文を文字列にする（Quill の形式は文字だけを取り出す）。 */
@@ -165,8 +190,46 @@ async function openContext(options, env, runtime) {
       throw error;
     }
   };
-  return { workspace, graph, loaded, relFile, bodyOf, ref };
+  return { workspace, graph, loaded, relFile, bodyOf, ref, env };
 }
+
+/** 書く操作の共通（`--dry-run`・`--reason`・`--actor`）。 */
+async function write(ctx, options, ops) {
+  const actor = options.actor ?? ctx.env.TM_ACTOR;
+  return applyOps(ctx, ops, {
+    dryRun: Boolean(options["dry-run"]),
+    actor: actor === undefined ? undefined : String(actor),
+    reason: options.reason === undefined ? undefined : String(options.reason),
+    dataDirectory: ctx.workspace.dataDirectory,
+  });
+}
+
+/** `--body`・`--body-file`（`-` で標準入力）。 */
+function bodyOption(options, io) {
+  if (options["body-file"] !== undefined) {
+    const file = String(options["body-file"]);
+    return file === "-" ? io.readStdin() : fs.readFileSync(path.resolve(file), "utf8");
+  }
+  return options.body === undefined ? undefined : String(options.body);
+}
+
+/** `add`・`set` の項目のオプション。 */
+function fieldOptions(options, io) {
+  /** @type {Record<string, any>} */
+  const fields = {};
+  for (const key of ["name", "status", "start", "due"])
+    if (options[key] !== undefined) fields[key] = String([].concat(options[key]).at(-1));
+  const tags = options.tags ?? options.tag;
+  if (tags !== undefined) fields.tags = list(tags);
+  const body = bodyOption(options, io);
+  if (body !== undefined) fields.body = body;
+  return fields;
+}
+
+const single = (value, name) => {
+  if (value === undefined) throw new CliError("USAGE", `--${name} を指定してください`);
+  return String([].concat(value).at(-1));
+};
 
 /** `--fields a,b` で要約を絞る。 */
 function pick(item, fields) {
@@ -253,6 +316,102 @@ const commands = {
     const id = ctx.ref(required(args, "ノード"));
     return { id, path: query.namePath(ctx.graph, id) };
   },
+
+  async log(_args, options, ctx) {
+    const steps = await readRecentSteps(ctx.workspace.path, integer(options.limit, "limit") ?? 20);
+    return steps.map((step) => ({
+      seq: step.seq,
+      at: step.meta?.at ?? null,
+      origin: step.meta?.origin ?? null,
+      actor: step.meta?.actor ?? null,
+      reason: step.meta?.reason ?? null,
+      nodes: step.nodes.length,
+    }));
+  },
+
+  add(args, options, ctx) {
+    const name = args.join(" ");
+    if (!name.trim()) throw new CliError("USAGE", "名前を指定してください");
+    /** @type {Record<string, any>} */
+    const op = { op: "add", ...fieldOptions(options, ctx.io), name };
+    if (options.to !== undefined) op.to = single(options.to, "to");
+    return write(ctx, options, [op]);
+  },
+
+  move(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "move", node: required(args, "ノード"), to: single(options.to, "to") };
+    if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
+  },
+
+  link(args, options, ctx) {
+    return write(ctx, options, [
+      { op: "link", node: required(args, "ノード"), to: single(options.to, "to") },
+    ]);
+  },
+
+  unlink(args, options, ctx) {
+    return write(ctx, options, [
+      { op: "unlink", node: required(args, "ノード"), from: single(options.from, "from") },
+    ]);
+  },
+
+  tag(args, options, ctx) {
+    const [node, ...changes] = args;
+    required([node], "ノード");
+    const add = [...changes.filter((item) => !item.startsWith("-")), ...list(options.add)]
+      .map((item) => item.replace(/^\+/, ""))
+      .filter(Boolean);
+    const remove = [
+      ...changes.filter((item) => item.startsWith("-")).map((item) => item.slice(1)),
+      ...list(options.remove),
+    ].filter(Boolean);
+    if (!add.length && !remove.length)
+      throw new CliError("USAGE", "足すタグ（+タグ）か外すタグ（-タグ）を指定してください");
+    return write(ctx, options, [{ op: "tag", node, add, remove }]);
+  },
+
+  done(args, options, ctx) {
+    required(args, "ノード");
+    return write(
+      ctx,
+      options,
+      args.map((node) => ({ op: "done", node }))
+    );
+  },
+
+  set(args, options, ctx) {
+    return write(ctx, options, [
+      { op: "set", node: required(args, "ノード"), ...fieldOptions(options, ctx.io) },
+    ]);
+  },
+
+  archive(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "archive", node: required(args, "ノード") };
+    if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
+  },
+
+  apply(args, options, ctx) {
+    const source = required(args, "操作の列のファイル（- で標準入力）");
+    let data;
+    try {
+      const text =
+        source === "-" ? ctx.io.readStdin() : fs.readFileSync(path.resolve(source), "utf8");
+      data = JSON.parse(text);
+    } catch (error) {
+      throw new CliError("USAGE", `操作の列を読めませんでした: ${error.message}`);
+    }
+    const ops = Array.isArray(data) ? data : data?.ops;
+    const merged = {
+      ...options,
+      reason: options.reason ?? (Array.isArray(data) ? undefined : data?.reason),
+      actor: options.actor ?? (Array.isArray(data) ? undefined : data?.actor),
+    };
+    return write(ctx, merged, ops);
+  },
 };
 
 function required(args, label) {
@@ -263,6 +422,15 @@ function required(args, label) {
 /** 人が読む形。一覧は 1 行 1 件、木は字下げ。 */
 function pretty(value) {
   if (Array.isArray(value)) return value.map((item) => prettyLine(item)).join("\n");
+  if (value && typeof value.mode === "string" && Array.isArray(value.results)) {
+    const head = {
+      "dry-run": "書かずに確かめました（--dry-run）",
+      app: "アプリに渡して実行しました",
+      direct: "ワークスペースに書きました",
+    }[value.mode];
+    const lines = value.results.map((item) => `  ${item.op}  ${item.name ?? ""}  ${item.id}`);
+    return [head, ...lines, ...(value.undo ? [value.undo] : [])].join("\n");
+  }
   if (value && Array.isArray(value.children) && "id" in value && !("path" in value)) {
     const lines = [];
     const walk = (node, depth) => {
@@ -286,6 +454,10 @@ function pretty(value) {
 
 function prettyLine(item) {
   if (!item || typeof item !== "object") return String(item);
+  if ("seq" in item)
+    return [item.at, item.actor ?? item.origin ?? "アプリ", item.reason, `${item.nodes} 件`]
+      .filter(Boolean)
+      .join("  ");
   const parts = [item.path ?? item.name, item.status ? `[${item.status}]` : "", item.id]
     .filter(Boolean)
     .join("  ");
@@ -297,7 +469,7 @@ function prettyLine(item) {
  *
  * @param {string[]} argv コマンド名からの引数
  * @param {{ env?: NodeJS.ProcessEnv, stdout?: (text: string) => void, stderr?: (text: string) => void,
- *   isPackaged?: boolean, execPath?: string }} [io]
+ *   readStdin?: () => string, isPackaged?: boolean, execPath?: string }} [io]
  * @returns {Promise<number>} 終了コード
  */
 async function run(argv, io = {}) {
@@ -308,7 +480,10 @@ async function run(argv, io = {}) {
   let format = "json";
   try {
     const [name, ...rest] = argv;
-    const { positional, options } = parseArgs(rest, FLAGS);
+    const { positional, options } = parseArgs(
+      rest,
+      new Set([...FLAGS, ...(COMMAND_FLAGS[name] ?? [])])
+    );
     if (options.ndjson) format = "ndjson";
     if (options.pretty) format = "pretty";
     if (!name || name === "help" || name === "--help" || options.help) {
@@ -318,6 +493,7 @@ async function run(argv, io = {}) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null;
     if (!command) throw new CliError("USAGE", `知らないコマンドです: ${name}（tm help で一覧）`);
     const ctx = await openContext(options, env, runtime);
+    ctx.io = { readStdin: io.readStdin ?? (() => fs.readFileSync(0, "utf8")) };
     const result = await command(positional, options, ctx);
     if (format === "ndjson")
       stdout(
@@ -330,7 +506,7 @@ async function run(argv, io = {}) {
     else stdout(`${JSON.stringify(result, null, 2)}\n`);
     return EXIT.OK;
   } catch (error) {
-    const code = error instanceof CliError ? error.code : "ERROR";
+    const code = error instanceof CliError || error instanceof WriteError ? error.code : "ERROR";
     const payload = { error: { code, message: error.message, ...(error.detail ?? {}) } };
     if (format === "pretty") {
       const candidates =
