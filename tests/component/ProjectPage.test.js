@@ -24,7 +24,14 @@ vi.mock("@features/gantt/components/GanttPanel.svelte", async () => {
 });
 
 import ProjectPage from "@pages/MainPage.svelte";
-import { active_row_path, ganttVisible, table_selected_id, ui_density } from "@stores";
+import {
+  active_row_path,
+  ganttVisible,
+  selected_id,
+  selected_type,
+  table_selected_id,
+  ui_density,
+} from "@stores";
 import { clearSelection, selectOnly, selected_ids } from "@stores/ui";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 import { graphFromTree, makeBodiesLazy } from "../helpers/graph_backend.js";
@@ -69,6 +76,20 @@ describe("ProjectPage", () => {
     active_row_path.set(undefined);
     ganttVisible.set(false);
     ui_density.set("comfortable");
+  });
+
+  // 一覧の見出しはパンくず。先祖を押すとその範囲へ移る（全体へ 1 手で戻る）。
+  test("the list heading is a trail from the workspace root, and the root opens the whole workspace", async () => {
+    await renderPage();
+    const trail = screen.getByRole("navigation", { name: "いまの範囲" });
+    expect(trail).toHaveTextContent(/Workspace\s*›\s*Sample Project/);
+    expect(
+      screen.getByText("Sample Project", { selector: "[aria-current='page']" })
+    ).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+    expect(get(selected_type)).toBe("WorkspaceProject");
+    expect(get(selected_id)).toBe("workspace-root");
   });
 
   test("adds a sibling node and selects it", async () => {

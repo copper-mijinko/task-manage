@@ -309,6 +309,24 @@
   });
 
   let workspaceProjects = $derived($workspaceNavigation?.scopes ?? []);
+  let activeWorkspaceName = $derived(
+    $workspace_store.workspaces.find((w) => w.path === $workspace_store.activeWorkspacePath)
+      ?.label ??
+      $workspace_store.activeWorkspacePath?.split(/[/\\]/).pop() ??
+      ""
+  );
+  let isWholeWorkspaceSelected = $derived(
+    $selected_type === "WorkspaceProject" &&
+      Boolean($workspaceNavigation) &&
+      $selected_id === $workspaceNavigation.rootId
+  );
+  /** ワークスペース全体のツリーを出す。 */
+  async function showWholeWorkspace() {
+    await workspaceApplication.load($workspace_store.activeWorkspacePath);
+    $selected_type = "WorkspaceProject";
+    $selected_id = $workspaceNavigation.rootId;
+    $sidebarCollapsed = true;
+  }
   let projectMenuItems = $derived(
     projectMenu
       ? [
@@ -345,10 +363,10 @@
 />
 
 <div class="Container">
-  <!-- Workspace section -->
-  <br />
+  <!-- 2 段だけ：見出し（ワークスペース・プロジェクト）と項目。項目の文字は
+       見出しの文字と同じ位置から始める（--menu-text-x）。 -->
   <div class="Section">
-    <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path
         d="M3 7C3 5.89543 3.89543 5 5 5H9.58579C9.851 5 10.1054 5.10536 10.2929 5.29289L11.7071 6.70711C11.8946 6.89464 12.149 7 12.4142 7H19C20.1046 7 21 7.89543 21 9V17C21 18.1046 20.1046 19 19 19H5C3.89543 19 3 18.1046 3 17V7Z"
         fill="none"
@@ -359,29 +377,24 @@
     </svg>
     <span class="TextOverFlow">ワークスペース</span>
   </div>
-  {#if $workspace_store.activeWorkspacePath}
-    <button
-      class="WorkspaceManageBtn"
-      onclick={async () => {
-        await workspaceApplication.load($workspace_store.activeWorkspacePath);
-        $selected_type = "WorkspaceProject";
-        $selected_id = $workspaceNavigation.rootId;
-        $sidebarCollapsed = true;
-      }}>ワークスペース全体</button
-    >
-  {/if}
-  <div class="WorkspaceInfo">
+  <div class="MenuRow WorkspaceRow" class:Selected={isWholeWorkspaceSelected}>
     {#if $workspace_store.activeWorkspacePath}
-      <span class="WorkspaceName TextOverFlow">
-        {$workspace_store.workspaces.find((w) => w.path === $workspace_store.activeWorkspacePath)
-          ?.label ??
-          $workspace_store.activeWorkspacePath.split(/[/\\]/).pop() ??
-          ""}
-      </span>
-    {:else}
-      <span class="NoWorkspaceHint TextOverFlow">ワークスペース未設定</span>
-    {/if}
-    {#if $workspace_store.activeWorkspacePath}
+      <!-- ワークスペース名を押すと全体のツリーを出す（以前は名前の上に別の
+           「ワークスペース全体」ボタンがあり、左端に接していた）。 -->
+      <button
+        type="button"
+        class="ItemButton"
+        aria-label={`${activeWorkspaceName}（ワークスペース全体を表示）`}
+        use:tooltip={{
+          color: "var(--on-theme-tooltip-fg)",
+          backgroundColor: "var(--on-theme-tooltip-bg)",
+          content: "ワークスペース全体を表示",
+          force: true,
+        }}
+        onclick={showWholeWorkspace}
+      >
+        <span class="ItemText TextOverFlow">{activeWorkspaceName}</span>
+      </button>
       <button
         class="WorkspaceIconBtn"
         type="button"
@@ -410,13 +423,22 @@
           />
         </svg>
       </button>
+    {:else}
+      <span class="ItemText NoWorkspaceHint TextOverFlow">ワークスペース未設定</span>
     {/if}
     <button
-      class="WorkspaceManageBtn"
+      class="WorkspaceIconBtn"
+      type="button"
       onclick={() => {
         $showWorkspaceSetup = true;
       }}
       aria-label="ワークスペースを管理"
+      use:tooltip={{
+        color: "var(--on-theme-tooltip-fg)",
+        backgroundColor: "var(--on-theme-tooltip-bg)",
+        content: "ワークスペースを管理",
+        force: true,
+      }}
     >
       <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" />
@@ -427,35 +449,19 @@
           stroke-linecap="round"
         />
       </svg>
-      <span>管理</span>
     </button>
   </div>
   {#if workspace_open_error}
     <div class="WorkspaceOpenError" role="alert">{workspace_open_error}</div>
   {/if}
-  <br />
-  <div class:Section={true}>
-    <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"
-      ><path
-        d="M8 6H5c-.553 0-1-.448-1-1s.447-1 1-1h3c.553 0 1 .448 1 1s-.447 1-1 1zM13 10H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1zM13 14H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1z"
-      ></path><path
-        d="M18 2v8c0 .55-.45 1-1 1s-1-.45-1-1V2.5c0-.28-.22-.5-.5-.5h-13c-.28 0-.5.22-.5.5v19c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5V21c0-.55.45-1 1-1s1 .45 1 1v1c0 1.1-.9 2-2 2H2c-1.1 0-2-.9-2-2V2C0 .9.9 0 2 0h14c1.1 0 2 .9 2 2z"
-      ></path><path
-        d="M23.87 11.882c.31.54.045 1.273-.595 1.643l-9.65 5.57c-.084.05-.176.086-.265.11l-2.656.66c-.37.092-.72-.035-.88-.314-.162-.278-.09-.65.17-.913l1.907-1.958c.063-.072.137-.123.214-.167.004-.01.012-.015.012-.015l9.65-5.57c.64-.37 1.408-.234 1.72.305l.374.65z"
-      ></path></svg
-    >
-    <span class:TextOverFlow={true}>プロジェクト</span>
-  </div>
   <div class="ProjectSubsection" class:Expanded={workspaceProjectsExpanded}>
-    <div class="ProjectSubsectionHeader">
+    <div class="Section ProjectSectionHeader">
       <button
-        class="ProjectSubsectionToggle"
+        class="SectionToggle"
         type="button"
         aria-expanded={workspaceProjectsExpanded}
         aria-controls="workspace-project-list"
-        aria-label={workspaceProjectsExpanded
-          ? "ワークスペースプロジェクトを折りたたむ"
-          : "ワークスペースプロジェクトを展開"}
+        aria-label={workspaceProjectsExpanded ? "プロジェクトを折りたたむ" : "プロジェクトを展開"}
         use:tooltip={{
           color: "var(--on-theme-tooltip-fg)",
           backgroundColor: "var(--on-theme-tooltip-bg)",
@@ -465,6 +471,17 @@
         }}
         onclick={() => (workspaceProjectsExpanded = !workspaceProjectsExpanded)}
       >
+        <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+          ><path
+            d="M8 6H5c-.553 0-1-.448-1-1s.447-1 1-1h3c.553 0 1 .448 1 1s-.447 1-1 1zM13 10H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1zM13 14H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1z"
+          ></path><path
+            d="M18 2v8c0 .55-.45 1-1 1s-1-.45-1-1V2.5c0-.28-.22-.5-.5-.5h-13c-.28 0-.5.22-.5.5v19c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5V21c0-.55.45-1 1-1s1 .45 1 1v1c0 1.1-.9 2-2 2H2c-1.1 0-2-.9-2-2V2C0 .9.9 0 2 0h14c1.1 0 2 .9 2 2z"
+          ></path><path
+            d="M23.87 11.882c.31.54.045 1.273-.595 1.643l-9.65 5.57c-.084.05-.176.086-.265.11l-2.656.66c-.37.092-.72-.035-.88-.314-.162-.278-.09-.65.17-.913l1.907-1.958c.063-.072.137-.123.214-.167.004-.01.012-.015.012-.015l9.65-5.57c.64-.37 1.408-.234 1.72.305l.374.65z"
+          ></path></svg
+        >
+        <span class="TextOverFlow">プロジェクト</span>
+        <span class="SubsectionCount">{workspaceProjects.length}</span>
         <svg
           class="Chevron"
           class:Collapsed={!workspaceProjectsExpanded}
@@ -481,30 +498,27 @@
             stroke-linejoin="round"
           />
         </svg>
-        <span class="SubsectionLabel TextOverFlow">ワークスペース</span>
-        <span class="SubsectionCount">{workspaceProjects.length}</span>
       </button>
-      <div class="AddButtonContainer">
-        {#if $workspace_store.activeWorkspacePath}
-          <IconButton
-            tooltipContent="ワークスペースプロジェクトを追加"
-            ariaLabel="ワークスペースプロジェクトを追加"
-            normalColor="var(--canvas-subtle)"
-            activeColor="var(--hover-bg)"
-            onclick={addWorkspaceProject}
+      {#if $workspace_store.activeWorkspacePath}
+        <IconButton
+          tooltipContent="プロジェクトを追加"
+          ariaLabel="プロジェクトを追加"
+          variant="text"
+          normalColor="var(--fg-muted)"
+          activeColor="var(--fg-default)"
+          onclick={addWorkspaceProject}
+        >
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
+            ><path
+              d="M12 5V19M5 12H19"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ></path></svg
           >
-            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
-              ><path
-                d="M12 5V19M5 12H19"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              ></path></svg
-            >
-          </IconButton>
-        {/if}
-      </div>
+        </IconButton>
+      {/if}
     </div>
     {#if project_add_error}
       <div class="ProjectAddError" role="alert">{project_add_error}</div>
@@ -521,7 +535,6 @@
               use:projectDragAndDrop
             >
               {#if renamingProjectId === proj.rootId}
-                <div class="TreeLine" style="flex-shrink: 0"></div>
                 <input
                   class="ProjectRenameInput"
                   type="text"
@@ -548,9 +561,8 @@
                   aria-label={proj.name}
                   onclick={() => selectWorkspaceProject(proj)}
                 >
-                  <div class="TreeLine" style="flex-shrink: 0"></div>
                   <span
-                    class="TextOverFlow"
+                    class="ItemText TextOverFlow"
                     use:tooltip={{
                       color: "var(--on-theme-tooltip-fg)",
                       backgroundColor: "var(--on-theme-tooltip-bg)",
@@ -569,8 +581,7 @@
           {/each}
         {:else}
           <div class="MenuRow EmptyProjectRow">
-            <div class="TreeLine" style="flex-shrink: 0"></div>
-            <span class="TextOverFlow">
+            <span class="ItemText TextOverFlow">
               {$workspace_store.activeWorkspacePath
                 ? "ワークスペースプロジェクトなし"
                 : "ワークスペース未設定"}
@@ -606,6 +617,11 @@
 
 <style>
   .Container {
+    /* 見出しのアイコンの左端と、見出し・項目の文字の始まり。 */
+    --menu-pad-x: var(--sp2);
+    --menu-icon: 0.9375rem;
+    --menu-text-x: calc(var(--menu-pad-x) + var(--menu-icon) + var(--sp2));
+    padding-top: var(--sp2);
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -619,7 +635,8 @@
     box-sizing: border-box;
     position: relative;
     height: 2.0625rem;
-    padding: 0 var(--sp2);
+    margin-top: var(--sp2);
+    padding: 0 var(--menu-pad-x);
     width: 100%;
     color: var(--fg-default);
     align-items: center;
@@ -644,39 +661,6 @@
   .ProjectSubsection.Expanded {
     flex: 0 1 auto;
   }
-  .ProjectSubsectionHeader {
-    display: flex;
-    align-items: center;
-    gap: var(--sp1);
-    min-height: 1.5rem;
-    padding: 0 var(--sp1) 0 var(--sp2);
-    color: var(--fg-muted);
-    font-size: var(--font-label-md);
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-  .ProjectSubsectionToggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp1);
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: var(--tap-min);
-    padding: 0 var(--sp1);
-    border-radius: var(--shape-xs);
-    color: inherit;
-    font: inherit;
-    letter-spacing: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .ProjectSubsectionToggle:hover {
-    background-color: var(--hover-bg);
-  }
-  .ProjectSubsectionToggle:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
-  }
   .Chevron {
     width: 0.75rem;
     height: 0.75rem;
@@ -685,14 +669,6 @@
   }
   .Chevron.Collapsed {
     transform: rotate(-90deg);
-  }
-  /* 見出しは「Workspace」「アプリ内」だけにしてある。親セクションが既に
-     「プロジェクト」なので、子でも繰り返すと 216px のサイドバー幅に収まらず
-     「ワークスペースプロジ…」と切れていた。正式名称はツールチップと aria-label
-     が持っている。 */
-  .SubsectionLabel {
-    flex: 0 1 auto;
-    min-width: 0;
   }
   .SubsectionCount {
     display: inline-flex;
@@ -714,15 +690,41 @@
     overflow-y: visible;
   }
   .Logo {
-    width: 0.9375rem;
-    height: 0.9375rem;
+    width: var(--menu-icon);
+    height: var(--menu-icon);
+    flex-shrink: 0;
     fill: currentcolor;
-    margin-right: var(--sp3);
+    margin-right: var(--sp2);
   }
-  .AddButtonContainer {
-    margin-left: auto;
-    height: 100%;
-    aspect-ratio: 1;
+  /* 「プロジェクト」の見出しは、押すと畳める。見た目は「ワークスペース」の見出しと同じ。 */
+  .ProjectSectionHeader {
+    padding-right: var(--sp1);
+  }
+  .SectionToggle {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    align-self: stretch;
+    margin-left: calc(-1 * var(--menu-pad-x));
+    padding-left: var(--menu-pad-x);
+    border-radius: 0 var(--shape-sm) var(--shape-sm) 0;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .SectionToggle:hover {
+    background-color: var(--hover-bg);
+  }
+  .SectionToggle:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .SectionToggle .Chevron {
+    margin-left: var(--sp1);
+    color: var(--fg-muted);
   }
   .ProjectMenuTrigger {
     margin-left: auto;
@@ -743,7 +745,7 @@
     flex: 0 0 1.5rem;
     height: 1.5rem;
     min-height: 1.5rem;
-    padding: 0 var(--sp2);
+    padding: 0 var(--sp1) 0 var(--menu-text-x);
     width: 100%;
     color: var(--fg-default);
     align-items: center;
@@ -760,6 +762,16 @@
     outline-offset: -2px;
     z-index: 1;
   }
+  /* 項目の文字。和文と欧文（Inbox など）で行の高さが変わらないよう固定する。 */
+  .ItemText {
+    font-size: var(--font-body-sm);
+    font-weight: 400;
+    line-height: 1.125rem;
+  }
+  .WorkspaceRow {
+    gap: var(--sp1);
+  }
+  .ItemButton,
   .ProjectSelectButton {
     display: flex;
     flex: 1 1 auto;
@@ -782,10 +794,12 @@
     color: inherit;
     font: inherit;
   }
+  .ItemButton:focus-visible,
   .ProjectSelectButton:focus-visible {
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
+  .ItemButton .TextOverFlow,
   .ProjectSelectButton .TextOverFlow {
     flex: 1 1 auto;
     min-width: 0;
@@ -818,14 +832,6 @@
     text-overflow: ellipsis;
     overflow: hidden;
     white-space: nowrap;
-  }
-  .TreeLine {
-    display: block;
-    align-self: stretch;
-    height: auto;
-    width: 0.75rem;
-    border-left: 1px solid var(--border-muted);
-    left: -0.75rem;
   }
   /* Drag and drop styles */
   :global(.NameTag) {
@@ -867,19 +873,6 @@
     pointer-events: none;
   }
 
-  .WorkspaceInfo {
-    display: flex;
-    align-items: center;
-    gap: var(--sp2);
-    padding: 0 var(--sp2) var(--sp2) var(--sp4);
-    min-height: 1.3125rem;
-  }
-  .WorkspaceName {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: var(--font-body-sm);
-    color: var(--fg-muted);
-  }
   .NoWorkspaceHint {
     flex: 1 1 auto;
     min-width: 0;
@@ -887,52 +880,39 @@
     color: var(--fg-muted);
     font-style: italic;
   }
-  .WorkspaceIconBtn,
-  .WorkspaceManageBtn {
+  .WorkspaceIconBtn {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--hover-bg);
-    border-radius: var(--shape-xs);
-    background-color: var(--hover-bg);
-    color: var(--fg-default);
-    font-size: var(--font-label-md);
-    font-weight: 500;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition:
-      background-color 0.12s ease,
-      border-color 0.12s ease;
-  }
-  .WorkspaceIconBtn {
     justify-content: center;
+    flex-shrink: 0;
     /* 1.3125rem は html が 75% なので実寸 21px。SC 2.5.8 の 24px を割る。 */
     width: var(--tap-min);
     height: var(--tap-min);
     padding: 0;
-  }
-  .WorkspaceManageBtn {
-    gap: var(--sp1);
-    min-height: var(--tap-min);
-    padding: 0.15rem var(--sp2);
-  }
-  .WorkspaceIconBtn:hover,
-  .WorkspaceManageBtn:hover {
+    border: 1px solid var(--hover-bg);
+    border-radius: var(--shape-xs);
     background-color: var(--hover-bg);
+    color: var(--fg-default);
+    cursor: pointer;
+    transition:
+      background-color 0.12s ease,
+      border-color 0.12s ease;
+  }
+  .WorkspaceIconBtn:hover {
     border-color: var(--fg-muted);
   }
-  .WorkspaceIconBtn svg,
-  .WorkspaceManageBtn svg {
+  .WorkspaceIconBtn svg {
     width: 0.675rem;
     height: 0.675rem;
     flex-shrink: 0;
   }
   .WorkspaceOpenError {
-    padding: 0 var(--sp2) var(--sp2) var(--sp4);
+    padding: 0 var(--sp2) var(--sp2) var(--menu-text-x);
     color: var(--theme-color-Error-light, #ffb4ab);
     font-size: var(--font-label-md);
   }
   .ProjectAddError {
-    padding: 0 var(--sp2) var(--sp2) var(--sp4);
+    padding: 0 var(--sp2) var(--sp2) var(--menu-text-x);
     color: var(--theme-color-Error-light, #ffb4ab);
     font-size: var(--font-label-md);
   }

@@ -20,7 +20,14 @@
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import ArchiveScopeDialog from "@features/tasks/components/ArchiveScopeDialog.svelte";
-  import { table_selected_id, active_row_path, ganttVisible } from "@stores";
+  import {
+    table_selected_id,
+    active_row_path,
+    ganttVisible,
+    selected_id,
+    selected_type,
+  } from "@stores";
+  import { workspaceNavigation } from "@features/workspace/application/workspace";
   import {
     convertMemoContent,
     isEmptyMemoContent,
@@ -620,6 +627,33 @@
   });
   let detailPaneVisible = $derived(outerCollapsedPane !== "end");
   let projectName = $derived($tree_data?.data?.data?.name || "Task Tree");
+  const graphRecords = application.records;
+  /**
+   * 一覧の見出しのパンくず（ワークスペースのルートから、いま開いている範囲まで）。
+   * 先祖を押すとその範囲へ移る。以前は見出しが名前だけで、全体へ戻るには
+   * サイドメニューを開き直すか「戻る」に頼るしかなかった。
+   * 多親の範囲は、最初の親をたどる。
+   */
+  let headingTrail = $derived.by(() => {
+    const scopeId = $tree_data?.data?.id;
+    const rootId = $workspaceNavigation?.rootId;
+    const nodes = $graphRecords;
+    if (!scopeId || !nodes?.[scopeId]) return [{ id: scopeId, name: projectName }];
+    const trail = [];
+    const seen = new Set();
+    let id = scopeId;
+    while (id && nodes[id] && !seen.has(id)) {
+      seen.add(id);
+      trail.unshift({ id, name: nodes[id].name || "（名前なし）" });
+      if (id === rootId) break;
+      id = nodes[id].parents?.[0]?.id;
+    }
+    return trail;
+  });
+  function openScope(id) {
+    $selected_type = "WorkspaceProject";
+    $selected_id = id;
+  }
   let bulkMemoTargetLabel = $derived(getMemoFormatLabel(bulkMemoTargetFormat));
   let successfulBulkMemoItems = $derived(bulkMemoItems.filter((item) => item.status === "ok"));
   let failedBulkMemoItems = $derived(bulkMemoItems.filter((item) => item.status === "error"));
@@ -766,7 +800,21 @@
       <Pane style={"min-width: 7.5rem;"}>
         <section class="tree-workspace" aria-label="ノード一覧">
           <header class="tree-heading">
-            <strong>{projectName}</strong>
+            <nav class="HeadingTrail" aria-label="いまの範囲">
+              {#each headingTrail as crumb, index (crumb.id)}
+                {#if index > 0}<span class="TrailSeparator" aria-hidden="true">›</span>{/if}
+                {#if index < headingTrail.length - 1}
+                  <button
+                    type="button"
+                    class="TrailLink"
+                    title={`${crumb.name} を開く`}
+                    onclick={() => openScope(crumb.id)}>{crumb.name}</button
+                  >
+                {:else}
+                  <strong class="TrailCurrent" aria-current="page">{crumb.name}</strong>
+                {/if}
+              {/each}
+            </nav>
           </header>
           <div class="TaskListToolbar">
             <!-- Keep filter search on a separate row at narrow widths. -->
@@ -1438,6 +1486,48 @@
     padding: var(--sp2) var(--sp3);
     border-bottom: 1px solid var(--border-muted);
     color: var(--fg-default);
+  }
+  .HeadingTrail {
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .TrailSeparator {
+    flex-shrink: 0;
+    color: var(--fg-muted);
+  }
+  .TrailLink {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 var(--sp1);
+    margin: 0 calc(-1 * var(--sp1));
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .TrailLink:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    text-decoration: underline;
+  }
+  .TrailLink:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 0;
+  }
+  .TrailCurrent {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   div.Content {
     display: flex;

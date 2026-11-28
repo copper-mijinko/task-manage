@@ -129,6 +129,11 @@
     return "保存済み";
   }
 
+  function openWholeWorkspace() {
+    if (!$workspaceNavigation) return;
+    $selected_type = "WorkspaceProject";
+    $selected_id = $workspaceNavigation.rootId;
+  }
   function openInboxView() {
     if (!$workspace_store.activeWorkspacePath) return;
     $selected_type = "WorkspaceProject";
@@ -259,7 +264,20 @@
     </button>
   </div>
 
-  <h1 class="Title">{title}</h1>
+  <h1 class="Title">
+    {#if $workspaceNavigation}
+      <!-- アプリ名を押すとワークスペース全体へ戻る（どこからでも 1 手で全体へ）。 -->
+      <button
+        type="button"
+        class="TitleButton"
+        aria-label={`${title}（ワークスペース全体を表示）`}
+        title="ワークスペース全体を表示"
+        onclick={openWholeWorkspace}>{title}</button
+      >
+    {:else}
+      {title}
+    {/if}
+  </h1>
 
   <!-- Page-search: highlight matches on screen only; does NOT filter rows. -->
   <!-- 一覧の絞り込み（行を減らす）と並ぶので、こちらは色を付けるだけだと
@@ -630,6 +648,19 @@
     flex-grow: 0;
     margin: var(--sp2);
     height: 100%;
+  }
+  .TitleButton {
+    padding: 0 var(--sp1);
+    margin: 0 calc(-1 * var(--sp1));
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .TitleButton:hover {
+    background-color: var(--on-theme-surface-hover);
   }
   .Title {
     flex-shrink: 0;
