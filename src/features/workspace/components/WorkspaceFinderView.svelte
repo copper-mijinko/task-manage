@@ -110,6 +110,6 @@
   .empty {
     padding: 0.45rem;
     color: var(--theme-color-Sub-main);
-    font-size: 0.6rem;
+    font-size: var(--font-label-sm);
   }
 </style>

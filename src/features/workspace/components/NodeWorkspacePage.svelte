@@ -272,7 +272,7 @@
   header p {
     margin: 0.1125rem 0.75rem 0 0;
     color: var(--theme-color-Sub-main);
-    font-size: 0.5625rem;
+    font-size: var(--font-label-sm);
   }
   nav {
     display: flex;
@@ -294,7 +294,7 @@
     display: flex;
     align-items: center;
     gap: 0.225rem;
-    font-size: 0.5625rem;
+    font-size: var(--font-label-sm);
     white-space: nowrap;
   }
   .body {
@@ -311,7 +311,7 @@
   .alert,
   .status {
     padding: 0.3rem 0.75rem;
-    font-size: 0.6rem;
+    font-size: var(--font-label-sm);
   }
   .alert {
     color: var(--theme-color-Error-main);

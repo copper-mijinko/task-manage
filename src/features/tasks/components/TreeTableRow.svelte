@@ -938,8 +938,15 @@
     box-sizing: border-box;
     background-color: var(--backgroundColor);
   }
+  /* 行の「…」は、ホバー・選択中・キーボードで入った行・メニューを開いている行だけに出す。
+     全行に常に出ていると賑やかだった。見えないときも場所は取ったまま（名前の幅が
+     行ごとに変わらないように）。 */
+  .TableRow:not(:hover):not(.Selected):not(.MenuOpen):not(:focus-within)
+    :global(.menu-button[data-task-menu-trigger]) {
+    opacity: 0;
+  }
   .RowNumber {
-    font-size: 0.525rem;
+    font-size: var(--font-label-sm);
     line-height: 1;
     color: var(--theme-color-Sub-dark);
     opacity: 0.55;

@@ -48,6 +48,8 @@ Electron アプリ全体を起動して確認する。
 | `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・パンくず・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
 | `virtual_rows.test.ts` | 仮想スクロールの行計算 |
 | `column_settings.test.js` | 列の幅・順序・可視性 |
+| `column_fit.test.ts` | 狭いときは名前の列より先に他の列を縮める（最小幅まで、広げれば戻る） |
+| `font-size-minimum.test.js` | 文字の大きさの下限（11px）を、部品のスタイルの直書きで割らない |
 | `navigation_history.test.ts` | 戻る・進む |
 | `tags.test.js` | タグ索引ストア |
 | `memo_conversion.test.ts` | Markdown ⇄ Quill 変換 |

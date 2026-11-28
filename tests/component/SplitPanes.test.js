@@ -238,6 +238,37 @@ describe("SplitPanes", () => {
     expect(parseFloat(panes[1].style.width)).toBeGreaterThanOrEqual(160);
   });
 
+  // 一覧と詳細の仕切り。ツリーも、詳細と同じく端まで寄せると畳める（狭い画面で詳細を
+  // 広く使うため）。ダブルクリックで畳むのは、これまでどおり詳細の側。
+  test("with both sides collapsible, the tree collapses at the edge and double-click still folds the detail", async () => {
+    const { container } = render(SplitPanesHarness, {
+      props: {
+        defaultRatio: [3, 2],
+        collapsePriority: "both",
+        collapseSize: 0,
+        separatorLabel: "ツリーと詳細の幅を変更",
+        paneMinWidth: "10rem",
+      },
+    });
+    await tick();
+    const resizer = container.querySelector(".Resizer");
+    const panes = getPanes(container);
+
+    drag(resizer, 240, 10);
+    await tick();
+    expect(panes[0]).toHaveClass("PaneCollapsed");
+    expect(panes[0].style.width).toBe("0px");
+
+    // 仕切りを戻せば開く。
+    drag(resizer, 0, 250);
+    await tick();
+    expect(panes[0]).not.toHaveClass("PaneCollapsed");
+
+    await fireEvent.dblClick(resizer);
+    await tick();
+    expect(panes[1]).toHaveClass("PaneCollapsed");
+  });
+
   test("keeps the edge separator usable when the detail pane is collapsed externally", async () => {
     const { container } = render(SplitPanesHarness, {
       props: {

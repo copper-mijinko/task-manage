@@ -806,7 +806,7 @@
   <div class:Content={true}>
     <SplitPanes
       defaultRatio={[3, 2]}
-      collapsePriority="end"
+      collapsePriority="both"
       collapseSize={0}
       separatorLabel="ツリーと詳細の幅を変更"
       persistenceKey="layout.project.tree-detail"

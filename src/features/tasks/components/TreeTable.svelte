@@ -27,6 +27,7 @@
   } from "@stores";
   import { DEFAULT_COLUMN_SETTINGS } from "@features/tasks/stores/column_settings";
   import { readColumnWidths, saveColumnWidths } from "@features/tasks/stores/column_layout";
+  import { fitColumnWidths } from "@features/tasks/utils/column_fit";
   import {
     buildRenderItems,
     nearestIndices,
@@ -577,6 +578,8 @@
         default_root_width - default_data_widths.slice(1).reduce((sum, width) => sum + width, 0)
       );
       domHeaders.forEach((header, index) => {
+        // 狭いときに一時的に縮めても、広がったら戻せるよう、望む幅を覚えておく。
+        header.dataset.preferredWidth = String(default_data_widths[index]);
         header.style.width = `calc(${default_data_widths[index]}px)`;
         data_rows.forEach((data_row, _) => {
           data_row[index].style.width = `calc(${default_data_widths[index]}px)`;
@@ -620,9 +623,11 @@
      * settings) and typically holds the longest content, so making it
      * the flexible one is both safe and matches users' expectations:
      *  - widening the pane fills the trailing gap into Name
-     *  - narrowing the pane shrinks Name down to its CSS min-width; the
-     *    other user-resized columns keep their pixel widths and the
-     *    body scrolls when needed
+     *  - narrowing the pane shrinks Name first, but once Name would drop
+     *    below a comfortable width, the other columns give up their extra
+     *    width (down to their own minimums) before Name shrinks further.
+     *    Their preferred widths are kept, so widening restores them
+     *    (fitColumnWidths). Only past every minimum does the body scroll.
      *  - collapse/expand cycles don't drift column widths because we
      *    always recompute Name from a stable formula instead of
      *    accumulating deltas.
@@ -636,21 +641,29 @@
       const tableWidth = table_root.clientWidth || table_root.getBoundingClientRect().width;
       const leadingColumnWidth = getLeadingColumnWidth();
       const widths = domHeaders.map((h) => h.getBoundingClientRect().width);
-      const fixedTotal = widths.slice(1).reduce((s, w) => s + w, 0);
-      const nameMin = parseFloat(window.getComputedStyle(domHeaders[0]).minWidth) || 0;
-      const nameWidth = Math.max(nameMin, tableWidth - leadingColumnWidth - fixedTotal);
-      // 変わらないなら書かない。書くと全行のレイアウトがやり直しになる。
-      if (Math.abs(nameWidth - widths[0]) < 0.5) return;
-
-      domHeaders[0].style.width = `${nameWidth}px`;
-      // 作った時点の行ではなく今の行へ。後から足された行も合わせる。
-      currentDataRows().forEach((data_row) => {
-        const cell = data_row[0];
-        if (cell) cell.style.width = `${nameWidth}px`;
+      const mins = domHeaders.map((h) => parseFloat(window.getComputedStyle(h).minWidth) || 0);
+      const next = fitColumnWidths({
+        available: tableWidth - leadingColumnWidth,
+        preferred: domHeaders.map(
+          (h, index) => parseFloat(h.dataset.preferredWidth ?? "") || widths[index]
+        ),
+        mins,
       });
-      // Every resizer sits between two columns; since column 0 changed,
-      // ALL resizer left positions shift by the delta.
-      positionResizers(existingResizers, [nameWidth, ...widths.slice(1)], leadingColumnWidth);
+      // 変わらないなら書かない。書くと全行のレイアウトがやり直しになる。
+      const changed = next.map((width, index) => Math.abs(width - widths[index]) >= 0.5);
+      if (!changed.some(Boolean)) return;
+
+      const rows = currentDataRows();
+      next.forEach((width, index) => {
+        if (!changed[index]) return;
+        domHeaders[index].style.width = `${width}px`;
+        // 作った時点の行ではなく今の行へ。後から足された行も合わせる。
+        rows.forEach((data_row) => {
+          const cell = data_row[index];
+          if (cell) cell.style.width = `${width}px`;
+        });
+      });
+      positionResizers(existingResizers, next, leadingColumnWidth);
     }
 
     const newResizeObserver = new ResizeObserver(() => {
@@ -671,6 +684,7 @@
     const applyColumnWidths = (widths) => {
       const leadingColumnWidth = getLeadingColumnWidth();
       headers.forEach((columnHeader, index) => {
+        columnHeader.dataset.preferredWidth = String(widths[index]);
         columnHeader.style.width = `${widths[index]}px`;
         data_rows.forEach((data_row) => {
           data_row[index].style.width = `${widths[index]}px`;

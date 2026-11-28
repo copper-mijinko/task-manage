@@ -553,7 +553,9 @@
         if (collapsedPane) {
           setBoundCollapsedPane(null);
           syncCollapsedPane(null);
-        } else if (collapsePriority !== "both") {
+        } else {
+          // 両側を畳めるときも、ダブルクリックで畳むのは後ろ側（詳細）。前側は
+          // 仕切りを端まで寄せたときだけ畳む。
           setBoundCollapsedPane(preferred);
           syncCollapsedPane(preferred);
         }

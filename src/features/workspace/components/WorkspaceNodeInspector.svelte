@@ -245,7 +245,7 @@
   }
   .title span,
   fieldset p {
-    font-size: 0.525rem;
+    font-size: var(--font-label-sm);
     color: var(--theme-color-Sub-main);
   }
   label {
@@ -253,7 +253,7 @@
     flex-direction: column;
     gap: 0.1875rem;
     margin: 0.45rem 0;
-    font-size: 0.585rem;
+    font-size: var(--font-label-sm);
   }
   input,
   select {

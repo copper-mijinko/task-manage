@@ -566,26 +566,21 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await app.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(900, 650)
     );
+    // 狭い窓では、名前の列が読める幅を保てるよう、ほかの列が幅を出す（最小幅まで）。
+    const statusHeader = page.getByRole("columnheader", { name: /ステータス/ });
     await expect
-      .poll(
-        async () =>
-          (await page.getByRole("columnheader", { name: /ステータス/ }).boundingBox()).width
-      )
-      .toBe(statusWidth);
+      .poll(async () => (await statusHeader.boundingBox()).width)
+      .toBeLessThan(statusWidth);
     await expect(page.getByRole("button", { name: "表示と操作", exact: true })).toBeVisible();
     await select(page, "alpha/shared");
     await page.screenshot({ path: testInfo.outputPath("treegrid-900.png") });
     await page.reload();
     await expect(page.getByRole("treegrid")).toBeVisible();
-    await expect
-      .poll(
-        async () =>
-          (await page.getByRole("columnheader", { name: /ステータス/ }).boundingBox()).width
-      )
-      .toBe(statusWidth);
+    // 広げると、利用者が決めた幅に戻る（縮めたのは表示の間だけで、保存した幅は変えない）。
     await app.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(1280, 720)
     );
+    await expect.poll(async () => (await statusHeader.boundingBox()).width).toBe(statusWidth);
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
     await page.getByRole("button", { name: "コンパクト", exact: true }).click();
     await page.keyboard.press("Escape");

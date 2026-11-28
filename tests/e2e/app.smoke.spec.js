@@ -209,14 +209,21 @@ test("collapses and restores detail from the tree-priority split boundary", asyn
     ).toBeVisible();
     await app.window.keyboard.press("Escape");
 
-    // Dragging hard left must not collapse the priority tree pane; it clamps
-    // at its declared minimum instead.
+    // Dragging hard left collapses the tree pane too (like the detail pane), so
+    // the detail can use the whole width; dragging the edge back restores it.
     resizerBox = await resizer.boundingBox();
     await app.window.mouse.move(resizerBox.x + resizerBox.width / 2, resizerBox.y + 40);
     await app.window.mouse.down();
     await app.window.mouse.move(rootBox.x + 5, resizerBox.y + 40);
     await app.window.mouse.up();
+    await expect(panes.nth(0)).toHaveClass(/PaneCollapsed/);
+    await expect(resizer).toBeVisible();
 
+    resizerBox = await resizer.boundingBox();
+    await app.window.mouse.move(resizerBox.x + resizerBox.width / 2, resizerBox.y + 40);
+    await app.window.mouse.down();
+    await app.window.mouse.move(rootBox.x + rootBox.width / 2, resizerBox.y + 40);
+    await app.window.mouse.up();
     await expect(panes.nth(0)).not.toHaveClass(/PaneCollapsed|PaneMini/);
     expect((await panes.nth(0).boundingBox()).width).toBeGreaterThanOrEqual(treeMinimum - 1);
   } finally {
