@@ -4,7 +4,16 @@
 // 無いことを layout_audit.js で確かめる。
 import { test, expect } from "@playwright/test";
 import { auditLayout, auditLayoutScrolled } from "./layout_audit.js";
-import { createWorkspace, node, overflow, projectNodes, row, run, select } from "./support.js";
+import {
+  createWorkspace,
+  node,
+  overflow,
+  projectNodes,
+  row,
+  run,
+  select,
+  overview,
+} from "./support.js";
 
 /** 長い名前・多親・タグの多いノードを足した、崩れが出やすいワークスペース。 */
 function stressNodes() {
@@ -28,6 +37,12 @@ function stressNodes() {
   ];
 }
 
+/**
+ * 完了・キャンセルの行も表示する（既定では隠す）。長い名前のノードはキャンセル
+ * 済みで、ステータス列でいちばん長いラベルの崩れも見たいので、隠さずに置く。
+ */
+const SHOW_SETTLED = { meta: { show_completed_root: true, show_completed_work: true } };
+
 /** 開いた画面ごとに崩れを集め、最後にまとめて報告する。 */
 function collector(page) {
   const found = [];
@@ -46,6 +61,7 @@ async function walkMainScreens(page, check, suffix) {
   await check(`一覧${suffix}`);
 
   await select(page, "root/work/long");
+  await overview(page);
   await check(`詳細・概要${suffix}`);
   const detail = page.getByRole("region", { name: "ノード詳細" });
   await detail.getByRole("button", { name: "編集", exact: true }).click();
@@ -136,7 +152,7 @@ async function walkMainScreens(page, check, suffix) {
 }
 
 test("main screens, menus, dialogs and panels have no overlapping, clipped or hidden content", async () => {
-  await run(createWorkspace(stressNodes()), async (app) => {
+  await run(createWorkspace(stressNodes(), SHOW_SETTLED), async (app) => {
     const page = app.window;
     const { found, check } = collector(page);
 
@@ -179,7 +195,7 @@ test("main screens, menus, dialogs and panels have no overlapping, clipped or hi
 });
 
 test("the same screens stay clean in compact density, light theme and a narrow window", async () => {
-  await run(createWorkspace(stressNodes()), async (app) => {
+  await run(createWorkspace(stressNodes(), SHOW_SETTLED), async (app) => {
     const page = app.window;
     const { found, check } = collector(page);
 
@@ -199,7 +215,7 @@ test("the same screens stay clean in compact density, light theme and a narrow w
 });
 
 test("the layout audit itself detects overlap, clipping, hidden controls and off-screen popups", async () => {
-  await run(createWorkspace(stressNodes()), async (app) => {
+  await run(createWorkspace(stressNodes(), SHOW_SETTLED), async (app) => {
     const page = app.window;
     // 検出器が何も拾えないまま緑になるのを防ぐ。わざと崩した部品を置いて、
     // 4 種類とも見つかることを確かめる。
@@ -229,6 +245,7 @@ test("the layout audit itself detects overlap, clipping, hidden controls and off
     // 実際に起きた崩れ（所属する場所で名前とチップが同じ列に重なる）を
     // 再現すると、それも拾えること。
     await select(page, "root/work/spec");
+    await overview(page);
     await page.addStyleTag({
       content: ".parent-location .parent-link { grid-column: 2 !important; }",
     });
@@ -246,7 +263,7 @@ test("less common states stay clean: inherited dates, archived rows, relation ed
       node(`filler${index}`, [["home", index + 2]], { name: `Filler ${index}`, status: "Open" })
     ),
   ];
-  await run(createWorkspace(nodes), async (app) => {
+  await run(createWorkspace(nodes, SHOW_SETTLED), async (app) => {
     const page = app.window;
     const { found, check } = collector(page);
 
@@ -255,6 +272,7 @@ test("less common states stay clean: inherited dates, archived rows, relation ed
     await check("受け継いだ期限");
 
     // 所属先の追加パネル。
+    await overview(page);
     await page.getByRole("button", { name: "所属先を追加" }).click();
     await check("所属先の追加");
     await page.keyboard.press("Escape");

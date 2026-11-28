@@ -143,6 +143,11 @@ export interface ElectronAPI {
     nodeId: string,
     relativePath: string
   ) => Promise<{ url: string }>;
+  wsOpenGraphAssetFolder: (
+    workspacePath: string,
+    nodeId: string,
+    relativePath?: string
+  ) => Promise<{ success: boolean; error?: string }>;
   wsOpenGraphAsset: (
     workspacePath: string,
     nodeId: string,

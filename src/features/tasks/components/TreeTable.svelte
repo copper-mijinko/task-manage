@@ -5,6 +5,8 @@
   const closed_row_paths = application.closed;
   const tree_data = application.tree;
   const filtered_data = application.filtered;
+  const hidden_settled_count = application.hiddenSettledCount;
+  const pinned_ids = application.pinnedIds;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import TreeTableHeader from "@features/tasks/components/TreeTableHeader.svelte";
@@ -25,6 +27,7 @@
   } from "@stores";
   import { DEFAULT_COLUMN_SETTINGS } from "@features/tasks/stores/column_settings";
   import { readColumnWidths, saveColumnWidths } from "@features/tasks/stores/column_layout";
+  import { fitColumnWidths } from "@features/tasks/utils/column_fit";
   import {
     buildRenderItems,
     nearestIndices,
@@ -61,6 +64,7 @@
     selected_ids,
     selection_anchor_id,
     show_archived,
+    show_completed,
   } from "@stores/ui";
   import { navigation_history } from "@stores/navigation_history";
   import { filter } from "@features/search/stores/search";
@@ -274,10 +278,15 @@
       void focusRowByPath($active_row_path);
       return;
     }
+    // 見えている部品だけを選ぶ（いま開いていないタブの中の部品は、フォーカスできない）。
+    const visible = (selector) =>
+      [...(detail?.querySelectorAll(selector) ?? [])].find(
+        (element) => element instanceof HTMLElement && element.getClientRects().length > 0
+      );
     const target =
-      detail?.querySelector(
-        ".detail-fields input, .detail-fields button, .detail-fields [tabindex='0']"
-      ) ?? detail?.querySelector("button, input, [tabindex='0']");
+      visible(".detail-fields input, .detail-fields button, .detail-fields [tabindex='0']") ??
+      visible("[role='tab'][aria-selected='true']") ??
+      visible("button, input, [tabindex='0']");
     if (!(target instanceof HTMLElement)) return;
     event.preventDefault();
     target.focus();
@@ -574,6 +583,8 @@
         default_root_width - default_data_widths.slice(1).reduce((sum, width) => sum + width, 0)
       );
       domHeaders.forEach((header, index) => {
+        // 狭いときに一時的に縮めても、広がったら戻せるよう、望む幅を覚えておく。
+        header.dataset.preferredWidth = String(default_data_widths[index]);
         header.style.width = `calc(${default_data_widths[index]}px)`;
         data_rows.forEach((data_row, _) => {
           data_row[index].style.width = `calc(${default_data_widths[index]}px)`;
@@ -617,9 +628,11 @@
      * settings) and typically holds the longest content, so making it
      * the flexible one is both safe and matches users' expectations:
      *  - widening the pane fills the trailing gap into Name
-     *  - narrowing the pane shrinks Name down to its CSS min-width; the
-     *    other user-resized columns keep their pixel widths and the
-     *    body scrolls when needed
+     *  - narrowing the pane shrinks Name first, but once Name would drop
+     *    below a comfortable width, the other columns give up their extra
+     *    width (down to their own minimums) before Name shrinks further.
+     *    Their preferred widths are kept, so widening restores them
+     *    (fitColumnWidths). Only past every minimum does the body scroll.
      *  - collapse/expand cycles don't drift column widths because we
      *    always recompute Name from a stable formula instead of
      *    accumulating deltas.
@@ -633,21 +646,29 @@
       const tableWidth = table_root.clientWidth || table_root.getBoundingClientRect().width;
       const leadingColumnWidth = getLeadingColumnWidth();
       const widths = domHeaders.map((h) => h.getBoundingClientRect().width);
-      const fixedTotal = widths.slice(1).reduce((s, w) => s + w, 0);
-      const nameMin = parseFloat(window.getComputedStyle(domHeaders[0]).minWidth) || 0;
-      const nameWidth = Math.max(nameMin, tableWidth - leadingColumnWidth - fixedTotal);
-      // 変わらないなら書かない。書くと全行のレイアウトがやり直しになる。
-      if (Math.abs(nameWidth - widths[0]) < 0.5) return;
-
-      domHeaders[0].style.width = `${nameWidth}px`;
-      // 作った時点の行ではなく今の行へ。後から足された行も合わせる。
-      currentDataRows().forEach((data_row) => {
-        const cell = data_row[0];
-        if (cell) cell.style.width = `${nameWidth}px`;
+      const mins = domHeaders.map((h) => parseFloat(window.getComputedStyle(h).minWidth) || 0);
+      const next = fitColumnWidths({
+        available: tableWidth - leadingColumnWidth,
+        preferred: domHeaders.map(
+          (h, index) => parseFloat(h.dataset.preferredWidth ?? "") || widths[index]
+        ),
+        mins,
       });
-      // Every resizer sits between two columns; since column 0 changed,
-      // ALL resizer left positions shift by the delta.
-      positionResizers(existingResizers, [nameWidth, ...widths.slice(1)], leadingColumnWidth);
+      // 変わらないなら書かない。書くと全行のレイアウトがやり直しになる。
+      const changed = next.map((width, index) => Math.abs(width - widths[index]) >= 0.5);
+      if (!changed.some(Boolean)) return;
+
+      const rows = currentDataRows();
+      next.forEach((width, index) => {
+        if (!changed[index]) return;
+        domHeaders[index].style.width = `${width}px`;
+        // 作った時点の行ではなく今の行へ。後から足された行も合わせる。
+        rows.forEach((data_row) => {
+          const cell = data_row[index];
+          if (cell) cell.style.width = `${width}px`;
+        });
+      });
+      positionResizers(existingResizers, next, leadingColumnWidth);
     }
 
     const newResizeObserver = new ResizeObserver(() => {
@@ -668,6 +689,7 @@
     const applyColumnWidths = (widths) => {
       const leadingColumnWidth = getLeadingColumnWidth();
       headers.forEach((columnHeader, index) => {
+        columnHeader.dataset.preferredWidth = String(widths[index]);
         columnHeader.style.width = `${widths[index]}px`;
         data_rows.forEach((data_row) => {
           data_row[index].style.width = `${widths[index]}px`;
@@ -1002,6 +1024,21 @@
     return (after ?? before)?.path;
   }
 
+  /**
+   * 片付ける行の隣（下、無ければ上）の行を選ぶ。選択を外すだけだと詳細が空になり、
+   * 続けて次の行を見るのに選び直しが要る。片付ける前に呼ぶ（行の並びが変わる前）。
+   *
+   * @param {Iterable<string>} ids 片付けるノード
+   * @param {string} [path] 基準の行。省略すると、いま操作している行
+   */
+  export function selectNeighborOf(ids, path = $active_row_path) {
+    const next = neighborRowPath(path, new Set(ids));
+    clearSelection();
+    const row = next ? rows.find((item) => item.path === next) : undefined;
+    if (row) selectOnly(row.id, row.path);
+    if (next) $active_row_path = next;
+  }
+
   function isInMultiSelection(id) {
     return selectionSize > 1 && $selected_ids.has(id);
   }
@@ -1102,10 +1139,8 @@
     }
     // 完全削除が混ざらなければ確認せずにアーカイブする（通知から元に戻せる）。
     if (permanentIds.length === 0) {
-      const next = neighborRowPath($active_row_path, new Set(archiveIds));
+      selectNeighborOf(archiveIds);
       void application.archiveWithNotice(archiveIds);
-      clearSelection();
-      if (next) $active_row_path = next;
       return;
     }
     bulkArchiveTargetIds = archiveIds;
@@ -1192,10 +1227,8 @@
     const node = getNode(id, $tree_data.data);
     if (!node || node.id === $tree_data.data.id || application.isProtected(id)) return;
     if (mode === "archive") {
-      const next = neighborRowPath(rowFor(id)?.path);
+      selectNeighborOf([id], rowFor(id)?.path);
       void application.archiveWithNotice([id]);
-      clearSelection();
-      if (next) $active_row_path = next;
       return;
     }
 
@@ -1241,11 +1274,11 @@
       : deleteMode === "permanent"
         ? [deleteTargetId]
         : [];
-    void application.dispatch([
-      ...archives.map((nodeId) => ({ type: "update-node", nodeId, changes: { archived: true } })),
-      ...removes.map((nodeId) => ({ type: "delete-node", nodeId })),
-    ]);
-    clearSelection();
+    selectNeighborOf(
+      [...archives, ...removes],
+      bulkDeleteIsBulk ? $active_row_path : rowFor(deleteTargetId)?.path
+    );
+    void application.removeWithNotice({ archive: archives, remove: removes });
   }
 
   let rows = $derived(
@@ -1530,6 +1563,7 @@
           inheritedDueDate={inheritedDueDateMap.get(row.path) ?? ""}
           nodePath={nodePathMap.get(row.path) ?? ""}
           sharedPlaces={occurrenceIndex.get(row.id) ?? []}
+          outsideFilter={$pinned_ids.has(row.id)}
           lineNumber={lineNumberMap.get(row.path) ?? 0}
           isTabStop={row.path === tabStopRowPath}
           isEchoRow={row.id === activeRowId && row.path !== $active_row_path}
@@ -1599,6 +1633,16 @@
       {/if}
     </div>
   {/if}
+  {#if $hidden_settled_count > 0}
+    <!-- 隠していることを一覧の側で言う。表示の切り替えはツールバーにもあるが、
+         隠れていると気づかなければ探しに行けない。 -->
+    <div class="SettledFooter" role="status" data-testid="hidden-settled">
+      <span>完了・キャンセル {$hidden_settled_count} 件を非表示</span>
+      <button type="button" class="SettledFooterAction" onclick={() => show_completed.set(true)}
+        >表示する</button
+      >
+    </div>
+  {/if}
 </div>
 
 <Dialog
@@ -1650,14 +1694,15 @@
   onedge={() => {
     const target = archiveScopeTarget;
     archiveScopeTarget = null;
-    void application.archiveEdge(target.id, target.path, true);
-    clearSelection();
+    // 片付くのはこの行だけ。同じノードの別の行は残るので、隣を探すときに除かない。
+    selectNeighborOf([], target.path);
+    void application.archiveEdgeWithNotice(target.id, target.path);
   }}
   onnode={() => {
     const target = archiveScopeTarget;
     archiveScopeTarget = null;
-    void application.archive([target.id], true);
-    clearSelection();
+    selectNeighborOf([target.id], target.path);
+    void application.archiveWithNotice([target.id]);
   }}
 />
 <BulkActionBar
@@ -1802,6 +1847,30 @@
     font-size: 0.75rem;
     font-weight: 600;
     opacity: 0.6;
+  }
+  .SettledFooter {
+    display: flex;
+    align-items: center;
+    gap: var(--sp2);
+    padding: var(--sp2) var(--sp3);
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
+  .SettledFooterAction {
+    border: none;
+    background: transparent;
+    padding: 2px var(--sp1);
+    border-radius: var(--shape-xs);
+    color: var(--theme-color-Primary-text);
+    font-size: inherit;
+    cursor: pointer;
+  }
+  .SettledFooterAction:hover {
+    background-color: var(--hover-bg);
+  }
+  .SettledFooterAction:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
   }
   .EmptyHint {
     margin: 0;

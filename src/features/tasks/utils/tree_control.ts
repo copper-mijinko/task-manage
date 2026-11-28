@@ -187,7 +187,10 @@ export function filterTree(
   // ルート呼び出し（既存の 2 引数呼び出し）では省略され空配列になる。
   // 再帰時のみ [...親の ancestorNames, 親自身の name] を渡して 1 階層ずつ伸ばす
   // ので、深さに比例した長さで止まり、無限に育つことはない。
-  ancestorNames: string[] = []
+  ancestorNames: string[] = [],
+  // 条件に合わなくても残すノード（絞り込み中に追加したばかりのもの）。
+  // 残すノードの祖先も、そこへの経路として残る。
+  keepIds: ReadonlySet<string> = new Set()
 ): TreeData | null | undefined {
   if (!tree || !filter) return tree;
 
@@ -284,7 +287,7 @@ export function filterTree(
     } else {
       // Otherwise filter recursively, extending the ancestor-name chain by
       // this node's own name so descendants can match on the full path.
-      const filteredChild = filterTree(child, filter, childAncestorNames);
+      const filteredChild = filterTree(child, filter, childAncestorNames, keepIds);
       if (filteredChild) {
         matchedChildren.push(filteredChild);
       }
@@ -292,7 +295,7 @@ export function filterTree(
   }
 
   // Determine the result
-  if (allFiltersMatch || matchedChildren.length > 0) {
+  if (allFiltersMatch || matchedChildren.length > 0 || keepIds.has(tree.id)) {
     const cloned = { ...tree, children: matchedChildren };
     return cloned;
   }
@@ -831,6 +834,43 @@ export function stripArchivedNodes(node: TreeData): TreeData {
     children.push(stripArchivedNodes(child));
   }
   return { ...node, children };
+}
+
+/**
+ * 終わったノード（完了・キャンセル）を隠した新しいツリーと、隠したノードの id を返す。
+ *
+ * - ステータスなしのノードは隠さない（ナレッジやメモはステータスを持たない）
+ * - 終わっていない子孫（`keep` に含まれるものも）を持つノードは、そこへの経路として残す
+ * - 根は隠さない
+ * - `keep` は、終わっていても見せておくノード（完了にした直後など）
+ *
+ * 元のツリーは変更しない（pure）。
+ */
+export function stripSettledNodes(
+  node: TreeData,
+  keep: ReadonlySet<string> = new Set()
+): { tree: TreeData; hiddenIds: Set<string> } {
+  const hiddenIds = new Set<string>();
+  const visit = (item: TreeData): TreeData | null => {
+    const children = (item.children ?? []).map(visit).filter((child) => child !== null);
+    const settled = item.data.status === "Completed" || item.data.status === "Canceled";
+    if (settled && children.length === 0 && !keep.has(item.id)) {
+      hiddenIds.add(item.id);
+      return null;
+    }
+    return { ...item, children };
+  };
+  const children = (node.children ?? []).map(visit).filter((child) => child !== null);
+  // 多親ノードは、ある親の下では隠れ、別の親の下では経路として残ることがある。
+  // 件数は「どこにも出ていないノード」だけを数える。
+  const shown = new Set<string>();
+  const collect = (item: TreeData) => {
+    shown.add(item.id);
+    item.children.forEach(collect);
+  };
+  children.forEach(collect);
+  for (const id of shown) hiddenIds.delete(id);
+  return { tree: { ...node, children }, hiddenIds };
 }
 
 /**

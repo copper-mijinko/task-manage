@@ -50,6 +50,8 @@ function registerWorkspaceIpc(ipc, { settings, workspaceAuthorizer, knownWorkspa
       const error = await shell.openPath(resolvedPath);
       if (error) throw new Error(error);
     },
+    openFolder: (dir) => openDirectoryInExplorer(dir),
+    revealFile: (filePath) => shell.showItemInFolder(filePath),
   });
 
   ipc.handle("ws:get-workspaces", () => ({
@@ -186,6 +188,9 @@ function registerWorkspaceIpc(ipc, { settings, workspaceAuthorizer, knownWorkspa
     application.readAllBodies({ workspacePath })
   );
   ipc.handle("ws:open-graph-asset", (_event, request) => application.openAsset(request));
+  ipc.handle("ws:open-graph-asset-folder", (_event, { workspacePath, nodeId, relativePath }) =>
+    application.openAssetFolder({ workspacePath, nodeId, relativePath })
+  );
   ipc.handle("ws:save-graph-asset", (_event, { workspacePath, nodeId, fileName, bytes, kind }) =>
     application.saveAsset({ workspacePath, nodeId, fileName, bytes, kind })
   );

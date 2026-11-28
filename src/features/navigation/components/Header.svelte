@@ -129,6 +129,11 @@
     return "保存済み";
   }
 
+  function openWholeWorkspace() {
+    if (!$workspaceNavigation) return;
+    $selected_type = "WorkspaceProject";
+    $selected_id = $workspaceNavigation.rootId;
+  }
   function openInboxView() {
     if (!$workspace_store.activeWorkspacePath) return;
     $selected_type = "WorkspaceProject";
@@ -259,7 +264,20 @@
     </button>
   </div>
 
-  <h1 class="Title">{title}</h1>
+  <h1 class="Title">
+    {#if $workspaceNavigation}
+      <!-- アプリ名を押すとワークスペース全体へ戻る（どこからでも 1 手で全体へ）。 -->
+      <button
+        type="button"
+        class="TitleButton"
+        aria-label={`${title}（ワークスペース全体を表示）`}
+        title="ワークスペース全体を表示"
+        onclick={openWholeWorkspace}>{title}</button
+      >
+    {:else}
+      {title}
+    {/if}
+  </h1>
 
   <!-- Page-search: highlight matches on screen only; does NOT filter rows. -->
   <!-- 一覧の絞り込み（行を減らす）と並ぶので、こちらは色を付けるだけだと
@@ -631,6 +649,19 @@
     margin: var(--sp2);
     height: 100%;
   }
+  .TitleButton {
+    padding: 0 var(--sp1);
+    margin: 0 calc(-1 * var(--sp1));
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .TitleButton:hover {
+    background-color: var(--on-theme-surface-hover);
+  }
   .Title {
     flex-shrink: 0;
     flex-grow: 0;
@@ -788,13 +819,18 @@
 
   /* Inbox quick-capture trigger sits just before the right group so it stays
      visually close to the page-search field (both are "input affordances"). */
+  /* 件数はアイコンの横に並べる。以前はアイコンの右上に重ねていて、
+     アイコンの半分が隠れていた。 */
   .InboxBtn {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--tap-min);
+    gap: var(--sp1);
+    min-width: var(--tap-min);
     height: var(--tap-min);
+    padding: 0 var(--sp1);
+    box-sizing: border-box;
     flex-shrink: 0;
     border: 1px solid transparent;
     border-radius: var(--shape-sm);
@@ -833,9 +869,6 @@
      文字サイズも 0.4875rem（7.8px）ではトークン最小の 11px を下回っていて
      読めなかったので --font-label-sm に揃える。 */
   .InboxBtnBadge {
-    position: absolute;
-    top: -4px;
-    right: -4px;
     min-width: 0.9375rem;
     height: 0.9375rem;
     padding: 0 0.225rem;

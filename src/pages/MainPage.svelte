@@ -20,7 +20,14 @@
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import ArchiveScopeDialog from "@features/tasks/components/ArchiveScopeDialog.svelte";
-  import { table_selected_id, active_row_path, ganttVisible } from "@stores";
+  import {
+    table_selected_id,
+    active_row_path,
+    ganttVisible,
+    selected_id,
+    selected_type,
+  } from "@stores";
+  import { workspaceNavigation } from "@features/workspace/application/workspace";
   import {
     convertMemoContent,
     isEmptyMemoContent,
@@ -40,7 +47,7 @@
     can_undo_graph as canUndoGraph,
     can_redo_graph as canRedoGraph,
   } from "@features/workspace/stores/graph";
-  import { selected_ids, clearSelection, show_archived } from "@stores/ui";
+  import { selected_ids, clearSelection, show_archived, show_completed } from "@stores/ui";
   import { showNotice, dismissNotice } from "@stores/notice";
 
   // ページ内検索はstoresから共有
@@ -84,11 +91,8 @@
       : confirm_mode === "permanent"
         ? [$table_selected_id]
         : [];
-    void application.dispatch([
-      ...archives.map((nodeId) => ({ type: "update-node", nodeId, changes: { archived: true } })),
-      ...removes.map((nodeId) => ({ type: "delete-node", nodeId })),
-    ]);
-    clearSelection();
+    selectNeighborOf([...archives, ...removes]);
+    void application.removeWithNotice({ archive: archives, remove: removes });
   };
 
   let show_alert = $state(false);
@@ -308,8 +312,8 @@
       }
       // 完全削除が混ざらなければ確認せずにアーカイブする（通知から元に戻せる）。
       if (permanentIds.length === 0) {
+        selectNeighborOf(archiveIds);
         void application.archiveWithNotice(archiveIds);
-        clearSelection();
         return;
       }
       archive_target_ids = archiveIds;
@@ -343,8 +347,9 @@
           }
         }
         if (mode === "archive") {
-          void application.archiveWithNotice([$table_selected_id]);
-          clearSelection();
+          const id = $table_selected_id;
+          selectNeighborOf([id]);
+          void application.archiveWithNotice([id]);
           return;
         }
         confirm_mode = mode;
@@ -381,6 +386,12 @@
   const isCompact = true;
   let showOverflowMenu = $state(false);
   let treeComponent = $state();
+  /** 片付ける行の隣の行を選ぶ（ツリーが無ければ選択を外す）。 */
+  function selectNeighborOf(ids, path) {
+    if (typeof treeComponent?.selectNeighborOf === "function")
+      treeComponent.selectNeighborOf(ids, path);
+    else clearSelection();
+  }
   let overflowMenuPosition = $state({ x: 0, y: 0, position: "left" });
   let overflowTrigger = null;
 
@@ -447,6 +458,9 @@
         break;
       case "toggleArchived":
         show_archived.set(!$show_archived);
+        break;
+      case "toggleCompleted":
+        show_completed.set(!$show_completed);
         break;
     }
   }
@@ -552,6 +566,21 @@
         ($tree_data?.data && $table_selected_id === $tree_data.data.id))
     )
   );
+  /**
+   * 動かせない・片付けられない行を選んでいるときの理由。ボタンが無効になるだけで
+   * 理由が出ないと、なぜ押せないのか分からない（Inbox を選んだときなど）。
+   */
+  let protectedReason = $derived.by(() => {
+    if (isMultiSelect || !$table_selected_id) return "";
+    const id = $table_selected_id;
+    if (application.isInbox(id))
+      return "Inbox は移動・アーカイブできません（中のノードはできます）";
+    if ($workspaceNavigation?.rootId === id)
+      return "ワークスペースのいちばん上は移動・アーカイブできません";
+    if ($tree_data?.data && id === $tree_data.data.id)
+      return "いま開いている範囲のいちばん上は移動・アーカイブできません";
+    return "";
+  });
   let selectionTreeCapabilities = $derived(
     (() => {
       const unavailable = { moveUp: false, moveDown: false, indent: false, outdent: false };
@@ -613,6 +642,33 @@
   });
   let detailPaneVisible = $derived(outerCollapsedPane !== "end");
   let projectName = $derived($tree_data?.data?.data?.name || "Task Tree");
+  const graphRecords = application.records;
+  /**
+   * 一覧の見出しのパンくず（ワークスペースのルートから、いま開いている範囲まで）。
+   * 先祖を押すとその範囲へ移る。以前は見出しが名前だけで、全体へ戻るには
+   * サイドメニューを開き直すか「戻る」に頼るしかなかった。
+   * 多親の範囲は、最初の親をたどる。
+   */
+  let headingTrail = $derived.by(() => {
+    const scopeId = $tree_data?.data?.id;
+    const rootId = $workspaceNavigation?.rootId;
+    const nodes = $graphRecords;
+    if (!scopeId || !nodes?.[scopeId]) return [{ id: scopeId, name: projectName }];
+    const trail = [];
+    const seen = new Set();
+    let id = scopeId;
+    while (id && nodes[id] && !seen.has(id)) {
+      seen.add(id);
+      trail.unshift({ id, name: nodes[id].name || "（名前なし）" });
+      if (id === rootId) break;
+      id = nodes[id].parents?.[0]?.id;
+    }
+    return trail;
+  });
+  function openScope(id) {
+    $selected_type = "WorkspaceProject";
+    $selected_id = id;
+  }
   let bulkMemoTargetLabel = $derived(getMemoFormatLabel(bulkMemoTargetFormat));
   let successfulBulkMemoItems = $derived(bulkMemoItems.filter((item) => item.status === "ok"));
   let failedBulkMemoItems = $derived(bulkMemoItems.filter((item) => item.status === "error"));
@@ -726,6 +782,12 @@
           title: "アーカイブ済みを表示",
           checked: $show_archived,
         },
+        {
+          id: "toggleCompleted",
+          action: "overflowAction",
+          title: "完了・キャンセルを表示",
+          checked: $show_completed,
+        },
       ];
       const groups = [moveGroup, expandGroup, memoGroup, viewGroup];
       const out = [];
@@ -744,7 +806,7 @@
   <div class:Content={true}>
     <SplitPanes
       defaultRatio={[3, 2]}
-      collapsePriority="end"
+      collapsePriority="both"
       collapseSize={0}
       separatorLabel="ツリーと詳細の幅を変更"
       persistenceKey="layout.project.tree-detail"
@@ -753,7 +815,21 @@
       <Pane style={"min-width: 7.5rem;"}>
         <section class="tree-workspace" aria-label="ノード一覧">
           <header class="tree-heading">
-            <strong>{projectName}</strong>
+            <nav class="HeadingTrail" aria-label="いまの範囲">
+              {#each headingTrail as crumb, index (crumb.id)}
+                {#if index > 0}<span class="TrailSeparator" aria-hidden="true">›</span>{/if}
+                {#if index < headingTrail.length - 1}
+                  <button
+                    type="button"
+                    class="TrailLink"
+                    title={`${crumb.name} を開く`}
+                    onclick={() => openScope(crumb.id)}>{crumb.name}</button
+                  >
+                {:else}
+                  <strong class="TrailCurrent" aria-current="page">{crumb.name}</strong>
+                {/if}
+              {/each}
+            </nav>
           </header>
           <div class="TaskListToolbar">
             <!-- Keep filter search on a separate row at narrow widths. -->
@@ -827,7 +903,7 @@
                   tooltipContent={!hasRemoveTarget
                     ? "アーカイブするノードを選択してください"
                     : anchorIsRoot
-                      ? "プロジェクトルートはアーカイブできません"
+                      ? protectedReason || "このノードはアーカイブできません"
                       : isMultiSelect
                         ? `${selectionSize}件を削除（アーカイブ／完全削除を自動振り分け） (Delete)`
                         : anchorIsArchived
@@ -888,7 +964,7 @@
                     ? canMultiSiblingMove
                       ? `${selectionSize}件 上に移動`
                       : "同じ親の連続した兄弟のみ移動できます"
-                    : "上に移動 (Alt+↑)"}
+                    : protectedReason || "上に移動 (Alt+↑)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 上に移動` : "上に移動"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -911,7 +987,7 @@
                     ? canMultiSiblingMove
                       ? `${selectionSize}件 下に移動`
                       : "同じ親の連続した兄弟のみ移動できます"
-                    : "下に移動 (Alt+↓)"}
+                    : protectedReason || "下に移動 (Alt+↓)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 下に移動` : "下に移動"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -936,7 +1012,7 @@
                       : canMultiTreeOp
                         ? "これ以上アウトデントできません"
                         : "同じ親の兄弟のみアウトデントできます"
-                    : "アウトデント (Shift+Tab)"}
+                    : protectedReason || "アウトデント (Shift+Tab)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 アウトデント` : "アウトデント"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -959,7 +1035,7 @@
                     ? canMultiTreeOp
                       ? `${selectionSize}件 インデント`
                       : "同じ親の兄弟のみインデントできます"
-                    : "インデント (Tab)"}
+                    : protectedReason || "インデント (Tab)"}
                   ariaLabel={isMultiSelect ? `${selectionSize}件 インデント` : "インデント"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
@@ -1189,6 +1265,30 @@
                       />
                     </svg>
                   </IconButton>
+                  <IconButton
+                    tooltipContent={$show_completed
+                      ? "完了・キャンセルしたノードを隠す"
+                      : "完了・キャンセルしたノードを表示"}
+                    ariaLabel="完了表示の切替"
+                    ariaPressed={$show_completed ? "true" : "false"}
+                    variant="text"
+                    normalColor={$show_completed
+                      ? "var(--theme-color-Primary-main)"
+                      : "var(--theme-color-Sub-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    onclick={() => show_completed.set(!$show_completed)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
+                      <path
+                        d="M8 12.5l2.5 2.5L16 9.5"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
                 </div>
               {:else}
                 <!-- Overflow menu (compact only): move/indent, expand/collapse,
@@ -1267,12 +1367,14 @@
     onedge={() => {
       const target = archive_scope_target;
       archive_scope_target = null;
-      void application.archiveEdge(target.id, target.path, true);
+      selectNeighborOf([], target.path);
+      void application.archiveEdgeWithNotice(target.id, target.path);
     }}
     onnode={() => {
       const target = archive_scope_target;
       archive_scope_target = null;
-      void application.archive([target.id], true);
+      selectNeighborOf([target.id], target.path);
+      void application.archiveWithNotice([target.id]);
     }}
   />
   <Dialog
@@ -1399,6 +1501,48 @@
     padding: var(--sp2) var(--sp3);
     border-bottom: 1px solid var(--border-muted);
     color: var(--fg-default);
+  }
+  .HeadingTrail {
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .TrailSeparator {
+    flex-shrink: 0;
+    color: var(--fg-muted);
+  }
+  .TrailLink {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 var(--sp1);
+    margin: 0 calc(-1 * var(--sp1));
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .TrailLink:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    text-decoration: underline;
+  }
+  .TrailLink:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 0;
+  }
+  .TrailCurrent {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   div.Content {
     display: flex;

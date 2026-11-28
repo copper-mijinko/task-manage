@@ -8,6 +8,7 @@ export function applicationStub(overrides = {}) {
     tree: writable(undefined),
     copied: writable([]),
     isProtected: () => false,
+    isInbox: () => false,
     ...overrides,
   };
 }

@@ -32,7 +32,7 @@ describe("TaskAttachments", () => {
 
     // 0 件のときは件数を繰り返さず、受け口だけを出す。
     expect(screen.queryByRole("list", { name: "添付ファイル" })).not.toBeInTheDocument();
-    expect(screen.getByText("この欄にファイルをドロップ")).toBeInTheDocument();
+    expect(screen.getByText("詳細のどこにでもファイルをドロップ")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ファイルを選択" })).toBeInTheDocument();
   });
 
@@ -108,6 +108,30 @@ describe("TaskAttachments", () => {
       )
     );
     confirmSpy.mockRestore();
+  });
+
+  // 添付のフォルダーを開ける（欄の見出しから）。各ファイルはメニューの「フォルダで表示」で、
+  // そのファイルを選んだ状態で開く。
+  test("opens the attachment folder, and reveals a file in it from its menu", async () => {
+    const attachment = makeAttachment(1);
+    const application = applicationStub({
+      openAssetFolder: vi.fn().mockResolvedValue({ success: true }),
+    });
+    render(
+      TaskAttachments,
+      { props: { attachments: [attachment], taskId: "task-1" } },
+      application
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "添付のフォルダを開く" }));
+    expect(application.openAssetFolder).toHaveBeenCalledWith("task-1", undefined);
+
+    await fireEvent.click(screen.getByRole("button", { name: "file-1.txtの操作" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "フォルダで表示" }));
+    expect(application.openAssetFolder).toHaveBeenLastCalledWith(
+      "task-1",
+      "./attachments/file-1.txt"
+    );
   });
 
   test("disables interactions when attachments cannot be used", () => {

@@ -15,12 +15,15 @@ import {
   run,
   saved,
   select,
+  overview,
 } from "./support.js";
 
 /** 表示上の「値なし」をそろえる（行は「—」、詳細は「未設定」）。 */
 const blank = (text) => {
   const value = (text ?? "").replace("↳", "").trim();
-  return value === "—" || value === "未設定" ? "" : value;
+  if (value === "—" || value === "未設定") return "";
+  // 日付は設定の書式（既定は 2026/10/10）で出る。ファイルの値（ISO）と比べられるようにそろえる。
+  return value.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3");
 };
 
 /** ツリーの行に出ている値。 */
@@ -42,7 +45,9 @@ function detailView(page) {
     const fields = {};
     for (const field of element.querySelectorAll(".detail-field")) {
       const label = field.querySelector(".detail-label")?.textContent.trim();
-      fields[label] = field.querySelector(".detail-value")?.textContent ?? "";
+      // 状態と日付は、読むときも押すと選べる部品で出る。
+      const value = field.querySelector(".detail-value, .s-label, .DateValue");
+      fields[label] = value?.textContent ?? "";
     }
     return {
       title: element.querySelector("h2")?.textContent.trim() ?? "",
@@ -139,6 +144,7 @@ test("tree row, detail pane, Gantt, sidebar and file agree through edits, undo a
     await page.getByRole("option", { name: "進行中", exact: true }).click();
     // 詳細で開始日を入れる → 行とガント（期限だけ → 期間）が追従する。
     const detail = page.getByRole("region", { name: "ノード詳細" });
+    await overview(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByLabel("開始日", { exact: true }).fill("2026-10-02");
     await expect.poll(() => graphOf(app).nodes.spec.startDate).toBe("2026-10-02");
@@ -338,6 +344,7 @@ test("a node shown under two parents, the Inbox badge and the detail window stay
     await page.getByRole("menuitem", { name: "別Windowで開く", exact: true }).click();
     const detailWindow = await opened;
     const other = detailWindow.getByRole("region", { name: "ノード詳細" });
+    await overview(other);
     await other.getByRole("button", { name: "編集", exact: true }).click();
     await other.getByRole("textbox", { name: "ノード名", exact: true }).fill("Shared 2");
     await other.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -358,7 +365,7 @@ test("a node shown under two parents, the Inbox badge and the detail window stay
           await other.evaluate((element) => {
             for (const field of element.querySelectorAll(".detail-field"))
               if (field.querySelector(".detail-label")?.textContent.trim() === "ステータス")
-                return field.querySelector(".detail-value")?.textContent;
+                return field.querySelector(".detail-value, .s-label")?.textContent;
             return "";
           })
         )
@@ -371,6 +378,7 @@ test("the parent list in the detail pane lays out name, current-path chip and me
   await run(createWorkspace(), async (app) => {
     const page = app.window;
     await select(page, "root/work/spec");
+    await overview(page);
     const location = page
       .getByRole("region", { name: "所属する場所" })
       .locator(".parent-location")

@@ -140,6 +140,7 @@ export function installGraphBackend(initialGraph, extraApi = {}, { diskBodies = 
     })),
     wsResolveGraphAsset: vi.fn(async () => ({ url: "data:image/png;base64," })),
     wsOpenGraphAsset: vi.fn(async () => undefined),
+    wsOpenGraphAssetFolder: vi.fn(async () => ({ success: true })),
     wsGetWorkspaces: vi.fn(async () => ({
       workspaces: [{ path: TEST_WORKSPACE, label: "Test" }],
       activeWorkspace: TEST_WORKSPACE,

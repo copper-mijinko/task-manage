@@ -38,6 +38,7 @@
 `id` 属性は最初の行にだけ付ける（重複 id を作らないため）。他の行は
 `data-node-id` で引ける。
    * @property {any} [sharedPlaces] - このノードが置かれている場所（親の名前）。2 つ以上なら共有ノード。
+   * @property {boolean} [outsideFilter] - 絞り込み中に追加したので、条件に合わなくても表示している行。
    * @property {boolean} [isEchoRow] - いま操作している行と同じノードを指す、別の親の下の行。選択はノード単位
 なので多親ノードを選ぶと出現がすべて選択色になるが、「同じものがここにも
 ある」ことと「いま触っている行」は別物なので、こちらは弱く表示する。
@@ -90,6 +91,7 @@
     isTabStop = false,
     isPrimaryOccurrence = true,
     sharedPlaces = [],
+    outsideFilter = false,
     isEchoRow = false,
     isDark = false,
     canDrop = () => false,
@@ -558,6 +560,32 @@
             </svg>
             <span class="SharedMarkCount">{sharedPlaces.length}</span>
           </span>
+        {:else if application.isInbox(id)}
+          <!-- Inbox は入れたものの置き場で、ほかのノードと役割が違う。印でも分ける。 -->
+          <span
+            class="SharedMarkSingle InboxMark"
+            role="img"
+            aria-label="Inbox"
+            title="Inbox：とりあえず入れておく場所"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M3 12H8L9.5 14H14.5L16 12H21"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
         {:else}
           <span
             class="SharedMarkSingle"
@@ -592,6 +620,25 @@
             aria-label="循環参照：この行は展開しません"
             title="循環参照：この行は展開しません">↩</span
           >{/if}
+        {#if outsideFilter}
+          <!-- 絞り込み中に追加した行。条件に合わなくても、解除するまで見せておく。
+               名前の前に小さく置く（後ろに置くと行の「…」がずれる）。 -->
+          <span
+            class="OutsideFilter"
+            role="img"
+            data-testid={"outside-filter-" + id}
+            aria-label="絞り込み外"
+            title="絞り込み外：条件に合いませんが、追加したので表示しています。絞り込みを解除すると普通の行に戻ります"
+            ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"
+              ><path
+                d="M4 5h16l-6 7v6l-4 2v-8L4 5z"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+              /></svg
+            ></span
+          >
+        {/if}
         <TaskName
           bind:this={taskName}
           text={data[header.name]}
@@ -891,8 +938,15 @@
     box-sizing: border-box;
     background-color: var(--backgroundColor);
   }
+  /* 行の「…」は、ホバー・選択中・キーボードで入った行・メニューを開いている行だけに出す。
+     全行に常に出ていると賑やかだった。見えないときも場所は取ったまま（名前の幅が
+     行ごとに変わらないように）。 */
+  .TableRow:not(:hover):not(.Selected):not(.MenuOpen):not(:focus-within)
+    :global(.menu-button[data-task-menu-trigger]) {
+    opacity: 0;
+  }
   .RowNumber {
-    font-size: 0.525rem;
+    font-size: var(--font-label-sm);
     line-height: 1;
     color: var(--theme-color-Sub-dark);
     opacity: 0.55;
@@ -987,6 +1041,18 @@
 
   /* 件数バッジ。0 は控えめなダッシュにして、中身のある行だけが目に入る
      ようにする（期限日の色付けと同じ「必要なものだけ目立たせる」方針）。 */
+  /* `.TableData span`（flex:1）より強く指定しないと、名前を押し出す。 */
+  .TableData .OutsideFilter {
+    flex: 0 0 auto;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 2px;
+    color: var(--accent-fg);
+  }
+  .OutsideFilter svg {
+    width: 100%;
+    height: 100%;
+  }
   .CountBadge {
     display: inline-flex;
     align-items: center;
@@ -1069,6 +1135,10 @@
     display: flex;
     justify-content: center;
     align-items: center;
+  }
+  .TableData .SharedMarkSingle.InboxMark {
+    color: var(--accent-fg);
+    opacity: 1;
   }
   /* 共有の印。`.TableData span`（flex:1 / 中央寄せ）の共通ルールより強く
      指定しないと、セルの半分を占めて名前を押し出してしまう。 */

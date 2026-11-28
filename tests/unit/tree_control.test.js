@@ -55,6 +55,21 @@ function createTree() {
 }
 
 describe("tree_control", () => {
+  // 絞り込み中に追加したノードは、条件に合わなくても解除まで残す（specification.md § 6.4）。
+  test("filterTree keeps the given ids and the path to them even when they do not match", () => {
+    const filtered = filterTree(
+      createTree(),
+      { status: ["in progress"] },
+      [],
+      new Set(["task-2-1"])
+    );
+    expect(filtered.children.map((child) => child.id)).toEqual(["task-1", "task-2"]);
+    expect(filtered.children[1].children.map((child) => child.id)).toEqual(["task-2-1"]);
+    // 何も残さなければ、従来どおり条件に合う行だけ。
+    const plain = filterTree(createTree(), { status: ["in progress"] });
+    expect(plain.children.map((child) => child.id)).toEqual(["task-1"]);
+  });
+
   test("filterTree keeps only matching branches and preserves matching descendants", () => {
     const filtered = filterTree(createTree(), { name: ["ship"] });
 

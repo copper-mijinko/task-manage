@@ -50,6 +50,49 @@ describe("MenuList project list", () => {
     delete window.electronAPI;
   });
 
+  // ワークスペース名を押すと全体を出す。別の「ワークスペース全体」ボタンは置かない。
+  test("the workspace name opens the whole workspace", async () => {
+    await seedProjects();
+    render(MenuList);
+    expect(screen.queryByRole("button", { name: "ワークスペース全体" })).toBeNull();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Workspace（ワークスペース全体を表示）" })
+    );
+    await waitFor(() => expect(get(selected_id)).toBe("workspace-root"));
+    expect(get(selected_type)).toBe("WorkspaceProject");
+    expect(get(sidebarCollapsed)).toBe(true);
+  });
+
+  // Inbox はプロジェクトの一覧に混ぜず、アイコンと未整理の件数付きの専用の行に出す。
+  test("Inbox has its own row with its count, outside the project list", async () => {
+    backend = installGraphBackend(
+      graphFromTree(
+        [
+          { id: "workspace-alpha", data: { name: "Workspace Alpha" }, children: [] },
+          {
+            id: "inbox",
+            data: { name: "Inbox" },
+            children: [{ id: "idea", data: { name: "Idea" }, children: [] }],
+          },
+        ],
+        { inboxId: "inbox" }
+      )
+    );
+    workspace_store.set({
+      workspaces: [{ path: TEST_WORKSPACE, label: "Workspace" }],
+      activeWorkspacePath: TEST_WORKSPACE,
+    });
+    await workspace_graph_store.load(TEST_WORKSPACE);
+    render(MenuList);
+
+    const list = document.getElementById("workspace-project-list");
+    expect(within(list).queryByText("Inbox")).toBeNull();
+    expect(within(list).getByText("Workspace Alpha")).toBeInTheDocument();
+    await fireEvent.click(await screen.findByRole("button", { name: "Inbox（未整理 1 件）" }));
+    expect(get(selected_id)).toBe("inbox");
+  });
+
   test("collapses and expands the workspace project list", async () => {
     await seedProjects();
     render(MenuList);
@@ -57,17 +100,18 @@ describe("MenuList project list", () => {
     expect(screen.getByText("Workspace Alpha")).toBeInTheDocument();
 
     const workspaceToggle = screen.getByRole("button", {
-      name: "ワークスペースプロジェクトを折りたたむ",
+      name: "プロジェクトを折りたたむ",
     });
     expect(workspaceToggle).toHaveAttribute("aria-expanded", "true");
 
     await fireEvent.click(workspaceToggle);
     expect(screen.queryByText("Workspace Alpha")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "ワークスペースプロジェクトを展開" })
-    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "プロジェクトを展開" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
 
-    await fireEvent.click(screen.getByRole("button", { name: "ワークスペースプロジェクトを展開" }));
+    await fireEvent.click(screen.getByRole("button", { name: "プロジェクトを展開" }));
     expect(screen.getByText("Workspace Alpha")).toBeInTheDocument();
   });
 
@@ -108,7 +152,7 @@ describe("MenuList project list", () => {
     await seedProjects();
     render(MenuList);
 
-    await fireEvent.click(screen.getByRole("button", { name: "ワークスペースプロジェクトを追加" }));
+    await fireEvent.click(screen.getByRole("button", { name: "プロジェクトを追加" }));
 
     await waitFor(() => expect(backend.childrenOf("workspace-root")).toHaveLength(3));
     const created = backend.childrenOf("workspace-root")[2];
@@ -122,7 +166,7 @@ describe("MenuList project list", () => {
     backend.api.wsExecuteGraphCommand.mockRejectedValueOnce(new Error("保存に失敗しました"));
     render(MenuList);
 
-    await fireEvent.click(screen.getByRole("button", { name: "ワークスペースプロジェクトを追加" }));
+    await fireEvent.click(screen.getByRole("button", { name: "プロジェクトを追加" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("保存に失敗しました");
     expect(get(selected_id)).toBeUndefined();

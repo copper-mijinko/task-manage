@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { graphAt, writeWorkspaceFiles } from "./support.js";
+import { graphAt, writeWorkspaceFiles, overview } from "./support.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -243,6 +243,7 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
   try {
     const page = app.window;
     await select(page, "root/alpha");
+    await overview(page);
     await page.getByRole("button", { name: "所属先を追加", exact: true }).click();
     await page.getByRole("textbox", { name: "親ノードを追加", exact: true }).fill("review");
     await page.getByRole("listbox", { name: "親の候補" }).getByRole("option").first().click();
@@ -252,7 +253,8 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
     await expect.poll(() => graphOf(app).nodes.alpha.parents.map((p) => p.id)).toEqual(["root"]);
     await select(page, "root/alpha/shared");
     await page.getByRole("tab", { name: /添付/ }).click();
-    await page.locator('input[type="file"]').setInputFiles({
+    // 本文タブの画像の挿入にもファイルの入力があるので、添付タブの中に絞る。
+    await page.locator('#detail-panel-attachments input[type="file"]').setInputFiles({
       name: "notes.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("TreeGrid attachment"),
@@ -564,26 +566,21 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await app.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(900, 650)
     );
+    // 狭い窓では、名前の列が読める幅を保てるよう、ほかの列が幅を出す（最小幅まで）。
+    const statusHeader = page.getByRole("columnheader", { name: /ステータス/ });
     await expect
-      .poll(
-        async () =>
-          (await page.getByRole("columnheader", { name: /ステータス/ }).boundingBox()).width
-      )
-      .toBe(statusWidth);
+      .poll(async () => (await statusHeader.boundingBox()).width)
+      .toBeLessThan(statusWidth);
     await expect(page.getByRole("button", { name: "表示と操作", exact: true })).toBeVisible();
     await select(page, "alpha/shared");
     await page.screenshot({ path: testInfo.outputPath("treegrid-900.png") });
     await page.reload();
     await expect(page.getByRole("treegrid")).toBeVisible();
-    await expect
-      .poll(
-        async () =>
-          (await page.getByRole("columnheader", { name: /ステータス/ }).boundingBox()).width
-      )
-      .toBe(statusWidth);
+    // 広げると、利用者が決めた幅に戻る（縮めたのは表示の間だけで、保存した幅は変えない）。
     await app.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(1280, 720)
     );
+    await expect.poll(async () => (await statusHeader.boundingBox()).width).toBe(statusWidth);
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
     await page.getByRole("button", { name: "コンパクト", exact: true }).click();
     await page.keyboard.press("Escape");
@@ -620,6 +617,7 @@ test("detail windows share canonical edits and history", async () => {
         detail.evaluate(() => document.documentElement.classList.contains("density-compact"))
       )
       .toBe(true);
+    await overview(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).fill("window edit");
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -640,6 +638,7 @@ test("shared node edits, atomic bulk undo and graph persistence across restart",
   try {
     const page = app.window;
     await select(page, "root/beta/shared");
+    await overview(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("updated shared");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -659,7 +658,8 @@ test("shared node edits, atomic bulk undo and graph persistence across restart",
     await expect
       .poll(() => [graphOf(app).nodes.review.status, graphOf(app).nodes.implementation.status])
       .toEqual(["Completed", "Completed"]);
-    await page.getByRole("button", { name: "元に戻す", exact: true }).click();
+    // 完了にすると通知にも「元に戻す」が出る。ここではツールバーの方を押す。
+    await page.getByLabel("元に戻す", { exact: true }).click();
     await expect
       .poll(() => [graphOf(app).nodes.review.status, graphOf(app).nodes.implementation.status])
       .toEqual(["Open", "Open"]);
@@ -783,6 +783,7 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
     await expect(page.locator(".detail-header h2")).toHaveText("shared");
     await page.getByRole("button", { name: "進む", exact: true }).click();
     await expect(page.locator(".detail-header h2")).toHaveText("alpha");
+    await overview(page);
     await select(page, "alpha/review");
     const labels = page.locator(".detail-label");
     const positions = await labels.evaluateAll((nodes) =>
@@ -822,6 +823,7 @@ test("drop copy preserves source edges and creates an independently editable sub
     expect(copy.parents.some((p) => p.id === "beta")).toBe(true);
     expect(graphOf(app).nodes.shared).toEqual(original);
     await select(page, `root/beta/${copy.id}`);
+    await overview(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("Independent copy");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();

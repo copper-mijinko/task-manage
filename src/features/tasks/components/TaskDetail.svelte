@@ -29,6 +29,10 @@
   import MoveNodeDialog from "@features/tasks/components/MoveNodeDialog.svelte";
   import { nodePathLabels } from "@features/tasks/utils/node_search";
   import { normalizeTagList } from "@lib/utils/tags";
+  import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
+  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import { date_time_format } from "@stores/preferences";
+  import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
   import {
     convertMemoContent,
@@ -77,10 +81,12 @@
 
   const detailDateStyle =
     "border: 0; padding: 0 var(--sp7) 0 var(--sp2); font-size: 0.75rem; background-color: transparent;";
-  let activeTab = $state("overview");
+  // 既定は本文。ノードを選ぶ目的の多くは中身を読む・書くことで、概要（状態・日付）は
+  // 一覧の列でも見える。以前は既定が概要で、書くたびに「本文」タブへ切り替えていた。
+  let activeTab = $state("body");
   let editingProperties = $state(false);
   let editingBody = $state(false);
-  let bodyVisited = $state(false);
+  let bodyVisited = $state(true);
   let memoEditor = $state();
   let detailMenu = $state(false);
   let detailTrigger;
@@ -114,8 +120,8 @@
     dangerTarget = null;
     if (!target) return;
     if ((await memoEditor?.flush()) === false) return;
-    if (target.permanent) await application.remove([target.id]);
-    else await application.archive([target.id]);
+    if (target.permanent) await application.removeWithNotice({ remove: [target.id] });
+    else await application.archiveWithNotice([target.id]);
   }
   function toggleDetailMenu(event) {
     detailTrigger = event.currentTarget;
@@ -134,6 +140,7 @@
     if (tab !== activeTab) {
       editingProperties = false;
       editingBody = false;
+      editingField = null;
     }
     activeTab = tab;
     if (tab === "body") bodyVisited = true;
@@ -295,12 +302,42 @@
     changeDataDebounce.flush?.();
   };
 
+  /**
+   * 概要の欄を、押した欄だけその場で編集する（"name" / "tags"）。状態と日付は、
+   * 読むときの表示そのものが押すと選べる部品なので、ここでは扱わない。
+   * 以前は鉛筆で全部の欄を編集の状態にしてからでないと直せず、入ると
+   * 「編集終了」ボタンにフォーカスが移った。鉛筆での一括の編集も残す。
+   */
+  let editingField = $state(null);
+  let fieldEditor = $state();
+  async function editField(field) {
+    if (isArchived) return;
+    editingField = field;
+    await tick();
+    const target = fieldEditor?.matches?.("input")
+      ? fieldEditor
+      : fieldEditor?.querySelector?.("input");
+    target?.focus();
+    if (field === "name") target?.select?.();
+  }
+  function finishFieldEdit() {
+    flushNameChange();
+    editingField = null;
+  }
+  /** 欄の外へフォーカスが出たら、その欄の編集を終える。 */
+  function finishWhenFocusLeaves(event) {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
+      return;
+    finishFieldEdit();
+  }
+
   function openTaskDetailInWindow() {
     if (node) application.openDetail(node.id, name);
   }
   $effect.pre(() => {
     if (relationNodeId !== $table_selected_id) {
       relationNodeId = $table_selected_id;
+      editingField = null;
       relationAction = "";
       relationTarget = "";
     }
@@ -351,9 +388,92 @@
       .map((child) => child?.data?.name)
       .filter((childName) => Boolean(childName) && childName !== node?.data?.name)
   );
+  // `[[…]]` の候補はワークスペース全体から。同じ名前のものは所属を横に出し、
+  // 選ぶと `親/名前` の形で入る（memo_links.ts）。
+  let linkRootId = $derived(Object.values($records ?? {}).find((r) => !r.parents?.length)?.id);
+  let memoLinkOptions = $derived(
+    node
+      ? buildLinkTargets($records ?? {}, node.id, linkRootId).map((target) => ({
+          label: target.name,
+          apply: target.apply,
+          detail: target.path,
+        }))
+      : []
+  );
+  /** 本文のリンクを押したら、そのノードへ移る。以前は押しても何も起きなかった。 */
+  async function openMemoLink(text) {
+    const id = resolveLinkTarget($records ?? {}, text, node?.id, linkRootId);
+    if (!id) {
+      showNotice(`「${text}」という名前のノードは見つかりません`);
+      return;
+    }
+    if ((await memoEditor?.flush()) === false) return;
+    const result = await application.navigateToNode(id);
+    if (result?.error) showNotice(result.error);
+  }
   let attachments = $derived(node ? (node.data["attachments"] ?? []) : []);
+  let attachmentsField = $state();
+  let fileDragOver = $state(false);
+  /**
+   * 詳細ペインのどこにファイルを落としても添付にする。以前は「添付」タブの欄の中
+   * だけが受け口で、ほかの場所に落とすと何も起きなかった。
+   * 本文の編集欄（画像を貼る）と添付欄（自分で受け取る）の上では、それぞれに任せる。
+   */
+  function detailFileDrop(element) {
+    const hasFiles = (event) =>
+      Boolean(event.dataTransfer) && Array.from(event.dataTransfer.types ?? []).includes("Files");
+    const handledElsewhere = (event) =>
+      event.target instanceof Element &&
+      Boolean(event.target.closest(".cm-editor, .ql-editor, [data-testid='task-attachments']"));
+    const accepts = (event) => hasFiles(event) && !handledElsewhere(event) && canDropFiles;
+    const onDragOver = (event) => {
+      if (!accepts(event)) {
+        fileDragOver = false;
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      fileDragOver = true;
+    };
+    const onDragLeave = (event) => {
+      if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
+      fileDragOver = false;
+    };
+    const onDrop = async (event) => {
+      fileDragOver = false;
+      if (!accepts(event)) return;
+      event.preventDefault();
+      const count = await attachmentsField?.addFiles(event.dataTransfer.files);
+      if (count > 0 && activeTab !== "attachments")
+        showNotice(`${count} 件を添付しました`, {
+          actionLabel: "添付を見る",
+          action: () => changeTab("attachments"),
+        });
+    };
+    element.addEventListener("dragover", onDragOver);
+    element.addEventListener("dragleave", onDragLeave);
+    element.addEventListener("drop", onDrop);
+    return {
+      destroy() {
+        element.removeEventListener("dragover", onDragOver);
+        element.removeEventListener("dragleave", onDragLeave);
+        element.removeEventListener("drop", onDrop);
+      },
+    };
+  }
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
+  let canDropFiles = $derived(Boolean(node) && !isArchived);
+  let editingName = $derived(!isArchived && (editingProperties || editingField === "name"));
+  let editingTags = $derived(!isArchived && (editingProperties || editingField === "tags"));
   let isDark = $derived($theme === "dark");
+  /** 動かせない・片付けられないノードの理由（メニューの無効な項目に出す）。 */
+  let protectedReason = $derived(
+    node && application.isProtected(node.id)
+      ? application.isInbox(node.id)
+        ? "Inbox は移動・アーカイブできません（中のノードはできます）"
+        : "ワークスペースのいちばん上は移動・アーカイブできません"
+      : ""
+  );
   let detailMenuItems = $derived([
     ...(node
       ? [
@@ -361,6 +481,7 @@
             title: "移動…",
             action: "move",
             disabled: isArchived || application.isProtected(node.id),
+            disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
           },
           { title: "コピー先を指定", action: "copy", disabled: isArchived },
           ...(isArchived
@@ -376,6 +497,7 @@
             title: isArchived ? "完全削除…" : "アーカイブ",
             action: "danger",
             disabled: application.isProtected(node.id),
+            disabledReason: protectedReason,
           },
         ]
       : []),
@@ -428,7 +550,12 @@
 </script>
 
 {#if is_selected && node}
-  <section class="node-detail" aria-label="ノード詳細">
+  <section
+    class="node-detail"
+    class:FileDragOver={fileDragOver}
+    aria-label="ノード詳細"
+    use:detailFileDrop
+  >
     <header class="detail-header">
       <h2>{cardTitle}</h2>
       <div class="task-detail-actions">
@@ -543,25 +670,44 @@
           <div class="detail-fields">
             <label class="detail-field">
               <span class="detail-label">ノード名</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div class="detail-control" class:reading={!editingName}>
+                {#if editingName}
                   <input
+                    bind:this={fieldEditor}
                     class="detail-input"
                     type="text"
                     value={name}
                     aria-label="ノード名"
                     oninput={handleNameInput}
-                    onblur={flushNameChange}
+                    onblur={() => (editingProperties ? flushNameChange() : finishFieldEdit())}
+                    onkeydown={(event) => {
+                      if (editingProperties || event.isComposing) return;
+                      if (event.key === "Enter" || event.key === "Escape") {
+                        event.preventDefault();
+                        finishFieldEdit();
+                      }
+                    }}
                   />
-                {:else}<span class="detail-value">{name || "未設定"}</span>{/if}
+                {:else if isArchived}<span class="detail-value">{name || "未設定"}</span>
+                {:else}<button
+                    type="button"
+                    class="detail-value detail-value-button"
+                    aria-label={`ノード名を変更（${name || "未設定"}）`}
+                    onclick={() => editField("name")}>{name || "未設定"}</button
+                  >{/if}
               </div>
             </label>
 
             <label class="detail-field">
               <span class="detail-label">ステータス</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div
+                class="detail-control"
+                class:reading={isArchived}
+                class:inline={!editingProperties && !isArchived}
+              >
+                {#if !isArchived}
                   <StatusSelect
+                    emptyLabel="未設定"
                     status={node.data.status ?? ""}
                     ariaLabel="ステータス"
                     style="height: 100%; font-size: var(--font-body-md);"
@@ -575,9 +721,16 @@
 
             <label class="detail-field">
               <span class="detail-label">開始日</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div
+                class="detail-control"
+                class:reading={isArchived}
+                class:inline={!editingProperties && !isArchived}
+              >
+                {#if !isArchived}
+                  <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
                   <DateInput
+                    emptyLabel="未設定"
+                    displayOnly={!editingProperties}
                     is_dark={isDark}
                     id="detail-start-date"
                     backgroundColor={"var(--theme-color-Main-light)"}
@@ -588,15 +741,24 @@
                     onchange={(event) =>
                       changeTaskField("start date", event.target.value || undefined)}
                   />
-                {:else}<span class="detail-value">{node.data["start date"] || "未設定"}</span>{/if}
+                {:else}<span class="detail-value"
+                    >{formatDateValue(node.data["start date"], $date_time_format) || "未設定"}</span
+                  >{/if}
               </div>
             </label>
 
             <label class="detail-field">
               <span class="detail-label">期限日</span>
-              <div class="detail-control" class:reading={!editingProperties || isArchived}>
-                {#if editingProperties && !isArchived}
+              <div
+                class="detail-control"
+                class:reading={isArchived}
+                class:inline={!editingProperties && !isArchived}
+              >
+                {#if !isArchived}
+                  <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
                   <DateInput
+                    emptyLabel="未設定"
+                    displayOnly={!editingProperties}
                     is_dark={isDark}
                     id="detail-due-date"
                     backgroundColor={"var(--theme-color-Main-light)"}
@@ -607,21 +769,37 @@
                     onchange={(event) =>
                       changeTaskField("due date", event.target.value || undefined)}
                   />
-                {:else}<span class="detail-value">{node.data["due date"] || "未設定"}</span>{/if}
+                {:else}<span class="detail-value"
+                    >{formatDateValue(node.data["due date"], $date_time_format) || "未設定"}</span
+                  >{/if}
               </div>
             </label>
 
             <div class="detail-field detail-field-wide">
               <span class="detail-label" id="lbl-task-tags">タグ</span>
-              {#if editingProperties && !isArchived}<TagField
-                  tags={taskTags}
-                  suggestions={allTags}
-                  disabled={isArchived}
-                  showLabels={false}
-                  ariaLabel="ノードのタグ"
-                  onchange={(event) => saveTaskTags(event.tags)}
-                />{:else}<div class="detail-control reading">
-                  <span class="detail-value">{taskTags.join(" · ") || "未設定"}</span>
+              {#if editingTags}<div
+                  class="detail-tags-editor"
+                  bind:this={fieldEditor}
+                  onfocusout={(event) => !editingProperties && finishWhenFocusLeaves(event)}
+                >
+                  <TagField
+                    tags={taskTags}
+                    suggestions={allTags}
+                    disabled={isArchived}
+                    showLabels={false}
+                    ariaLabel="ノードのタグ"
+                    onchange={(event) => saveTaskTags(event.tags)}
+                  />
+                </div>{:else}<div class="detail-control reading">
+                  {#if isArchived}<span class="detail-value"
+                      >{taskTags.join(" · ") || "未設定"}</span
+                    >
+                  {:else}<button
+                      type="button"
+                      class="detail-value detail-value-button"
+                      aria-label={`タグを編集（${taskTags.join("、") || "未設定"}）`}
+                      onclick={() => editField("tags")}>{taskTags.join(" · ") || "未設定"}</button
+                    >{/if}
                 </div>{/if}
             </div>
           </div>
@@ -712,7 +890,12 @@
         aria-labelledby="detail-tab-attachments"
         hidden={activeTab !== "attachments"}
       >
-        <TaskAttachments {attachments} readOnly={isArchived} taskId={$table_selected_id ?? null} />
+        <TaskAttachments
+          bind:this={attachmentsField}
+          {attachments}
+          readOnly={isArchived}
+          taskId={$table_selected_id ?? null}
+        />
       </div>
 
       <div
@@ -755,6 +938,8 @@
                   content={nodeBody}
                   readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}
                   memoTitles={siblingNodeNames}
+                  {memoLinkOptions}
+                  {openMemoLink}
                   currentMemoTitle={node?.data?.name ?? ""}
                   format={bodyFormat}
                 />
@@ -843,7 +1028,27 @@
   :global(.density-compact) .node-detail {
     border-radius: 0;
   }
+  /* ファイルを持って詳細ペインの上に来たら、どこに落としても添付になることを示す。 */
+  .node-detail.FileDragOver {
+    outline: 2px dashed var(--accent-fg);
+    outline-offset: -4px;
+  }
+  .node-detail.FileDragOver::after {
+    content: "ここに落とすと添付します";
+    position: absolute;
+    left: 50%;
+    bottom: var(--sp4);
+    transform: translateX(-50%);
+    padding: var(--sp1) var(--sp3);
+    border-radius: var(--shape-pill);
+    background-color: var(--accent-emphasis);
+    color: var(--accent-on-emphasis);
+    font-size: var(--font-label-md);
+    pointer-events: none;
+    z-index: 5;
+  }
   .node-detail {
+    position: relative;
     border-radius: var(--shape-lg);
     box-shadow: var(--elevation-1);
     overflow: hidden;
@@ -1167,6 +1372,49 @@
   .detail-value {
     padding: 0 var(--sp2);
     overflow-wrap: anywhere;
+  }
+  /* 押すとその欄だけ編集に入る値。読むときの見た目のまま、ホバーで押せると分かる。 */
+  .detail-value-button {
+    width: 100%;
+    min-height: var(--tap-min);
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: text;
+  }
+  .detail-value-button:hover {
+    background-color: var(--hover-bg);
+  }
+  .detail-value-button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .detail-tags-editor {
+    min-width: 0;
+  }
+  /* 押すとその場で選べる欄（状態・日付）。読むときは文字と同じ見た目にし、
+     ホバーで押せることを示す。 */
+  .detail-control.inline {
+    border-color: transparent;
+    background-color: transparent;
+  }
+  .detail-control.inline:hover,
+  .detail-control.inline:focus-within {
+    background-color: var(--hover-bg);
+  }
+  .detail-control.inline :global(.s-chip),
+  .detail-control.inline :global(.s-button),
+  .detail-control.inline :global(.DateValue) {
+    background-color: transparent;
+    border-color: transparent;
+  }
+  /* 文字の始まりを、名前・タグの値（.detail-value の左の余白）とそろえる。 */
+  .detail-control.inline :global(.DateValue),
+  .detail-control.inline :global(.s-button) {
+    padding-left: var(--sp2);
   }
   .detail-control.reading {
     border-color: transparent;

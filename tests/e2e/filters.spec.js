@@ -149,3 +149,73 @@ test("sorting by name and due date reorders rows without changing the saved orde
     await expect(row(page, "root/work/build")).toHaveAttribute("aria-selected", "true");
   });
 });
+
+test("completed nodes stay until their notice ends, then hide; the toggle is remembered per project", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    const hidden = page.getByTestId("hidden-settled");
+    await expect(hidden).toHaveCount(0);
+
+    // 完了にした直後は、通知を出している間だけ行を残す。
+    await row(page, "root/work/spec").getByRole("button", { name: "Specのステータス" }).click();
+    await page.getByRole("option", { name: "完了", exact: true }).click();
+    await expect.poll(() => graphOf(app).nodes.spec.status).toBe("Completed");
+    await expect(page.getByText("「Spec」を完了にしました。一覧からは隠れます")).toBeVisible();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+
+    // 通知が消えると隠れ、一覧の下に隠した数が出る。
+    await expect(row(page, "root/work/spec")).toHaveCount(0, { timeout: 15000 });
+    await expect(hidden).toContainText("完了・キャンセル 1 件を非表示");
+
+    // ステータスで「完了」を選んで絞り込んだときは隠さない。
+    await filterStatus(page, ["完了"]);
+    await expect(row(page, "root/work/spec")).toBeVisible();
+    await activeFilters(page).getByRole("button", { name: "すべてクリア" }).click();
+    await expect(row(page, "root/work/spec")).toHaveCount(0);
+
+    // 「表示する」で出し、その設定はプロジェクトごとに覚える。
+    await hidden.getByRole("button", { name: "表示する" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+    // 狭い窓ではツールバーのトグルは「表示と操作」メニューに入る。
+    await page.getByRole("button", { name: "表示と操作", exact: true }).click();
+    await expect(
+      page.getByRole("menuitemcheckbox", { name: "完了・キャンセルを表示", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    // 別のプロジェクトは別の設定（既定は隠す）。
+    await openScope(page, "Work");
+    await expect(row(page, "work/spec")).toHaveCount(0);
+    await hidden.getByRole("button", { name: "表示する" }).click();
+    await expect(row(page, "work/spec")).toBeVisible();
+    await openScope(page, "Home");
+    await openScope(page, "Work");
+    await expect(row(page, "work/spec")).toBeVisible();
+  });
+});
+
+test("a node added while filtering stays visible, marked, until the filter is cleared", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await filterStatus(page, ["未着手"]);
+    await select(page, "root/work/spec");
+    await page.keyboard.press("Enter");
+    // 追加した行は条件（未着手）に合わないが、名前を入れられるよう残る。
+    const name = page.getByRole("textbox", { name: "新しいノードのノード名", exact: true });
+    await expect(name).toBeFocused();
+    await name.fill("Added while filtering");
+    await name.press("Enter");
+    const added = page.locator(".TableRow[data-row-path]").filter({
+      has: page.getByRole("textbox", { name: "Added while filteringのノード名", exact: true }),
+    });
+    await expect(added).toBeVisible();
+    await expect(added.getByRole("img", { name: "絞り込み外" })).toBeVisible();
+    // 条件に合わないほかの行は、今までどおり隠れたまま。
+    await expect(row(page, "root/work/build")).toHaveCount(0);
+
+    // 絞り込みを外すと、印は消えて普通の行になる。
+    await activeFilters(page).getByRole("button", { name: "すべてクリア" }).click();
+    await expect(added).toBeVisible();
+    await expect(added.getByRole("img", { name: "絞り込み外" })).toHaveCount(0);
+    await expect(row(page, "root/work/build")).toBeVisible();
+  });
+});

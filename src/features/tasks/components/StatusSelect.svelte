@@ -15,6 +15,7 @@
    * @property {boolean} [disabled]
    * @property {number} [tabIndex]
    * @property {string} [ariaLabel]
+   * @property {string} [emptyLabel] - ステータスなしのときの表示（一覧は「—」、詳細は「未設定」）。
    * @property {(detail?: any) => void} [onchange]
    */
 
@@ -25,6 +26,7 @@
     disabled = false,
     tabIndex = 0,
     ariaLabel = "ステータス",
+    emptyLabel = "—",
     onchange,
   } = $props();
 
@@ -122,7 +124,7 @@
     <!-- 未設定は「ステータスなし」の 7 文字を全行に並べると、列の中でいちばん
          目立つ文字列になってしまう。日付や件数と同じくダッシュにして、
          正式な呼び名は title と選択肢の側に残す。 -->
-    <span class="s-label">{status ? statusLabel(status) : "—"}</span>
+    <span class="s-label">{status ? statusLabel(status) : emptyLabel}</span>
     <svg class="s-caret" viewBox="0 0 12 12" aria-hidden="true">
       <path
         d="M3 4.5L6 7.5L9 4.5"

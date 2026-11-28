@@ -20,7 +20,14 @@ vi.mock("@lib/primitives/Dialog.svelte", async () => {
 
 import TreeTable from "@features/tasks/components/TreeTable.svelte";
 import { column_settings, table_selected_id, theme } from "@stores";
-import { active_row_path, clearSelection, selected_ids } from "@stores/ui";
+import {
+  active_row_path,
+  clearSelection,
+  selected_ids,
+  show_archived,
+  show_completed,
+} from "@stores/ui";
+import { dismissNotice, notice } from "@stores/notice";
 import { filter, pageSearchCountIsPartial, pageSearchQuery } from "@features/search/stores/search";
 import { bodies_slow, bodies_status } from "@features/workspace/stores/graph";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
@@ -624,5 +631,142 @@ describe("TreeTable while the bodies are read for the body search", () => {
     await settle();
     expect(screen.queryByTestId("tree-body-loading")).toBeNull();
     expect(screen.getByText("一致するノードがありません")).toBeInTheDocument();
+  });
+});
+
+describe("TreeTable hides settled (completed / canceled) nodes by default", () => {
+  function withSettled() {
+    const data = createProjectData();
+    data.data.children.push(
+      {
+        id: "done-1",
+        data: { name: "Done Task", status: "Completed", "due date": undefined, memo: [] },
+        children: [],
+      },
+      {
+        id: "note-1",
+        data: { name: "A Note", status: "", "due date": undefined, memo: [] },
+        children: [],
+      }
+    );
+    return data;
+  }
+
+  beforeEach(() => {
+    clearSelection();
+    show_completed.set(false);
+    column_settings.set([
+      { id: "name", label: "ノード名", visible: true },
+      { id: "status", label: "ステータス", visible: true },
+    ]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    show_completed.set(false);
+    filter.set({});
+    dismissNotice();
+  });
+
+  test("hides a completed node, keeps a node without status, and says how many are hidden", async () => {
+    await renderTree(withSettled());
+    expect(screen.queryByTestId("row-done-1")).toBeNull();
+    expect(screen.getByTestId("row-note-1")).toBeInTheDocument();
+    expect(screen.getByTestId("hidden-settled")).toHaveTextContent("完了・キャンセル 1 件を非表示");
+
+    await fireEvent.click(screen.getByRole("button", { name: "表示する" }));
+    await settle();
+    expect(get(show_completed)).toBe(true);
+    expect(screen.getByTestId("row-done-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("hidden-settled")).toBeNull();
+  });
+
+  test("shows completed nodes when the status filter asks for them", async () => {
+    filter.set({ status: ["Completed"] });
+    await renderTree(withSettled());
+    expect(screen.getByTestId("row-done-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("hidden-settled")).toBeNull();
+  });
+
+  test("keeps a node just completed visible while its notice is shown, then hides it", async () => {
+    await renderTree(withSettled());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await app.update("task-1-1", { status: "Completed" });
+    await tick();
+    expect(screen.getByTestId("row-task-1-1")).toBeInTheDocument();
+    expect(get(notice)?.message).toBe("「Nested Task」を完了にしました。一覧からは隠れます");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+
+    vi.advanceTimersByTime(8000);
+    await tick();
+    expect(screen.queryByTestId("row-task-1-1")).toBeNull();
+    expect(screen.getByTestId("hidden-settled")).toHaveTextContent("完了・キャンセル 2 件を非表示");
+  });
+});
+
+describe("TreeTable after archiving or deleting a row", () => {
+  beforeEach(() => {
+    clearSelection();
+    table_selected_id.set(undefined);
+    active_row_path.set(undefined);
+    show_archived.set(false);
+    column_settings.set([{ id: "name", label: "ノード名", visible: true }]);
+  });
+  afterEach(() => {
+    show_archived.set(false);
+    dismissNotice();
+  });
+
+  function withSibling() {
+    const data = createProjectData();
+    data.data.children.push({
+      id: "task-2",
+      data: { name: "Next Task", status: "Open", "due date": undefined, memo: [] },
+      children: [],
+    });
+    return data;
+  }
+
+  // 選択を外すだけだと詳細が空になり、次の行を見るのに選び直しが要った。
+  test("archiving with Delete selects the next row and offers undo", async () => {
+    await renderTree(withSibling());
+    await fireEvent.click(screen.getByTestId("select-task-1"));
+    await tick();
+    await fireEvent.keyDown(window, { key: "Delete" });
+    await settle();
+
+    expect(backend.node("task-1").archived).toBe(true);
+    // 下の行（task-1 の子は一緒に片付くので飛ばす）が選ばれる。
+    expect(get(table_selected_id)).toBe("task-2");
+    expect(get(active_row_path)).toBe("project-1/task-2");
+    expect(get(notice)?.message).toBe("「Parent Task」をアーカイブしました");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+  });
+
+  test("the last row falls back to the row above", async () => {
+    await renderTree(withSibling());
+    await fireEvent.click(screen.getByTestId("select-task-2"));
+    await tick();
+    await fireEvent.keyDown(window, { key: "Delete" });
+    await settle();
+    expect(get(table_selected_id)).toBe("task-1-1");
+  });
+
+  test("permanently deleting an archived row also selects a neighbor and offers undo", async () => {
+    const data = withSibling();
+    data.data.children[1].archived = true;
+    show_archived.set(true);
+    await renderTree(data);
+    await fireEvent.click(screen.getByTestId("select-task-2"));
+    await tick();
+    // アーカイブ済みの行の削除は、確認を挟んで完全に削除する。
+    await fireEvent.keyDown(window, { key: "Delete" });
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: "ok" }));
+    await settle();
+
+    expect(backend.node("task-2")).toBeUndefined();
+    expect(get(table_selected_id)).toBe("task-1-1");
+    expect(get(notice)?.message).toBe("「Next Task」を完全に削除しました");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
   });
 });

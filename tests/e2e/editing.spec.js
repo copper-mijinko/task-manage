@@ -13,6 +13,7 @@ import {
   saved,
   select,
   visibleRows,
+  overview,
 } from "./support.js";
 
 /** 名前入力中のノード名を確定する（追加直後は名前の入力になる）。 */
@@ -150,6 +151,7 @@ test("detail pane: name, status, dates, tags and body edits save, reject an inve
   await run(createWorkspace(), async (app) => {
     let page = app.window;
     await select(page, "root/work/spec");
+    await overview(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     const detail = page.getByRole("region", { name: "ノード詳細" });
 
@@ -186,7 +188,8 @@ test("detail pane: name, status, dates, tags and body edits save, reject an inve
     // ツリーの行にも同じ値が出る。
     const specRow = row(page, "root/work/spec");
     await expect(specRow.getByRole("textbox", { name: "Spec v2のノード名" })).toBeVisible();
-    await expect(specRow.getByRole("button", { name: "Spec v2の期限日" })).toHaveText("2026-10-12");
+    // 一覧の日付は設定の書式（既定は 2026/10/12）で出る。
+    await expect(specRow.getByRole("button", { name: "Spec v2の期限日" })).toHaveText("2026/10/12");
 
     await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
@@ -323,6 +326,7 @@ test("detail edit mode stays on across rows; archive needs no confirmation and i
     const page = app.window;
     const detail = page.getByRole("region", { name: "ノード詳細" });
     await select(page, "root/work/spec");
+    await overview(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await expect(detail.getByRole("textbox", { name: "ノード名", exact: true })).toHaveValue(
       "Spec"
@@ -342,6 +346,10 @@ test("detail edit mode stays on across rows; archive needs no confirmation and i
     await expect(archived).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect.poll(() => graphOf(app).nodes.release.archived).toBe(true);
+    // 選択は次の行へ移り、詳細ペインは空にならない（編集モードのまま次の行を見られる）。
+    await expect(detail.getByRole("textbox", { name: "ノード名", exact: true })).toHaveValue(
+      "Home"
+    );
     await archived.getByRole("button", { name: "元に戻す" }).click();
     await expect.poll(() => graphOf(app).nodes.release.archived).toBeFalsy();
     await expect(row(page, "root/work/release")).toBeVisible();

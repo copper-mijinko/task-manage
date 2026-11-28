@@ -40,6 +40,40 @@ describe("Canonical workspace application", () => {
     ).rejects.toThrow("Unsafe");
     expect(events).toEqual(["authorize", "initialize"]);
   });
+  it("opens a node's attachment folder, or reveals one file, only inside the node folder", async () => {
+    const events = [];
+    const app = applicationModule.createWorkspaceApplication({
+      authorize: async () => events.push("authorize"),
+      initialize: async () => events.push("initialize"),
+      repository: {
+        nodeAssetFolder: vi.fn(async () => "node/attachments"),
+        resolveNodeAsset: vi.fn(async () => "node/attachments/report.txt"),
+      },
+      publish: vi.fn(),
+      openAsset: vi.fn(),
+      openFolder: async (dir) => {
+        events.push(["open", dir]);
+        return { success: true };
+      },
+      revealFile: async (file) => events.push(["reveal", file]),
+    });
+    await expect(app.openAssetFolder({ workspacePath: "w", nodeId: "a" })).resolves.toEqual({
+      success: true,
+    });
+    await app.openAssetFolder({
+      workspacePath: "w",
+      nodeId: "a",
+      relativePath: "./attachments/report.txt",
+    });
+    expect(events).toEqual([
+      "authorize",
+      "initialize",
+      ["open", "node/attachments"],
+      "authorize",
+      "initialize",
+      ["reveal", "node/attachments/report.txt"],
+    ]);
+  });
   it("authorizes and initializes before dispatch and publishes only committed results", async () => {
     const events = [];
     const app = applicationModule.createWorkspaceApplication({

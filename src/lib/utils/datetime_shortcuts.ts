@@ -20,6 +20,17 @@ export function formatDate(now: Date, format: DateFormat): string {
   }
 }
 
+/**
+ * 保存している日付（`YYYY-MM-DD`）を、設定の書式で表示する。形の違う値は
+ * そのまま返す。一覧と詳細で同じ日付の表記がそろうよう、表示はすべてこれを通す。
+ */
+export function formatDateValue(value: string | null | undefined, format: DateFormat): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? "").trim());
+  if (!match) return value ? String(value) : "";
+  const [, y, m, d] = match;
+  return formatDate(new Date(Number(y), Number(m) - 1, Number(d)), format);
+}
+
 export function formatTime(now: Date, format: DateFormat): string {
   const h = now.getHours();
   const mi = now.getMinutes();

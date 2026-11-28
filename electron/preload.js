@@ -72,6 +72,8 @@ const electronAPI = {
     ipcRenderer.invoke("ws:save-graph-asset", { workspacePath, nodeId, fileName, bytes, kind }),
   wsResolveGraphAsset: (workspacePath, nodeId, relativePath) =>
     ipcRenderer.invoke("ws:resolve-graph-asset", { workspacePath, nodeId, relativePath }),
+  wsOpenGraphAssetFolder: (workspacePath, nodeId, relativePath) =>
+    ipcRenderer.invoke("ws:open-graph-asset-folder", { workspacePath, nodeId, relativePath }),
   wsOpenGraphAsset: (workspacePath, nodeId, relativePath, chooseProgram) =>
     ipcRenderer.invoke("ws:open-graph-asset", {
       workspacePath,

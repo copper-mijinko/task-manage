@@ -32,6 +32,7 @@
   let attachmentMenuItems = $derived([
     { title: "開く", action: "open" },
     { title: "プログラムから開く", action: "openWith" },
+    { title: "フォルダで表示", action: "reveal" },
   ]);
   let attachTooltip = $derived(canUseAttachments ? "添付を追加" : "ノードを選ぶと添付できます");
   let isDense = $derived(attachmentList.length > 8);
@@ -66,6 +67,28 @@
     return Array.from(transfer.types ?? []).includes("Files");
   }
 
+  /**
+   * 添付を足す。詳細ペインのほかの場所へ落としたファイルもここへ渡される
+   * （TaskDetail）。足した数を返す（足せなかったら 0）。
+   */
+  export async function addFiles(files) {
+    const before = attachmentList.length;
+    await saveFiles(files);
+    return Math.max(0, attachmentList.length - before);
+  }
+  /** 添付のフォルダーを開く。`attachment` を渡すと、そのファイルを選んだ状態で開く。 */
+  async function openFolder(attachment) {
+    closeAttachmentMenu();
+    errorMessage = "";
+    try {
+      await application.openAssetFolder(
+        taskId,
+        attachment ? attachmentPath(attachment) : undefined
+      );
+    } catch (e) {
+      errorMessage = userErrorMessage(e);
+    }
+  }
   async function saveFiles(files) {
     if (readOnly || isBusy || !canUseAttachments) return;
     const fileList = Array.from(files ?? []);
@@ -230,6 +253,31 @@
         />
       </svg>
     </IconButton>
+    <IconButton
+      tooltipContent="添付のフォルダを開く"
+      ariaLabel="添付のフォルダを開く"
+      variant="text"
+      disabled={!canUseAttachments || isBusy}
+      activeColor={"var(--theme-color-Primary-text)"}
+      normalColor={"var(--theme-color-Sub-main)"}
+      onclick={() => openFolder()}
+    >
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M3 7.5C3 6.4 3.9 5.5 5 5.5H9.4L11.2 7.3H19C20.1 7.3 21 8.2 21 9.3V10.5"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <path
+          d="M3.4 10.5H20.6L18.8 18.5C18.6 19.4 17.8 20 16.9 20H5.5C4.6 20 3.8 19.4 3.6 18.5L2.3 12C2.1 11.2 2.7 10.5 3.4 10.5Z"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </IconButton>
     <input
       bind:this={fileInput}
       data-testid="attachment-file-input"
@@ -329,12 +377,12 @@
             stroke-linejoin="round"
           />
         </svg>
-        <span>この欄にファイルをドロップ</span>
+        <span>詳細のどこにでもファイルをドロップ</span>
         <button type="button" class="ui-action" disabled={isBusy} onclick={chooseFiles}
           >ファイルを選択</button
         >
       {:else}
-        <span>この欄にファイルをドロップして添付</span>
+        <span>詳細のどこにでもファイルをドロップして添付</span>
       {/if}
     </div>
   {/if}
@@ -347,7 +395,11 @@
     position={attachmentMenu.position}
     show={attachmentMenu.show}
     onaction={(item) =>
-      item.action === "openWith" ? handleAttachmentMenuOpenWith() : handleAttachmentMenuOpen()}
+      item.action === "openWith"
+        ? handleAttachmentMenuOpenWith()
+        : item.action === "reveal"
+          ? openFolder(attachmentMenu.attachment)
+          : handleAttachmentMenuOpen()}
     onclose={closeAttachmentMenu}
   />
 </div>

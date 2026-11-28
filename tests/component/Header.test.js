@@ -3,7 +3,10 @@ import { get } from "svelte/store";
 import { tick } from "svelte";
 
 import Header from "@features/navigation/components/Header.svelte";
-import { sidebarCollapsed, saveStatus } from "@stores";
+import { sidebarCollapsed, saveStatus, selected_id, selected_type } from "@stores";
+import { workspace_store } from "@features/workspace/stores/workspace";
+import { workspace_graph_store } from "@features/workspace/stores/graph";
+import { TEST_WORKSPACE, graphFromTree, installGraphBackend } from "../helpers/graph_backend.js";
 import {
   PAGE_SEARCH_PIN_LIMIT,
   pageSearchCountIsPartial,
@@ -207,5 +210,38 @@ describe("Header", () => {
     saveStatus.set("saved");
     await tick();
     expect(indicator).toHaveAttribute("data-status", "saved");
+  });
+});
+
+describe("Header title", () => {
+  afterEach(() => {
+    workspace_store.set({ workspaces: [], activeWorkspacePath: null });
+    selected_type.set(undefined);
+    selected_id.set(undefined);
+    delete window.electronAPI;
+  });
+
+  // アプリ名を押すと、どこからでもワークスペース全体へ戻る。
+  test("the app name opens the whole workspace", async () => {
+    installGraphBackend(graphFromTree([{ id: "alpha", data: { name: "Alpha" }, children: [] }]));
+    workspace_store.set({
+      workspaces: [{ path: TEST_WORKSPACE, label: "Workspace" }],
+      activeWorkspacePath: TEST_WORKSPACE,
+    });
+    await workspace_graph_store.load(TEST_WORKSPACE);
+    selected_type.set("WorkspaceProject");
+    selected_id.set("alpha");
+    render(Header);
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Task Manage（ワークスペース全体を表示）" })
+    );
+    expect(get(selected_id)).toBe("workspace-root");
+  });
+
+  test("the app name is plain text when no workspace is open", () => {
+    render(Header);
+    expect(screen.getByRole("heading", { name: "Task Manage" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /ワークスペース全体を表示/ })).toBeNull();
   });
 });

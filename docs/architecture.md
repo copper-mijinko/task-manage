@@ -84,7 +84,7 @@ src/
 │   └── TaskDetailPage.svelte    # ノード詳細ウィンドウの本体
 │
 ├── stores/                      # 横断ストア
-│   ├── ui.ts                    # 選択・現在行の経路・パネル開閉・show_archived
+│   ├── ui.ts                    # 選択・現在行の経路・パネル開閉・show_archived・show_completed
 │   ├── save_status.ts           # 保存状態
 │   ├── theme.ts                 # テーマ
 │   ├── preferences.ts           # ユーザ設定（date_time_format 等）
@@ -211,7 +211,7 @@ import LocalComponent from "./LocalComponent.svelte";
 | `inbox_count`                                                   | `@features/inbox/stores/inbox`                   | Inbox ノード直下の未アーカイブ件数（グラフから派生）    |
 | `filter` / `pageSearchQuery`                                    | `@features/search/stores/search`                 | フィルター条件 / 画面内検索クエリ                       |
 | `pageSearchMatchCount` / `pageSearchCurrentIndex`               | `@features/search/utils/page_search_highlighter` | 画面内検索の件数と現在位置（readable store）            |
-| `selected_id` / `table_selected_id` / `active_row_path` / `selected_ids` / `show_archived` / `sidebarCollapsed` 等 | `@stores/ui`                                     | UI 状態。`active_row_path` はいま操作している行（辺）。`show_archived` はスコープごとに `meta.json` へ保存 |
+| `selected_id` / `table_selected_id` / `active_row_path` / `selected_ids` / `show_archived` / `show_completed` / `sidebarCollapsed` 等 | `@stores/ui`                                     | UI 状態。`active_row_path` はいま操作している行（辺）。`show_archived` / `show_completed` はスコープごとに `meta.json` へ保存 |
 | `saveStatus`                                                    | `@stores/save_status`                            | グラフ保存の状態（`@stores/ui` からも再エクスポート）   |
 | `theme`                                                         | `@stores/theme`                                  | テーマ                                                  |
 | `date_time_format`                                              | `@stores/preferences`                            | 入力ショートカット（`Ctrl+;` / `Ctrl+:`）の挿入フォーマット |
@@ -505,6 +505,7 @@ capture phase を選ぶ理由は、CodeMirror / Quill が自前のキーマッ�
 - 辺のアーカイブ: `archive-edge` でその親の下からだけ片付ける（多親ノードの一部の出現だけを隠す）
 - どちらも子孫へは伝播しない。表示時に祖先がアーカイブ済みなら子孫も隠れる
 - `show_archived`（`@stores/ui`、スコープごとに `meta.json` へ保存）が表示の足切りを担う
+- 完了・キャンセルしたノードも同じ形の `show_completed` で既定は隠す。ツリーグリッドの `filtered` が `stripSettledNodes`（`tree_control.ts`）で取り除き、隠した数を `hiddenSettledCount` で出す。完了にした直後のノードは `update` / `updateMany` が通知の間だけ残す。絞り込み中に追加したノードは `pinnedIds` に入れ、`filterTree` の `keepIds` で条件に合わなくても残す（絞り込みを外すと空にする）
 
 #### 操作の振り分け
 

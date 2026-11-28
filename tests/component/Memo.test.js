@@ -519,8 +519,8 @@ describe("Markdown Memo - view mode", () => {
     delete window.electronAPI;
   });
 
-  test("renders in view mode by default (no CM6 editor)", async () => {
-    await renderMarkdownMemo({ saveMemo, content: "" });
+  test("renders a body with content in view mode by default (no CM6 editor)", async () => {
+    await renderMarkdownMemo({ saveMemo, content: "読むための本文" });
     expect(document.querySelector(".cm-editor")).not.toBeInTheDocument();
     expect(document.querySelector(".preview-mode")).toBeInTheDocument();
     const modeTrigger = document.querySelector(".memo-mode-trigger");
@@ -533,10 +533,41 @@ describe("Markdown Memo - view mode", () => {
     ).toEqual(["プレビュー", "編集", "分割"]);
   });
 
-  test("shows placeholder when content is empty", async () => {
+  // 空の本文（作ったばかりのノードなど）は、すぐ書けるよう編集で開く。
+  // ツリーで名前を入れている最中かもしれないので、フォーカスは取らない。
+  test("opens an empty body in the editor without taking focus", async () => {
     await renderMarkdownMemo({ saveMemo, content: "" });
+    await waitFor(() => expect(document.querySelector(".cm-editor")).toBeInTheDocument());
+    expect(document.activeElement?.closest(".cm-editor")).toBeFalsy();
+  });
+
+  test("shows placeholder when an empty body is switched to preview", async () => {
+    await renderMarkdownMemo({ saveMemo, content: "" });
+    await waitFor(() => expect(document.querySelector(".cm-editor")).toBeInTheDocument());
+    await chooseMarkdownMode("preview");
     expect(document.querySelector(".placeholder")).toBeInTheDocument();
     expect(document.querySelector(".preview-mode")).toHaveClass("emptyContent");
+  });
+
+  // 中身のある本文は、ダブルクリックか Enter で編集に入る（メニューを開かなくてよい）。
+  test("double-click or Enter on the preview enters edit mode", async () => {
+    await renderMarkdownMemo({
+      saveMemo,
+      content: "# 見出し\n\n本文と [リンク](https://example.com)",
+    });
+    const preview = document.querySelector(".preview");
+    // リンクの上では編集に入らない（リンクの操作を優先する）。
+    await fireEvent.dblClick(preview.querySelector("a"));
+    expect(document.querySelector(".cm-editor")).toBeNull();
+    await fireEvent.dblClick(preview.querySelector("h1"));
+    await waitFor(() => expect(document.querySelector(".cm-editor")).toBeInTheDocument());
+
+    await chooseMarkdownMode("preview");
+    await waitFor(() => expect(document.querySelector(".cm-editor")).toBeNull());
+    const again = document.querySelector(".preview");
+    again.focus();
+    await fireEvent.keyDown(again, { key: "Enter" });
+    await waitFor(() => expect(document.querySelector(".cm-editor")).toBeInTheDocument());
   });
 
   test("renders markdown content as HTML in view mode", async () => {
