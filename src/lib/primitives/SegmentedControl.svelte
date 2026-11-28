@@ -105,7 +105,7 @@
   }
 
   .SegmentOption:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
 

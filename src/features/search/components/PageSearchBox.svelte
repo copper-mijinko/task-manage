@@ -319,7 +319,7 @@
     background-color: var(--theme-color-Primary-dark);
   }
   .search-button:focus-visible {
-    outline: 2px solid var(--accent-fg);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
   }
 

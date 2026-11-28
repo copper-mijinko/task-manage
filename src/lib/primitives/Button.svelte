@@ -129,7 +129,7 @@
       box-shadow 0.12s ease;
   }
   button:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
     z-index: 999;
     border: 1px solid var(--activeBorderColor);

@@ -2,11 +2,11 @@ const { dialog, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const log = require("electron-log/main");
-const workspaceGraph = require("../workspace-graph");
+const workspaceGraph = require("../../core/workspace-graph");
 const { createWorkspaceApplication } = require("../workspace-application");
 const { normalizePathForCompare, validateWorkspaceConfig } = require("../ipc-security");
 const { openDirectoryInExplorer, openPathWithProgramPicker } = require("../os-open");
-const { planConversion, convertLegacyWorkspace } = require("../store/convert-legacy");
+const { planConversion, convertLegacyWorkspace } = require("../../core/store/convert-legacy");
 const { broadcast } = require("../ipc-registrar");
 
 const IMAGE_MIME_TYPES = {
@@ -25,7 +25,7 @@ const IMAGE_MIME_TYPES = {
  *
  * @param {ReturnType<import("../ipc-registrar").createIpcRegistrar>} ipc
  * @param {object} deps
- * @param {ReturnType<import("../settings-store").createSettingsStore>} deps.settings
+ * @param {ReturnType<import("../../core/settings-store").createSettingsStore>} deps.settings
  * @param {ReturnType<import("../ipc-security").createWorkspaceAuthorizer>} deps.workspaceAuthorizer
  * @param {() => string[]} deps.knownWorkspacePaths
  */

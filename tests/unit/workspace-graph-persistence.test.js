@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import graphStore from "../../electron/workspace-graph.js";
+import graphStore from "../../core/workspace-graph.js";
 
 /**
  * ワークスペースのグラフの保存（Markdown ファイル + 履歴）のテスト。

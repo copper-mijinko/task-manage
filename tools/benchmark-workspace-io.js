@@ -4,7 +4,7 @@ const path = require("path");
 process.env.TASK_MANAGE_PERF = "1";
 
 const { PerformanceMetrics, performanceMetrics } = require("../electron/performance-metrics");
-const workspaceGraph = require("../electron/workspace-graph");
+const workspaceGraph = require("../core/workspace-graph");
 const { probeEventLoop } = require("./event-loop-probe");
 const { writeWorkspaceFiles } = require("./workspace-fixture");
 

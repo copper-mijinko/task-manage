@@ -638,7 +638,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
     white-space: nowrap;
   }
   input:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
   }
   input:disabled {
@@ -668,7 +668,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
     background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent) !important;
   }
   button:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
   }
   button svg {

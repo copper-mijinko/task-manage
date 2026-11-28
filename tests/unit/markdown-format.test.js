@@ -3,13 +3,13 @@ import {
   parseFrontmatter,
   parseFrontmatterDetailed,
   stringifyFrontmatter,
-} from "../../electron/store/frontmatter.js";
+} from "../../core/store/frontmatter.js";
 import {
   extraBlocksOf,
   normalizeDate,
   parseNodeFile,
   renderNodeFile,
-} from "../../electron/store/node-file.js";
+} from "../../core/store/node-file.js";
 
 /**
  * ノードのファイル形式（旧 Markdown 形式 + グラフの機能）のテスト。

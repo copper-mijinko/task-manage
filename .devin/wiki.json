@@ -27,7 +27,7 @@
     },
     {
       "title": "Electron Integration",
-      "purpose": "electron/index.js (メインプロセス)・electron/preload.js・electron/workspace.js の役割を説明する。ウィンドウ管理、contextBridge による API 公開、ワークスペース（データファイル）の読み書き処理を解説する。",
+      "purpose": "electron/index.js (メインプロセス)・electron/preload.js・core/workspace.js の役割を説明する。ウィンドウ管理、contextBridge による API 公開、ワークスペース（データファイル）の読み書き処理を解説する。",
       "parent": "Architecture"
     },
     {

@@ -674,7 +674,7 @@
     background-color: var(--hover-bg);
   }
   .ProjectSubsectionToggle:focus-visible {
-    outline: 2px solid var(--accent-fg);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
   .Chevron {
@@ -756,7 +756,7 @@
     display: block;
   }
   .MenuRow:focus-visible {
-    outline: 2px solid var(--accent-fg);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
     z-index: 1;
   }
@@ -783,7 +783,7 @@
     font: inherit;
   }
   .ProjectSelectButton:focus-visible {
-    outline: 2px solid var(--accent-fg);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
   .ProjectSelectButton .TextOverFlow {

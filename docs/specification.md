@@ -44,14 +44,16 @@ task-manage/
 │  └─ （electron-builder 成果物。git 管理外）
 ├─ renderer/
 │  └─ （Vite ビルド成果物。git 管理外）
-├─ electron/
-│  ├─ index.js                  （起動とウィンドウ生成）
-│  ├─ preload.js
-│  ├─ ipc/                      （IPC ハンドラ）
+├─ core/                       （共通コア。Electron に依存しない）
 │  ├─ workspace-graph.js        （ワークスペースの保存の入口）
 │  ├─ store/                    （Markdown ファイルの読み書き・履歴・ごみ箱）
 │  ├─ workspace-graph-engine.js （グラフのコマンド適用）
-│  └─ workspace.js              （Markdown の共通部品）
+│  ├─ workspace.js              （Markdown の共通部品）
+│  └─ settings-store.js         （アプリ設定 meta.json の読み書き）
+├─ electron/
+│  ├─ index.js                  （起動とウィンドウ生成）
+│  ├─ preload.js
+│  └─ ipc/                      （IPC ハンドラ）
 ├─ public/
 │  ├─ global.css
 │  └─ static/
@@ -106,8 +108,8 @@ task-manage/
 
 `electron/index.js` が起動とウィンドウ生成を行い、各責務は次のモジュールに分かれている。
 
-- アプリ設定（`meta.json`）の読み書き: `electron/settings-store.js` / `electron/ipc/settings-ipc.js`
-- ワークスペースのグラフの読み書き・Undo/Redo・画像/添付: `electron/workspace-graph.js` / `electron/ipc/workspace-ipc.js`
+- アプリ設定（`meta.json`）の読み書き: `core/settings-store.js` / `electron/ipc/settings-ipc.js`
+- ワークスペースのグラフの読み書き・Undo/Redo・画像/添付: `core/workspace-graph.js` / `electron/ipc/workspace-ipc.js`
 - ノード詳細用サブウィンドウの作成: `electron/task-detail-window.js`
 - `findInPage` を使ったページ内検索: `electron/ipc/find-in-page-ipc.js`
 - 外部リンク・画像の表示: `electron/ipc/external-ipc.js`
@@ -466,6 +468,7 @@ Inbox は「とりあえず思いついたものを入れて、後で振り分�
 - ライトテーマ
 
 テーマは保存され、再起動後も維持される。
+ヘッダーの帯（`Theme`）は、ライトでは青（`#143693`）、ダークでは彩度と明るさを落とした暗い青（`#1F3160`）にする。ダークで帯だけが目立たないようにするため。帯の上の文字・枠は両テーマ共通の `--on-theme-*` で描き、どちらの帯の上でも AA を満たす（`tests/unit/theme_contrast.test.ts`）。
 ガントチャートの今日表示には Accent カラー（`#FF2E63`）を用いる。Primary 系と被らないため両テーマで視認可能。
 
 #### 文字色とアクセント色を分ける
@@ -478,6 +481,24 @@ Inbox は「とりあえず思いついたものを入れて、後で振り分�
 - `Primary.text` は「その上に文字を載せる塗り」にも使う（SegmentedControl の選択中セグメント）
 
 ステータスラベルのように、色そのものを情報として持たせる必要がない箇所は、色をドットに寄せて文字は本文色にする。下限は `tests/unit/theme_contrast.test.ts` が実際の使用箇所ごとに固定している。
+
+#### 操作の状態（ホバー・押下・選択の枠・オン）
+
+ボタンなどの状態の見た目は、`public/global.css` の `:root` にある次のトークンでそろえる。部品は色を直書きせず、トークンを参照する。
+
+| トークン | 既定値 | 用途 |
+| --- | --- | --- |
+| `--focus-ring-color` | `var(--accent-fg)` | キーボードで選んだときの枠（`:focus-visible` の `outline`）の色 |
+| `--focus-ring-offset` | `2px` | 枠と要素の間隔。外側に余白の無い場所（ツールバーの行・列ヘッダー）では `-2px` に差し替え、枠が切れないよう内側に描く |
+| `--pressed-layer` | `currentcolor` の 12% | 押している間、ボタンの面に重ねる層（`background-image`）。ホバーの色の上に重なるので、ホバーと押下が見分けられる |
+
+- 濃い面（ヘッダーの帯）の中では、面の側（`Header.svelte` の `.Container`）が `--focus-ring-color` を `--on-theme-text` に、`--pressed-layer` を黒の 18% に差し替える。強調色の枠は帯の上で見えず、明るい層を重ねると文字が読みにくくなるため
+- ホバーで色が変わるアイコンボタン（`IconButton` の `activeColor`）には `Primary-text` を渡す。`Primary-main` はホバーの面の上でライトテーマでは 3.7:1 程度まで落ちる
+- オン・オフを切り替えるボタン（`aria-pressed`）は、オンのときに面を塗る。色の違いだけにしない
+- 行などのホバーの面（`hover-bg`）は、地と見分けられる差（ライト 1.2:1・ダーク 1.35:1 以上）を持たせ、その上の本文色・補助文字色は 4.5:1 以上にする
+- 例外として、ガントの青い帯の上の倍率ボタン（`GanttPanel.svelte` の `.ScaleBtn`）は明るい色の枠を直書きする
+
+これらは `tests/unit/state-colors.test.js`（部品がトークンを使っているか）と `tests/unit/theme_contrast.test.ts`（色の値のコントラスト）で固定している。
 
 ### 6.11 入力ショートカット
 

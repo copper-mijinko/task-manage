@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import applicationModule from "../../electron/workspace-application.js";
-import engine from "../../electron/workspace-graph-engine.js";
+import engine from "../../core/workspace-graph-engine.js";
 const fixture = () => ({
   schemaVersion: 1,
   workspaceId: "test",

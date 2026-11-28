@@ -433,7 +433,7 @@
               normalColor={sortDirections[header.name]
                 ? "var(--theme-color-Primary-main)"
                 : "var(--fg-muted)"}
-              activeColor={"var(--theme-color-Primary-main)"}
+              activeColor={"var(--theme-color-Primary-text)"}
               ariaLabel={getSortButtonLabel(header.name)}
               tooltipContent={getSortButtonLabel(header.name)}
               onclick={(e) => {
@@ -929,6 +929,8 @@
     z-index: 9999;
   }
   .TableHeader {
+    /* 見出しのセルははみ出しを切るので、選択の枠を内側に描く。 */
+    --focus-ring-offset: -2px;
     flex-shrink: 0;
     position: relative;
     height: 2.25rem;
@@ -1125,8 +1127,8 @@
     background-color: color-mix(in srgb, var(--theme-color-Sub-main) 10%, transparent);
   }
   .HeaderFilterControl:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
-    outline-offset: 2px;
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
   }
   .HeaderFilterControl:active {
     background-color: transparent;

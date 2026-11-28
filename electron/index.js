@@ -7,7 +7,7 @@ const portableDataDirectory = usePortableDataDirectory(app);
 const path = require("path");
 const { performance } = require("perf_hooks");
 const log = require("electron-log/main");
-const workspaceGraph = require("./workspace-graph");
+const workspaceGraph = require("../core/workspace-graph");
 const { startEarlyWorkspaceRead } = require("./early-read");
 
 // Electron が起動しきる（ready）のを待たずに、開いているワークスペースを読み始める。
@@ -18,7 +18,7 @@ startEarlyWorkspaceRead({
   read: (workspacePath) => workspaceGraph.readWorkspaceGraph(workspacePath),
   onError: (err) => log.warn("Could not read the active workspace early:", err.message),
 });
-const { createSettingsStore } = require("./settings-store");
+const { createSettingsStore } = require("../core/settings-store");
 const { createIpcRegistrar, broadcast } = require("./ipc-registrar");
 const { loadWindowState, trackWindowState } = require("./window-state");
 const { configureAgentDebugging } = require("./agent-debug");

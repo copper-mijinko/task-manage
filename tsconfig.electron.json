@@ -17,5 +17,5 @@
       "@app-types/*": ["./src/types/*"]
     }
   },
-  "include": ["electron/**/*.js"]
+  "include": ["core/**/*.js", "electron/**/*.js"]
 }

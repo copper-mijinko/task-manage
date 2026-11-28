@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import graphStore from "../../electron/workspace-graph.js";
-import { convertLegacyWorkspace, planConversion } from "../../electron/store/convert-legacy.js";
+import graphStore from "../../core/workspace-graph.js";
+import { convertLegacyWorkspace, planConversion } from "../../core/store/convert-legacy.js";
 
 /**
  * 旧形式のフォルダーを別の場所へ変換して書き出す（移行のための機能）。

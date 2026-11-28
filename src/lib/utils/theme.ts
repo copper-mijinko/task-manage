@@ -15,7 +15,8 @@ export const THEME_DARK = {
     "success-fg": "#81c784",
     "attention-fg": "#ffb74d",
     "danger-fg": "#ffb4ab",
-    "hover-bg": "#353e45",
+    /** ホバーの面。地と見分けられるよう、ライトは 1.2:1、ダークは 1.35:1 以上にする(theme_contrast.test.ts)。 */
+    "hover-bg": "#39434b",
   },
   color: {
     Shadow: {
@@ -92,10 +93,15 @@ export const THEME_DARK = {
        */
       text: "#FBA9C7",
     },
+    /**
+     * ヘッダーの帯の色。ライトと同じ鮮やかな青では暗い画面の中で帯だけが
+     * 目立つので、彩度と明るさを落とす。帯の上の文字(--on-theme-*)は
+     * テーマに関係なく同じ色なので、その下限を theme_contrast.test.ts で守る。
+     */
     Theme: {
-      light: "#2B52BC",
-      main: "#143693",
-      dark: "#082062",
+      light: "#2C4377",
+      main: "#1F3160",
+      dark: "#15234A",
     },
   },
 };
@@ -117,7 +123,8 @@ export const THEME_LIGHT = {
     "success-fg": "#216e39",
     "attention-fg": "#8a4000",
     "danger-fg": "#a31515",
-    "hover-bg": "#edf0f3",
+    /** ホバーの面。地と見分けられるよう、ライトは 1.2:1、ダークは 1.35:1 以上にする(theme_contrast.test.ts)。 */
+    "hover-bg": "#e5e9ee",
   },
   color: {
     Shadow: {

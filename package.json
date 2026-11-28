@@ -14,6 +14,7 @@
     "asar": true,
     "files": [
       "renderer/**/*",
+      "core/**/*",
       "electron/**/*",
       "!electron/meta.json",
       "!electron/window-state.json"
@@ -44,7 +45,7 @@
     "check:electron": "tsc -p tsconfig.electron.json",
     "dist": "npm run build && electron-builder -w",
     "lint": "npm run lint:js && npm run lint:css",
-    "lint:js": "eslint src tests electron scripts tools",
+    "lint:js": "eslint src tests core electron scripts tools",
     "lint:css": "stylelint \"src/**/*.{css,svelte}\" \"public/**/*.css\"",
     "format:check": "prettier --check .",
     "test": "vitest run",

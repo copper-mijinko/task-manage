@@ -105,7 +105,7 @@
     cursor: pointer;
   }
   .ToggleButton:has(:global(input:focus-visible)) {
-    outline: 2px solid var(--accent-fg);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 3px;
   }
 </style>

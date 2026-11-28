@@ -129,8 +129,8 @@
       box-shadow 0.12s ease;
   }
   button:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
-    outline-offset: 2px;
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
     z-index: 999;
     border: 1px solid var(--activeBorderColor);
     background-color: var(--activeBackgroundColor);
@@ -143,6 +143,11 @@
     background-color: var(--activeBackgroundColor);
     color: var(--activeFontColor);
     box-shadow: var(--shadow);
+  }
+  /* オン・オフの切り替え（aria-pressed）は、オンのときに面を塗る。色の違いだけだと、
+     色の見分けにくい人やダークテーマで、オンかどうかが分かりにくい。 */
+  button[aria-pressed="true"]:not(:disabled) {
+    background-color: color-mix(in srgb, var(--fontColor) 16%, transparent);
   }
   button:disabled {
     cursor: not-allowed;

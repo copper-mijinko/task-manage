@@ -5,7 +5,7 @@ const { broadcast } = require("../ipc-registrar");
  * アプリ設定（`meta.json`）の読み書きと、レンダラーからのログ。
  *
  * @param {ReturnType<import("../ipc-registrar").createIpcRegistrar>} ipc
- * @param {ReturnType<import("../settings-store").createSettingsStore>} settings
+ * @param {ReturnType<import("../../core/settings-store").createSettingsStore>} settings
  */
 function registerSettingsIpc(ipc, settings) {
   ipc.handle("get-meta-data", (_event, key) => settings.get(key));

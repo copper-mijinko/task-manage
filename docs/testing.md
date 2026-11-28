@@ -27,15 +27,16 @@ Electron アプリ全体を起動して確認する。
 
 | ファイル | 対象 |
 | --- | --- |
-| `workspace-graph-engine.test.js` | `electron/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
-| `markdown-format.test.js` | `electron/store/frontmatter.js` / `node-file.js`：frontmatter とノードのファイルの往復（親の並び順・辺のアーカイブ・本文に水平線・未知のキーの保持・誤った値の扱い） |
-| `markdown-loader.test.js` | `electron/store/loader.js`：フォルダーからグラフの組み立てと読み込み時の修復（id の重複・親の欠落・到達不能・旧メモ・旧形式の各書き方） |
+| `core-boundary.test.js` | `core/` の依存の境界：`core/` のファイルが Electron やアプリ側（`electron/`・`src/`）を読み込まず、Node の標準モジュールと許可したパッケージ（`marked`）と `core/` の中だけを使うこと |
+| `workspace-graph-engine.test.js` | `core/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
+| `markdown-format.test.js` | `core/store/frontmatter.js` / `node-file.js`：frontmatter とノードのファイルの往復（親の並び順・辺のアーカイブ・本文に水平線・未知のキーの保持・誤った値の扱い） |
+| `markdown-loader.test.js` | `core/store/loader.js`：フォルダーからグラフの組み立てと読み込み時の修復（id の重複・親の欠落・到達不能・旧メモ・旧形式の各書き方） |
 | `lazy-bodies.test.js` | 本文の遅延ロード: frontmatter だけの読み込み（長い frontmatter・CRLF・BOM・旧メモ）、本文を読んでいないノードの書き戻しで本文が残ること・空の本文で上書きしないこと、外からの変更の照合、本文を使うコマンド（本文の変更・コピー・削除と Undo）、本文の読み込み |
 | `convert-legacy.test.js` | 旧形式の変換（一時機能）: 単一の `memo` を親の本文へ移すこと、複数メモ・名前付き・親に本文ありは移さないこと、元のフォルダーを変更しないこと、書き出し先の検証 |
 | `self-write-detection.test.js` | 自分の書き込みを外での変更と取り違えないこと: 編集・本文の編集・元に戻す・やり直し・削除の取り消しを続けても止まらず、元に戻したあとに外で変えられたファイルは止まること |
 | `early-read.test.js` | `electron/early-read.js`：起動の最初にワークスペースを読み始める |
-| `workspace-graph-persistence.test.js` | `electron/workspace-graph.js` と `electron/store/`：差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・パスの脱出拒否 |
-| `workspace-graph-migration.test.js` | `electron/store/migrate-graph-json.js`：旧 `graph-v1.json` から Markdown への一度きりの変換（本文・画像・添付・旧フォルダーの退避・途中で止まった場合の再開） |
+| `workspace-graph-persistence.test.js` | `core/workspace-graph.js` と `core/store/`：差分書き込み（変えたファイルだけ）・revision 照合・Undo/Redo と再起動後の履歴・削除のごみ箱と復元・外部変更の検出・失敗時の巻き戻し・読み直し・資産の保存と解決・パスの脱出拒否 |
+| `workspace-graph-migration.test.js` | `core/store/migrate-graph-json.js`：旧 `graph-v1.json` から Markdown への一度きりの変換（本文・画像・添付・旧フォルダーの退避・途中で止まった場合の再開） |
 | `workspace-application.test.js` | `electron/workspace-application.js`：読込・コマンド実行・更新（差分）の通知・読み直し |
 | `ipc-security.test.js` | `electron/ipc-security.js`：外部 URL とワークスペースパスの検証 |
 | `window-state.test.js` | `electron/window-state.js`：ウィンドウ状態の正規化・保存・復元 |
@@ -52,7 +53,8 @@ Electron アプリ全体を起動して確認する。
 | `memo_conversion.test.ts` | Markdown ⇄ Quill 変換 |
 | `node_schedule.test.ts` | ガントの日程計算 |
 | `page_search_highlighter.test.js` | 画面内検索 |
-| `datetime_shortcuts.test.ts` / `date_urgency.test.ts` / `theme_contrast.test.ts` | 日時ショートカット・期限の緊急度・テーマのコントラスト |
+| `datetime_shortcuts.test.ts` / `date_urgency.test.ts` / `theme_contrast.test.ts` | 日時ショートカット・期限の緊急度・テーマのコントラスト（文字色、ヘッダー上の選択の枠、ホバーの面とその上のアイコン・文字） |
+| `state-colors.test.js` | 操作の状態の色：`:focus` の枠が `--focus-ring-color` を使うこと、アイコンボタンのホバー色に `Primary-main` を渡さないこと（[specification.md](specification.md) § 6.10） |
 | `globalDismiss.test.js` / `tooltip.test.js` / `sidebarCollapsed.test.js` | action とサイドバー |
 | `app-paths.test.js` | 設定・データの置き場所の解決（`resolveAppDataPath`） |
 | `error_messages.test.ts` | エラーメッセージの日本語化 |

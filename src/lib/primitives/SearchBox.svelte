@@ -257,7 +257,7 @@
       ? "var(--theme-color-Primary-main)"
       : "var(--theme-color-Sub-main)"}
     activeColor={memoSearchEnabled
-      ? "var(--theme-color-Primary-main)"
+      ? "var(--theme-color-Primary-text)"
       : "var(--theme-color-Sub-main)"}
     tooltipContent={memoSearchEnabled ? "メモを検索対象から除外" : "メモも検索対象に含める"}
     style={"margin: 0; box-shadow: none; width: var(--tap-min); height: var(--tap-min); --backgroundColor: transparent; flex-shrink: 0;"}

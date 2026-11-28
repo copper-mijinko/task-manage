@@ -216,7 +216,7 @@
       ariaLabel="添付を追加"
       variant="text"
       disabled={!canUseAttachments || isBusy || readOnly}
-      activeColor={"var(--theme-color-Primary-main)"}
+      activeColor={"var(--theme-color-Primary-text)"}
       normalColor={"var(--theme-color-Sub-main)"}
       onclick={chooseFiles}
     >

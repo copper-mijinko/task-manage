@@ -24,7 +24,7 @@
 
 main process は、起動時に不要な同期 I/O を前倒ししない。
 
-- `meta.json` は起動時に 1 回だけ読み、書込は遅延（debounce）させてまとめる（`electron/settings-store.js`）
+- `meta.json` は起動時に 1 回だけ読み、書込は遅延（debounce）させてまとめる（`core/settings-store.js`）
 - 開いているワークスペースは、**Electron の起動（`app` の ready）を待たずに**、main のファイルの先頭で読み始める（`electron/early-read.js`。設定 `meta.json` の開いているワークスペースだけ）。残りのモジュールの読み込み・ウィンドウの作成・画面の読み込みと並行して進む。画面からの最初の要求（権限の確認を通った `ws:read-graph`）は、その結果を使う。ファイル監視は持たない
 
 ## 3. ワークスペースの読み込み

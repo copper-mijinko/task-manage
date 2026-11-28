@@ -1173,6 +1173,8 @@
     color: var(--theme-color-Primary-dark);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-color-Primary-dark) 30%, transparent);
   }
+  /* 青い帯の上のボタンなので、選択の枠は明るい色で描く(--focus-ring-color の例外。
+     tests/unit/state-colors.test.js で許可している)。 */
   .ScaleBtn:focus-visible {
     outline: 2px solid var(--theme-color-Main-light);
     outline-offset: 1px;

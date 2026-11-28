@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import engine from "../../electron/workspace-graph-engine.js";
+import engine from "../../core/workspace-graph-engine.js";
 
 export const TEST_WORKSPACE = "/test/workspace";
 

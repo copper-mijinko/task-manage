@@ -6,7 +6,7 @@
  */
 const fs = require("fs");
 const path = require("path");
-const { renderNodeFile } = require("../electron/store/node-file");
+const { renderNodeFile } = require("../core/store/node-file");
 
 /**
  * ノードの配列から、ワークスペースのフォルダーに Markdown ファイルを書く。
