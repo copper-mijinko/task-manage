@@ -19,6 +19,7 @@
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
   import {
+    openSearchView,
     PAGE_SEARCH_PIN_LIMIT,
     pageSearchCountIsPartial,
     pageSearchQuery,
@@ -97,6 +98,14 @@
   }
 
   function handleGlobalKeydown(e) {
+    // 「探す」ビュー（本文も含めて探し、結果を一覧で出す）。本文の編集中でも開ける
+    // （本文の中の検索は Ctrl+F のまま）。
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "F" || e.key === "f")) {
+      if (!$workspaceNavigation) return;
+      e.preventDefault();
+      openSearchView($pageSearchQuery);
+      return;
+    }
     if (isInMarkdownEditor(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key === "f") {
       e.preventDefault();
@@ -370,6 +379,17 @@
       <span class="SearchShortcut" aria-hidden="true">Ctrl+F</span>
     {/if}
   </label>
+  {#if $workspaceNavigation}
+    <!-- 画面の検索（色を付けるだけ）とは別に、本文も含めて探して一覧で出す。 -->
+    <button
+      type="button"
+      class="ui-action FindButton"
+      aria-label="探す（本文も含めて、結果を一覧で出す）"
+      aria-keyshortcuts="Control+Shift+F"
+      title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+Shift+F）"
+      onclick={() => openSearchView($pageSearchQuery)}>探す</button
+    >
+  {/if}
 
   {#if !$workspaceNavigation}
     <!-- 「予定」は開くと gantt 表示 + root スコープへ飛ばすだけの一回限りの
@@ -618,6 +638,11 @@
     top: 0;
     z-index: 999;
     -webkit-app-region: drag;
+  }
+  .FindButton {
+    flex-shrink: 0;
+    white-space: nowrap;
+    margin-left: var(--sp1);
   }
   .Container :global(.ui-action) {
     background-color: transparent;

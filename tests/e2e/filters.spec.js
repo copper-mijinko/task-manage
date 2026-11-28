@@ -252,3 +252,30 @@ test("the created-date column can be shown from the header's right end and sorts
     await expect.poll(() => rowsUnder(page, "Work")).toEqual(["Release", "Spec", "Build"]);
   });
 });
+
+test("the find view searches bodies by default, shows where each hit is, and opens the chosen node", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await page.getByRole("button", { name: /^探す/ }).click();
+    const input = page.getByRole("searchbox", { name: /ノードを探す/ });
+    await expect(input).toBeFocused();
+    // 「first draft」は Spec の本文にだけある。
+    await input.fill("draft");
+    const results = page.getByRole("list", { name: "探した結果" });
+    await expect(results.getByRole("button")).toHaveCount(1);
+    await expect(results).toContainText("Spec");
+    await expect(results).toContainText("Work");
+    await expect(results.locator("mark")).toHaveText("draft");
+    await results.getByRole("button", { name: /Spec/ }).click();
+
+    // 一覧に戻り、そのノードが選ばれている。
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+
+    // Ctrl+Shift+F でも開け、Esc で戻る。
+    await page.keyboard.press("Control+Shift+F");
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+  });
+});
