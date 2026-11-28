@@ -31,6 +31,8 @@ export interface TreeNodeData {
   status: NodeStatus;
   "start date": `${string}-${string}-${string}` | undefined;
   "due date": `${string}-${string}-${string}` | undefined;
+  /** 作成日（YYYY-MM-DD）。表示と並べ替えだけに使う。 */
+  created?: string;
   /**
    * ノード本文。「1 つのメモ ＝ 1 つのノード」なので 1 つだけ持つ。
    * 複数の記録はタブではなく子ノードで表す。
@@ -753,7 +755,7 @@ export function sortTree(
       result = (a.data.name ?? "").localeCompare(b.data.name ?? "");
     } else if (column === "attachments") {
       result = (a.data.attachments?.length ?? 0) - (b.data.attachments?.length ?? 0);
-    } else if (column === "start date" || column === "due date") {
+    } else if (column === "start date" || column === "due date" || column === "created") {
       const aVal = (a.data[column] as string | undefined) ?? "";
       const bVal = (b.data[column] as string | undefined) ?? "";
       // 日付の無い行は向きに関係なく最後に置く。向きの反転に含めると、

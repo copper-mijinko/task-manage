@@ -48,6 +48,7 @@
    * @property {(detail: { id: string, width: number }) => void} [oncolumnwidth]
    * @property {() => void} [onselectall]
    * @property {() => void} [onclearselection]
+   * @property {(event: MouseEvent) => void} [oncolumnsettings] 見出しの右端の「列の設定」
    */
 
   /** @type {Props} */
@@ -59,6 +60,7 @@
     oncolumnwidth,
     onselectall,
     onclearselection,
+    oncolumnsettings,
   } = $props();
 
   let headerCheckboxEl = $state();
@@ -738,6 +740,21 @@
       </div>
     </div>
   {/each}
+  {#if oncolumnsettings}
+    <!-- 列の設定を、見出しの右端から開ける（以前は「表示と操作」メニューの奥だけ）。 -->
+    <button
+      type="button"
+      class="ColumnSettingsButton"
+      aria-label="列の設定"
+      title="列の設定（表示する列・並び・作成日の列など）"
+      onclick={(event) => oncolumnsettings(event)}
+    >
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2" />
+        <path d="M9 4v16M15 4v16" stroke="currentColor" stroke-width="2" />
+      </svg>
+    </button>
+  {/if}
 </div>
 
 {#if showPanel}
@@ -906,6 +923,35 @@
 {/if}
 
 <style>
+  /* 見出しの右下の角に小さく置く（列の幅には入れない）。 */
+  .ColumnSettingsButton {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 2px;
+    border: none;
+    border-radius: var(--shape-xs);
+    background-color: var(--header-bg);
+    color: var(--header-fg);
+    cursor: pointer;
+  }
+  .ColumnSettingsButton:hover {
+    background-color: var(--hover-bg);
+  }
+  .ColumnSettingsButton:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .ColumnSettingsButton svg {
+    width: 100%;
+    height: 100%;
+  }
   .TableRow {
     --header-bg: var(--canvas-subtle);
     --header-fg: var(--theme-color-Sub-main);
@@ -989,7 +1035,8 @@
     --col-min: var(--col-min-status);
   }
   .TableHeader[data-column="start date"],
-  .TableHeader[data-column="due date"] {
+  .TableHeader[data-column="due date"],
+  .TableHeader[data-column="created"] {
     --col-min: var(--col-min-date);
   }
   .TableHeader[data-column="attachments"] {

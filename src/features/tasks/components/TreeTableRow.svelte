@@ -12,6 +12,8 @@
   import { getContext } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
+  import { date_time_format } from "@stores/preferences";
+  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
   const tree_data = application.tree;
 
   import { selected_ids } from "@stores/ui";
@@ -730,6 +732,11 @@
             commitData("due date", e.target.value);
           }}
         />
+      {:else if header.name == "created"}
+        <!-- 作成日は記録なので、ここでは直さない（設定の書式で出す）。 -->
+        <span class="CreatedDate" aria-label={`${data.name}の作成日`}
+          >{formatDateValue(data.created, $date_time_format) || "—"}</span
+        >
       {:else if header.name == "tags"}
         {#if rowTags.length > 0}
           <span class="TagCellChips" title={rowTags.join(", ")}>
@@ -1038,7 +1045,8 @@
     --col-min: var(--col-min-status);
   }
   .TableData[data-column="start date"],
-  .TableData[data-column="due date"] {
+  .TableData[data-column="due date"],
+  .TableData[data-column="created"] {
     --col-min: var(--col-min-date);
   }
   .TableData[data-column="attachments"] {
@@ -1071,6 +1079,12 @@
   /* 件数バッジ。0 は控えめなダッシュにして、中身のある行だけが目に入る
      ようにする（期限日の色付けと同じ「必要なものだけ目立たせる」方針）。 */
   /* `.TableData span`（flex:1）より強く指定しないと、名前を押し出す。 */
+  .TableData .CreatedDate {
+    justify-content: flex-start;
+    padding: 0 var(--sp2);
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
   .TableData .OutsideFilter {
     flex: 0 0 auto;
     width: 0.75rem;
