@@ -208,14 +208,14 @@ test("a node added while filtering stays visible, marked, until the filter is cl
       has: page.getByRole("textbox", { name: "Added while filteringのノード名", exact: true }),
     });
     await expect(added).toBeVisible();
-    await expect(added.getByText("絞り込み外")).toBeVisible();
+    await expect(added.getByRole("img", { name: "絞り込み外" })).toBeVisible();
     // 条件に合わないほかの行は、今までどおり隠れたまま。
     await expect(row(page, "root/work/build")).toHaveCount(0);
 
     // 絞り込みを外すと、印は消えて普通の行になる。
     await activeFilters(page).getByRole("button", { name: "すべてクリア" }).click();
     await expect(added).toBeVisible();
-    await expect(added.getByText("絞り込み外")).toHaveCount(0);
+    await expect(added.getByRole("img", { name: "絞り込み外" })).toHaveCount(0);
     await expect(row(page, "root/work/build")).toBeVisible();
   });
 });

@@ -594,6 +594,25 @@
             aria-label="循環参照：この行は展開しません"
             title="循環参照：この行は展開しません">↩</span
           >{/if}
+        {#if outsideFilter}
+          <!-- 絞り込み中に追加した行。条件に合わなくても、解除するまで見せておく。
+               名前の前に小さく置く（後ろに置くと行の「…」がずれる）。 -->
+          <span
+            class="OutsideFilter"
+            role="img"
+            data-testid={"outside-filter-" + id}
+            aria-label="絞り込み外"
+            title="絞り込み外：条件に合いませんが、追加したので表示しています。絞り込みを解除すると普通の行に戻ります"
+            ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"
+              ><path
+                d="M4 5h16l-6 7v6l-4 2v-8L4 5z"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+              /></svg
+            ></span
+          >
+        {/if}
         <TaskName
           bind:this={taskName}
           text={data[header.name]}
@@ -617,15 +636,6 @@
             isMenuOpen = open;
           }}
         />
-        {#if outsideFilter}
-          <!-- 絞り込み中に追加した行。条件に合わなくても、解除するまで見せておく。 -->
-          <span
-            class="OutsideFilter"
-            data-testid={"outside-filter-" + id}
-            title="絞り込みの条件に合いませんが、追加したので表示しています。絞り込みを解除すると普通の行に戻ります"
-            >絞り込み外</span
-          >
-        {/if}
       {:else if header.name == "status"}
         <StatusSelect
           status={data[header.name]}
@@ -1001,15 +1011,14 @@
   /* `.TableData span`（flex:1）より強く指定しないと、名前を押し出す。 */
   .TableData .OutsideFilter {
     flex: 0 0 auto;
-    display: inline-block;
-    margin-left: var(--sp1);
-    padding: 0 var(--sp1);
-    border: 1px solid var(--border-default, currentcolor);
-    border-radius: var(--shape-pill);
-    color: var(--fg-muted);
-    font-size: var(--font-label-sm);
-    line-height: 1.4;
-    white-space: nowrap;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 2px;
+    color: var(--accent-fg);
+  }
+  .OutsideFilter svg {
+    width: 100%;
+    height: 100%;
   }
   .CountBadge {
     display: inline-flex;
