@@ -415,7 +415,7 @@
     background-color: color-mix(in srgb, var(--theme-color-Sub-main) 8%, transparent);
   }
   .CategoryRow:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
   .CategoryRow.Selected {

@@ -1198,7 +1198,7 @@
     font-size: var(--font-body-md);
   }
   .detail-input:focus {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
   }
   .detail-control {

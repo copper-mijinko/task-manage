@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { THEME_DARK, THEME_LIGHT } from "../../src/lib/utils/theme";
 
@@ -52,6 +54,27 @@ function blend(foreground: string, background: string, ratio: number): string {
   const channel = (i: number) => Math.round(fg[i] * ratio + bg[i] * (1 - ratio));
   return `#${[0, 1, 2].map((i) => channel(i).toString(16).padStart(2, "0")).join("")}`;
 }
+
+describe("focus ring on the theme band (header)", () => {
+  // ヘッダーの中では、選択の枠を --on-theme-text で描く(Header.svelte で
+  // --focus-ring-color を差し替える)。強調色(accent-fg)のままだと、ライトでは
+  // 1.85:1 で見えなかった。
+  const css = fs.readFileSync(path.resolve(__dirname, "../../public/global.css"), "utf8");
+  const onThemeText = css.match(/--on-theme-text:\s*(#[0-9a-f]{6})/i)?.[1];
+
+  it("--on-theme-text is defined", () => {
+    expect(onThemeText).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  for (const [themeName, theme] of [
+    ["dark", THEME_DARK],
+    ["light", THEME_LIGHT],
+  ] as const) {
+    it(`${themeName}: the focus ring color on the header meets 3:1`, () => {
+      expect(contrastRatio(onThemeText, theme.color.Theme.main)).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
 
 describe("theme contrast", () => {
   for (const [themeName, theme] of [
@@ -134,6 +157,34 @@ describe("theme contrast", () => {
       it("body text meets AA on the row and panel backgrounds", () => {
         expect(contrastRatio(c.Sub.main, c.Main.light)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
         expect(contrastRatio(c.Sub.main, c.Main.main)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+      });
+
+      // 操作の状態の色。ホバーで色が変わるアイコン(IconButton の text 変種)は、
+      // ホバーの面(Shadow.sub を 10% 重ねた面)の上に Primary.text で描く。
+      // 以前は Primary.main で、ライトでは 3.7:1 程度まで落ちていた。
+      // アイコンは図形なので WCAG の下限は 3:1(1.4.11)だが、元の色に戻されたら
+      // 気づけるよう 4:1 を下限にする(いまは両テーマとも約 4.3:1)。
+      const HOVER_ICON_MINIMUM = 4;
+      const shadowSub = themeName === "light" ? "#000000" : "#ffffff";
+      const iconHoverSurface = blend(shadowSub, row, 0.1);
+
+      it("hover icon color (Primary.text) stays visible on the hover surface", () => {
+        expect(contrastRatio(c.Primary.text, iconHoverSurface)).toBeGreaterThanOrEqual(
+          HOVER_ICON_MINIMUM
+        );
+      });
+
+      it("hover-bg is distinguishable from the canvas and keeps text readable", () => {
+        // ホバーの面が地と見分けられること。ライトは 1.2:1、ダークは 1.35:1 以上。
+        const minimum = themeName === "light" ? 1.2 : 1.35;
+        expect(
+          contrastRatio(semantic["hover-bg"], semantic["canvas-default"])
+        ).toBeGreaterThanOrEqual(minimum);
+        for (const foreground of [semantic["fg-default"], semantic["fg-muted"]]) {
+          expect(contrastRatio(foreground, semantic["hover-bg"])).toBeGreaterThanOrEqual(
+            WCAG_AA_NORMAL_TEXT
+          );
+        }
       });
     });
   }

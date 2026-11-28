@@ -3,6 +3,14 @@
    These bridge the M3-aligned mock with the existing theme.ts color tokens.
    ============================================================ */
 :root {
+  /* 操作の状態（選択の枠・押下）のトークン。部品はこれを使い、濃い面（ヘッダーなど）の
+     中では、その面が --focus-ring-color を読める色に差し替える。はみ出しを切る
+     容器の中では --focus-ring-offset を負にして、枠を内側に描く。 */
+  --focus-ring-color: var(--accent-fg);
+  --focus-ring-offset: 2px;
+  /* 押している間に重ねる層。文字色を薄く重ねるので、ライトでもダークでも効く。 */
+  --pressed-layer: color-mix(in srgb, currentcolor 12%, transparent);
+
   /* ツリーの行の高さ。一覧なので、1 行に本文 14px が収まる範囲でできるだけ
      詰める。36px では画面に入る行数が少なかった。 */
   --tree-row-height: 2rem;
@@ -242,8 +250,8 @@ input:disabled {
 
 /* Unified focus ring (M3-style 2px ring around focused interactive elements) */
 :focus-visible {
-  outline: 2px solid var(--theme-color-Primary-main);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
 }
 
 /* Shared PaneTitle (used by TaskTree / Task Detail / Memo pane headers) */
@@ -332,6 +340,12 @@ button:not(:disabled):active,
   transform: translateY(1px);
 }
 
+/* 押している間は、ホバーより一段濃く見せる。背景色はそのままに層を重ねるので、
+   部品ごとの背景色を上書きしない。:where で詳細度を 0 にし、部品側の指定を優先する。 */
+:where(button:not(:disabled), [role="button"]:not([aria-disabled="true"])):active {
+  background-image: linear-gradient(var(--pressed-layer), var(--pressed-layer));
+}
+
 /* Honor users that prefer reduced motion: kill all transitions/animations. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -361,12 +375,13 @@ button:not(:disabled):active,
 }
 
 :where(button, input, select, textarea, a, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent-fg);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
 }
 .ui-action {
   color: var(--fg-default);
-  background: var(--canvas-subtle);
+  /* background の一括指定は使わない(押下の層 --pressed-layer を消してしまう)。 */
+  background-color: var(--canvas-subtle);
   border: 1px solid var(--border-muted);
   border-radius: var(--shape-xs);
   padding: var(--sp1) var(--sp2);
@@ -375,14 +390,14 @@ button:not(:disabled):active,
 }
 /* 無効なボタンがホバーで明るくなると、薄いだけで押せるように見えてしまう。 */
 .ui-action:hover:not(:disabled) {
-  background: var(--hover-bg);
+  background-color: var(--hover-bg);
 }
 .ui-action:disabled {
   opacity: 0.55;
   cursor: default;
 }
 .ui-action.primary {
-  background: var(--accent-emphasis);
+  background-color: var(--accent-emphasis);
   color: var(--accent-on-emphasis);
 }
 

@@ -179,8 +179,8 @@
     opacity: 0.6;
   }
   .Chips:focus-within {
-    border-color: var(--theme-color-Primary-main);
-    outline: 2px solid color-mix(in srgb, var(--theme-color-Primary-main) 30%, transparent);
+    border-color: var(--focus-ring-color);
+    outline: 2px solid color-mix(in srgb, var(--focus-ring-color) 30%, transparent);
     outline-offset: -1px;
   }
   .Chip {

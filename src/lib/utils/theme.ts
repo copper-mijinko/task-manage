@@ -15,7 +15,8 @@ export const THEME_DARK = {
     "success-fg": "#81c784",
     "attention-fg": "#ffb74d",
     "danger-fg": "#ffb4ab",
-    "hover-bg": "#353e45",
+    /** ホバーの面。地と見分けられるよう、ライトは 1.2:1、ダークは 1.35:1 以上にする(theme_contrast.test.ts)。 */
+    "hover-bg": "#39434b",
   },
   color: {
     Shadow: {
@@ -117,7 +118,8 @@ export const THEME_LIGHT = {
     "success-fg": "#216e39",
     "attention-fg": "#8a4000",
     "danger-fg": "#a31515",
-    "hover-bg": "#edf0f3",
+    /** ホバーの面。地と見分けられるよう、ライトは 1.2:1、ダークは 1.35:1 以上にする(theme_contrast.test.ts)。 */
+    "hover-bg": "#e5e9ee",
   },
   color: {
     Shadow: {

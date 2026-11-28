@@ -178,7 +178,7 @@
     color: var(--theme-color-Primary-main);
   }
   .ChipClear:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 1px;
   }
   .ChipClear svg {
@@ -199,7 +199,7 @@
     background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
   }
   .ClearAll:focus-visible {
-    outline: 2px solid var(--theme-color-Primary-main);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 1px;
   }
 </style>

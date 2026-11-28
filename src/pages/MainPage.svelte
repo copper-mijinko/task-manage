@@ -770,7 +770,7 @@
                   ariaLabel="ノード追加"
                   disabled={anchorIsArchived}
                   variant="text"
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   normalColor={"var(--theme-color-Sub-main)"}
                   onclick={(e) => handleAdd(e, "insert_after")}
                 >
@@ -791,7 +791,7 @@
                   ariaLabel="子ノード追加"
                   disabled={anchorIsArchived}
                   variant="text"
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   normalColor={"var(--theme-color-Sub-main)"}
                   onclick={(e) => handleAdd(e, "append")}
                 >
@@ -859,7 +859,7 @@
                     tooltipContent={isMultiSelect ? "選択中のアーカイブ済みノードを復元" : "復元"}
                     ariaLabel="アーカイブから復元"
                     variant="text"
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     normalColor={"var(--theme-color-Primary-main)"}
                     onclick={handleRestore}
                   >
@@ -892,7 +892,7 @@
                   ariaLabel={isMultiSelect ? `${selectionSize}件 上に移動` : "上に移動"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   disabled={!selectionTreeCapabilities.moveUp}
                   onclick={handleMoveUp}
                 >
@@ -915,7 +915,7 @@
                   ariaLabel={isMultiSelect ? `${selectionSize}件 下に移動` : "下に移動"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   disabled={!selectionTreeCapabilities.moveDown}
                   onclick={handleMoveDown}
                 >
@@ -940,7 +940,7 @@
                   ariaLabel={isMultiSelect ? `${selectionSize}件 アウトデント` : "アウトデント"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   disabled={!selectionTreeCapabilities.outdent}
                   onclick={handleOutdent}
                 >
@@ -963,7 +963,7 @@
                   ariaLabel={isMultiSelect ? `${selectionSize}件 インデント` : "インデント"}
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   disabled={!selectionTreeCapabilities.indent}
                   onclick={handleIndent}
                 >
@@ -988,7 +988,7 @@
                     ariaLabel="すべて展開"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     onclick={handleExpandAll}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1006,7 +1006,7 @@
                     ariaLabel="すべて折りたたみ"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     onclick={handleCollapseAll}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1033,7 +1033,7 @@
                   ariaLabel="元に戻す"
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   disabled={!undoAvailable}
                   onclick={() => application.history("undo")}
                 >
@@ -1054,7 +1054,7 @@
                   ariaLabel="やり直し"
                   variant="text"
                   normalColor={"var(--theme-color-Sub-main)"}
-                  activeColor={"var(--theme-color-Primary-main)"}
+                  activeColor={"var(--theme-color-Primary-text)"}
                   disabled={!redoAvailable}
                   onclick={() => application.history("redo")}
                 >
@@ -1079,7 +1079,7 @@
                     ariaLabel="全メモをMarkdownへ変換"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     disabled={markdownConvertCount === 0}
                     onclick={() => requestBulkMemoFormat("markdown")}
                   >
@@ -1098,7 +1098,7 @@
                     ariaLabel="全メモをQuillへ変換"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     disabled={quillConvertCount === 0}
                     onclick={() => requestBulkMemoFormat("quill")}
                   >
@@ -1133,7 +1133,7 @@
                     normalColor={$ganttVisible
                       ? "var(--theme-color-Primary-main)"
                       : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     onclick={toggleGanttPane}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1150,7 +1150,7 @@
                     normalColor={detailPaneVisible
                       ? "var(--theme-color-Primary-main)"
                       : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     onclick={toggleDetailPane}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1176,7 +1176,7 @@
                     normalColor={$show_archived
                       ? "var(--theme-color-Primary-main)"
                       : "var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     onclick={() => show_archived.set(!$show_archived)}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1201,7 +1201,7 @@
                     ariaLabel="表示と操作"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
                     onclick={openOverflowMenu}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1458,6 +1458,8 @@
     gap: var(--sp2);
     width: 100%;
     min-width: 0;
+    /* ツールバーの行ははみ出しを切るので、外側に描く選択の枠が欠ける。内側に描く。 */
+    --focus-ring-offset: -2px;
   }
   .TbButtonsRow {
     flex-wrap: wrap;

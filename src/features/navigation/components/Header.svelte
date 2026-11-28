@@ -178,7 +178,7 @@
     ariaPressed={$sidebarCollapsed ? "false" : "true"}
     tooltipContent={$sidebarCollapsed ? "サイドバーを表示" : "サイドバーを折りたたむ"}
     use_ripple={false}
-    activeColor={"transparent"}
+    activeColor={"var(--on-theme-surface-hover)"}
     normalColor={"transparent"}
     style={"box-shadow: none; height:1.875rem; width: 1.875rem; margin: 0;"}
   >
@@ -589,6 +589,12 @@
        なり「空欄かどうか」が判別できなくなる。濃紺用の専用 muted を使う。 */
     --fg-muted: var(--on-theme-text-muted);
     --hover-bg: var(--on-theme-surface-hover);
+    /* 濃い帯の上では、強調色(#1565c0)の選択の枠が 1.85:1 しかなく見えない。
+       帯の上の文字と同じ明るい色で枠を描く。 */
+    --focus-ring-color: var(--on-theme-text);
+    /* 押している間の層。帯の上の文字は白いので、文字色を重ねる共通の層だと面が
+       明るくなり、文字との差が小さくなる。帯の上では薄い黒を重ね、押すと暗くする。 */
+    --pressed-layer: rgba(0, 0, 0, 0.18);
     color: var(--fg-default);
     position: sticky;
     top: 0;
@@ -596,9 +602,15 @@
     -webkit-app-region: drag;
   }
   .Container :global(.ui-action) {
-    background: transparent;
+    background-color: transparent;
     color: var(--on-theme-text);
     border-color: rgba(255, 255, 255, 0.35);
+  }
+  /* 上の透明の指定が、共通のホバー(.ui-action:hover)を打ち消していたので、
+     帯の上用の面の色で、ホバーを指定し直す。押下は共通の層(--pressed-layer)で
+     暗くするので、background の一括指定は使わない(層を消してしまう)。 */
+  .Container :global(.ui-action:hover:not(:disabled)) {
+    background-color: var(--on-theme-surface-hover);
   }
   .Container.webRuntime {
     -webkit-app-region: no-drag;
@@ -655,8 +667,8 @@
     border-color: var(--fg-muted);
   }
   .NavHistoryBtn:focus-visible {
-    outline: 2px solid var(--accent-fg);
-    outline-offset: 2px;
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
   }
   .NavHistoryBtn:disabled {
     opacity: 0.38;
