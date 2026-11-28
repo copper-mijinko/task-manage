@@ -270,6 +270,10 @@ delete (= archive) ではなく restore / permanently delete を出す。
                       : "ナレッジの置き場所にする",
                     action: isKnowledgePlace ? "unsetKnowledge" : "setKnowledge",
                     disabled: isMulti,
+                    icon: {
+                      viewBox: "0 0 24 24",
+                      path: "M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Zm1 2v12.6l5-2.9 5 2.9V5H7Z",
+                    },
                   },
                 ]
               : []),
