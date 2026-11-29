@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
         workspacePath: string;
         graph?: unknown;
         delta?: unknown;
-        source?: { origin: string; actor?: string; reason?: string };
+        source?: { origin: string; actor?: string; reason?: string; history?: "undo" | "redo" };
       }) => void)
     | undefined,
 }));
@@ -642,6 +642,18 @@ describe("changes from the CLI", () => {
     shown?.action?.();
     expect(mocks.undoGraph).not.toHaveBeenCalled();
     expect(get(notice)?.message).toContain("ここからは戻せません");
+  });
+
+  it("says who undid a change from the CLI, without an undo button", async () => {
+    mocks.readGraph.mockResolvedValue(graph("cli4", 1));
+    await workspace_graph_store.load("cli4");
+    mocks.graphUpdated?.({
+      workspacePath: "cli4",
+      delta: { baseRevision: 1, revision: 2, nodes: {}, fields: {} },
+      source: { origin: "cli", actor: "Claude", reason: "誤り", history: "undo" },
+    });
+    expect(get(notice)?.message).toBe("Claude が変更を元に戻しました（誤り）");
+    expect(get(notice)?.actionLabel).toBeUndefined();
   });
 
   it("does not announce ordinary updates from other windows", async () => {

@@ -17,7 +17,7 @@ export interface WorkspaceGraphUpdate {
   delta?: WorkspaceGraphDelta;
   graph?: WorkspaceGraph;
   /** 画面の外（CLI）からの変更のとき、誰が・なぜ。 */
-  source?: { origin: string; actor?: string; reason?: string };
+  source?: { origin: string; actor?: string; reason?: string; history?: "undo" | "redo" };
 }
 
 export type ThemeName = "dark" | "light";

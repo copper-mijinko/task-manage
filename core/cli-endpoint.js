@@ -109,7 +109,14 @@ async function serveEndpoint({ dataDirectory, handle, onError = () => {} }) {
         if (!sameToken(request?.token, token)) throw new Error("合言葉が違います");
         response = { ok: true, result: await handle(request) };
       } catch (error) {
-        response = { ok: false, error: { message: error.message, code: error.code ?? "ERROR" } };
+        response = {
+          ok: false,
+          error: {
+            message: error.message,
+            code: error.code ?? "ERROR",
+            ...(error.detail ? { detail: error.detail } : {}),
+          },
+        };
       }
       socket.end(`${JSON.stringify(response)}\n`);
     });
@@ -150,7 +157,7 @@ async function serveEndpoint({ dataDirectory, handle, onError = () => {} }) {
  * @param {string} dataDirectory
  * @param {object} request
  * @param {{ timeout?: number }} [options]
- * @returns {Promise<{ ok: boolean, result?: any, error?: { message: string, code: string } } | null>}
+ * @returns {Promise<{ ok: boolean, result?: any, error?: { message: string, code: string, detail?: any } } | null>}
  * @throws アプリは動いているのに応答しないとき（`code: "APP_UNRESPONSIVE"`）
  */
 async function requestApp(dataDirectory, request, { timeout = 15000 } = {}) {

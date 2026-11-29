@@ -253,6 +253,15 @@ function notifyExternalChange(event: WorkspaceGraphUpdate) {
   const count = Object.keys(event.delta?.nodes ?? {}).length;
   const who = event.source?.actor || "CLI";
   const why = event.source?.reason ? `（${event.source.reason}）` : "";
+  // CLI が元に戻した・やり直したとき。ここからさらに戻す操作は、ツールバーの
+  // 「元に戻す」「やり直し」に任せる（通知のボタンで逆の向きに戻すと分かりにくい）。
+  if (event.source?.history) {
+    showNotice(
+      `${who} が変更を${event.source.history === "undo" ? "元に戻しました" : "やり直しました"}${why}`,
+      { timeout: EXTERNAL_NOTICE_MS }
+    );
+    return;
+  }
   showNotice(`${who} が ${count} 件を整理しました${why}`, {
     actionLabel: "元に戻す",
     timeout: EXTERNAL_NOTICE_MS,

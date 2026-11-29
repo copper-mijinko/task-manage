@@ -33,7 +33,7 @@ const text = (value) => (typeof value === "string" ? value : undefined);
  *
  * @param {object} deps
  * @param {string} deps.dataDirectory 設定の置き場所（CLI が通り道を見つける場所）
- * @param {{ execute: (request: any) => Promise<any> }} deps.application
+ * @param {{ execute: (request: any) => Promise<any>, history: (request: any) => Promise<any> }} deps.application
  */
 async function startCliBridge({ dataDirectory, application }) {
   try {
@@ -42,6 +42,23 @@ async function startCliBridge({ dataDirectory, application }) {
       onError: (error) => log.warn("CLI bridge error:", error.message),
       handle: async (request) => {
         if (request?.type === "ping") return { pid: process.pid };
+        if (request?.type === "history") {
+          if (typeof request.workspacePath !== "string")
+            throw Object.assign(new Error("ワークスペースがありません"), { code: "USAGE" });
+          // 戻せるのは CLI の操作の段だけ（人の操作は戻さない）。確かめはアプリの列の中で行う。
+          const seq = Number(request.expectSeq);
+          const result = await application.history({
+            workspacePath: request.workspacePath,
+            direction: request.direction,
+            guard: { cliOnly: true, ...(Number.isFinite(seq) ? { expectSeq: seq } : {}) },
+            source: { actor: text(request.source?.actor), reason: text(request.source?.reason) },
+          });
+          return {
+            changed: result.changed,
+            revision: result.delta?.revision ?? null,
+            step: result.step ?? null,
+          };
+        }
         if (request?.type !== "apply")
           throw Object.assign(new Error("知らない依頼です"), { code: "USAGE" });
         if (typeof request.workspacePath !== "string")

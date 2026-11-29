@@ -105,9 +105,24 @@ async function readRecentSteps(workspacePath, limit = 20) {
   return steps;
 }
 
+/**
+ * 次に元に戻す（やり直す）段（読むだけ。CLI の undo・redo の確かめと --dry-run）。
+ * 元に戻す側は番号のいちばん大きい段、やり直す側はいちばん小さい段。
+ *
+ * @returns {Promise<{ seq: number, meta: any, nodes: string[] } | null>}
+ */
+async function readNextStep(workspacePath, stack) {
+  const seqs = await listSeqs(historyDir(workspacePath, stack));
+  if (!seqs.length) return null;
+  const seq = stack === "undo" ? seqs.at(-1) : seqs[0];
+  const step = await readStep(workspacePath, stack, seq);
+  return { seq, meta: step.meta ?? null, nodes: Object.keys(step.patch?.nodes ?? {}) };
+}
+
 module.exports = {
   HISTORY_LIMIT,
   readRecentSteps,
+  readNextStep,
   loadHistoryIndex,
   readStep,
   writeStep,

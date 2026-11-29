@@ -564,6 +564,37 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     ).toBe(EXIT.USAGE);
   });
 
+  it("undo・redo は CLI の変更だけを戻す。--seq はその番号がいちばん上のときだけ", async () => {
+    expect((await tm(["undo"])).code).toBe(EXIT.CONFLICT); // まだ何も無い
+    const added = (await tm(["add", "誤り", "--actor", "Claude"])).json().results[0].id;
+    const [latest] = (await tm(["log"])).json();
+    expect((await tm(["undo", "--dry-run"])).json()).toMatchObject({
+      mode: "dry-run",
+      history: "undo",
+      step: { seq: latest.seq, actor: "Claude" },
+    });
+    expect(reload().nodes[added]).toBeDefined();
+    expect((await tm(["undo", "--seq", String(latest.seq + 5)])).code).toBe(EXIT.CONFLICT);
+    expect((await tm(["undo", "--seq", String(latest.seq)])).code).toBe(EXIT.OK);
+    expect(reload().nodes[added]).toBeUndefined();
+    expect((await tm(["redo"])).code).toBe(EXIT.OK);
+    expect(reload().nodes[added]).toBeDefined();
+
+    // 画面の操作（meta の無い段）がいちばん上なら、CLI では戻さない。
+    workspaceGraph.forgetWorkspace(workspace);
+    await workspaceGraph.executeWorkspaceGraphCommand(
+      workspace,
+      { type: "update-node", nodeId: "t1", changes: { name: "画面で変えた" } },
+      "tree"
+    );
+    await workspaceGraph.whenIdle();
+    workspaceGraph.forgetWorkspace(workspace);
+    const refused = await tm(["undo"]);
+    expect(refused.code).toBe(EXIT.CONFLICT);
+    expect(refused.error()).toMatchObject({ step: { origin: null } });
+    expect(reload().nodes.t1.name).toBe("画面で変えた");
+  });
+
   it("ほかの tm が書き込み中なら断り、落ちた tm の印は片付けて進む", async () => {
     const lock = path.join(workspace, ".task-manage", "cli.lock");
     fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -572,6 +603,32 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     fs.writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345 }));
     expect((await tm(["done", "t1"])).code).toBe(EXIT.OK);
     expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it("アプリが起動していれば、undo はアプリに CLI の段だけ戻すよう頼む", async () => {
+    await tm(["add", "誤り", "--actor", "Claude"]);
+    const [latest] = (await tm(["log"])).json();
+    const history = vi.fn(async () => ({
+      changed: true,
+      delta: { revision: 3 },
+      step: { seq: latest.seq },
+    }));
+    const bridge = await startCliBridge({
+      dataDirectory: env.TASK_MANAGE_DATA_DIR,
+      application: { execute: vi.fn(), history },
+    });
+    try {
+      const result = await tm(["undo", "--actor", "Claude", "--reason", "誤り"]);
+      expect(result.json()).toMatchObject({ mode: "app", history: "undo", revision: 3 });
+      expect(history).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        direction: "undo",
+        guard: { cliOnly: true, expectSeq: latest.seq },
+        source: { actor: "Claude", reason: "誤り" },
+      });
+    } finally {
+      bridge.close();
+    }
   });
 
   it("アプリが起動していれば、ファイルに書かずにアプリへ渡す", async () => {

@@ -46,16 +46,23 @@ function createWorkspaceApplication({
       );
       return { selectedNodeIds: result.selectedNodeIds, delta: result.delta };
     },
-    async history({ workspacePath, direction, expectedRevision, requester }) {
+    // `guard` と `source` は CLI から（CLI の操作の段だけを戻す・誰が戻したかを画面に出す）。
+    async history({ workspacePath, direction, expectedRevision, requester, guard, source }) {
       if (direction !== "undo" && direction !== "redo")
         throw new Error("Invalid history direction");
       await prepare(workspacePath);
       const result = await repository[
         direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"
-      ](workspacePath, expectedRevision);
+      ](workspacePath, expectedRevision, ...(guard ? [guard] : []));
       if (!result.changed) return { changed: false, delta: null };
-      publish(workspacePath, { delta: result.delta }, requester);
-      return { changed: true, delta: result.delta };
+      publish(
+        workspacePath,
+        source
+          ? { delta: result.delta, source: { origin: "cli", ...source, history: direction } }
+          : { delta: result.delta },
+        requester
+      );
+      return { changed: true, delta: result.delta, ...(result.step ? { step: result.step } : {}) };
     },
     /** ディスクから読み直す（外で書き換えたファイルを取り込む）。全体を返す。 */
     async reload({ workspacePath, requester }) {

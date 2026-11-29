@@ -15,7 +15,7 @@ const { appDataDirectory } = require("../core/paths");
 const { loadWorkspace } = require("../core/store/loader");
 const { readBody, absoluteDir } = require("../core/store/body");
 const query = require("../core/query");
-const { applyOps, WriteError } = require("./write");
+const { applyOps, changeHistory, WriteError } = require("./write");
 const { readRecentSteps } = require("../core/store/history");
 
 const EXIT = { OK: 0, ERROR: 1, USAGE: 2, NOT_FOUND: 3, AMBIGUOUS: 4, CONFLICT: 5 };
@@ -57,6 +57,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
      → move・link・unlink・order・set・tag・archive・restore
   添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
   ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
+  間違えたら tm log でその変更の seq を確かめ、tm undo --seq <seq> で戻す
+  （戻せるのは、それより後に変更が無い CLI の変更だけ。無理に戻さず利用者に伝える）。
   失敗したら標準エラーの JSON を読み、id で指し直す（下の「エラー」）。
   1 回の apply は全部が通るか、何も書かないか。直したら同じファイルでもう一度実行してよい
 
@@ -92,7 +94,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   path <ノード>             ルートからの名前の経路
   attachments <ノード>      添付（name・size・path（絶対パス）・exists）
   tags                      使われているタグと件数
-  log [--limit <n>]         最近の変更（いつ・誰が・なぜ・何件）
+  log [--limit <n>]         最近の変更（新しい順。seq・いつ・誰が（origin が cli 以外は画面の操作）・
+                            なぜ・何件）。いちばん上が、次に undo で戻る変更
 
 ■ 書く（どれも --dry-run・--reason <理由>・--actor <名前> を取る）
   add <名前> [--to <親>]    足す（既定は Inbox）。--status --start --due --tag（複数可）
@@ -116,6 +119,10 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
       --append              --image と一緒に。本文の末尾に画像を足す
   archive <ノード> [--from <親>]  アーカイブ（--from はその親の下だけ）
   restore <ノード> [--from <親>]  アーカイブから戻す
+  undo [--seq <n>]          CLI の変更を元に戻す（アプリの「元に戻す」と同じ履歴の、いちばん上の段）。
+                            いちばん上が画面での操作なら断る（人の操作は戻さない）。
+                            --seq は tm log の番号。その変更がいちばん上のときだけ戻す（推奨）
+  redo [--seq <n>]          undo で戻した CLI の変更をやり直す
   apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
                             何も書かない（- は標準入力。'[...]' のように JSON をそのまま渡してもよい）
   完全な削除・複製は CLI ではできない（人がアプリで行う）
@@ -409,6 +416,18 @@ const single = (value, name) => {
   return String([].concat(value).at(-1));
 };
 
+/** undo・redo の共通。 */
+function historyCommand(ctx, direction, options) {
+  const actor = options.actor ?? ctx.env.TM_ACTOR;
+  return changeHistory(ctx, direction, {
+    seq: integer(options.seq, "seq"),
+    dryRun: Boolean(options["dry-run"]),
+    actor: actor === undefined ? undefined : String(actor),
+    reason: options.reason === undefined ? undefined : String(options.reason),
+    dataDirectory: ctx.workspace.dataDirectory,
+  });
+}
+
 /** `--body` なら本文を添える。`--body-max <文字数>` で長い本文を切る。 */
 async function withBody(ctx, options, id, item) {
   if (!options.body) return item;
@@ -689,6 +708,14 @@ const commands = {
     return write(ctx, options, [op]);
   },
 
+  undo(_args, options, ctx) {
+    return historyCommand(ctx, "undo", options);
+  },
+
+  redo(_args, options, ctx) {
+    return historyCommand(ctx, "redo", options);
+  },
+
   attach(args, options, ctx) {
     const [node, ...files] = args;
     required([node], "ノード");
@@ -740,6 +767,16 @@ function required(args, label) {
 /** 人が読む形。一覧は 1 行 1 件、木は字下げ。 */
 function pretty(value) {
   if (Array.isArray(value)) return value.map((item) => prettyLine(item)).join("\n");
+  if (value && typeof value.mode === "string" && value.history) {
+    const verb = value.history === "undo" ? "元に戻" : "やり直";
+    const head = {
+      "dry-run": `${verb}す変更（--dry-run。まだ${verb}していません）`,
+      app: `アプリで${verb}しました`,
+      direct: `ワークスペースで${verb}しました`,
+    }[value.mode];
+    const step = value.step;
+    return `${head}\n  ${step.seq} 番  ${[step.at, step.actor, step.reason, `${step.nodes} 件`].filter(Boolean).join("  ")}`;
+  }
   if (value && typeof value.mode === "string" && Array.isArray(value.results)) {
     const head = {
       "dry-run": "書かずに確かめました（--dry-run）",
@@ -788,7 +825,13 @@ function pretty(value) {
 function prettyLine(item) {
   if (!item || typeof item !== "object") return String(item);
   if ("seq" in item)
-    return [item.at, item.actor ?? item.origin ?? "アプリ", item.reason, `${item.nodes} 件`]
+    return [
+      `${item.seq} 番`,
+      item.at,
+      item.origin === "cli" ? (item.actor ?? "CLI") : "画面の操作",
+      item.reason,
+      `${item.nodes} 件`,
+    ]
       .filter(Boolean)
       .join("  ");
   const parts = [item.path ?? item.name, item.status ? `[${item.status}]` : "", item.id]

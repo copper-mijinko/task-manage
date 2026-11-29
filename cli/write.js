@@ -16,6 +16,7 @@ const { STORE_DIR } = require("../core/store/loader");
 const { absoluteDir } = require("../core/store/body");
 const { safeFileName } = require("../core/store/files");
 const { resolveRef } = require("../core/query");
+const { readNextStep } = require("../core/store/history");
 
 class WriteError extends Error {
   constructor(code, message, detail = {}) {
@@ -251,4 +252,99 @@ async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDire
   };
 }
 
-module.exports = { applyOps, WriteError, LOCK_FILE };
+/**
+ * 元に戻す・やり直す（CLI の操作の段だけ）。
+ *
+ * 戻す段は、アプリと同じ履歴（.task-manage/history）のいちばん上。人の操作が上にあれば
+ * 断る（AI が人の操作を戻さないため）。--seq を渡すと、その番号の段がいちばん上のときだけ戻す。
+ *
+ * @param {any} ctx
+ * @param {"undo" | "redo"} direction
+ * @param {{ seq?: number, dryRun?: boolean, actor?: string, reason?: string, dataDirectory: string }} options
+ */
+async function changeHistory(
+  ctx,
+  direction,
+  { seq, dryRun = false, actor, reason, dataDirectory }
+) {
+  const verb = direction === "undo" ? "元に戻す" : "やり直す";
+  const next = await readNextStep(ctx.workspace.path, direction);
+  if (!next) throw new WriteError("CONFLICT", `${verb}変更がありません`);
+  const describe = (step) => ({
+    seq: step.seq,
+    at: step.meta?.at ?? null,
+    origin: step.meta?.origin ?? null,
+    actor: step.meta?.actor ?? null,
+    reason: step.meta?.reason ?? null,
+    nodes: step.nodes?.length ?? null,
+  });
+  if (seq !== undefined && next.seq !== seq)
+    throw new WriteError(
+      "CONFLICT",
+      `次に${verb}のは ${next.seq} 番の変更です（${seq} 番ではありません）`,
+      {
+        step: describe(next),
+      }
+    );
+  if (next.meta?.origin !== "cli")
+    throw new WriteError(
+      "CONFLICT",
+      `次に${verb}のは画面での操作です。CLI では戻せません（アプリの「${direction === "undo" ? "元に戻す" : "やり直し"}」で）`,
+      { step: describe(next) }
+    );
+  const base = { workspace: ctx.workspace.path, history: direction, step: describe(next) };
+  if (dryRun) return { mode: "dry-run", ...base };
+  const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
+
+  let response;
+  try {
+    response = await requestApp(dataDirectory, {
+      type: "history",
+      direction,
+      workspacePath: ctx.workspace.path,
+      expectSeq: next.seq,
+      source,
+    });
+  } catch (error) {
+    throw new WriteError(
+      "CONFLICT",
+      `${error.message}。アプリを閉じるか、応答するようになってからもう一度実行してください`
+    );
+  }
+  if (response) {
+    if (!response.ok)
+      throw new WriteError(
+        response.error?.code === "CONFLICT" ? "CONFLICT" : "ERROR",
+        `アプリが断りました: ${response.error?.message ?? "理由が分かりません"}`,
+        response.error?.detail ?? {}
+      );
+    return { mode: "app", ...base, revision: response.result?.revision ?? null };
+  }
+
+  const workspaceGraph = require("../core/workspace-graph");
+  const release = acquireLock(ctx.workspace.path);
+  try {
+    await workspaceGraph[direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"](
+      ctx.workspace.path,
+      undefined,
+      { cliOnly: true, expectSeq: next.seq }
+    );
+    await workspaceGraph.whenIdle();
+  } catch (error) {
+    throw new WriteError(
+      "CONFLICT",
+      `${verb}ことができませんでした: ${error.message}`,
+      error.detail ?? {}
+    );
+  } finally {
+    release();
+  }
+  return { mode: "direct", ...base };
+}
+
+module.exports = {
+  changeHistory,
+  applyOps,
+  WriteError,
+  LOCK_FILE,
+};

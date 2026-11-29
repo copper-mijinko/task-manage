@@ -432,7 +432,15 @@ async function readAllNodeBodies(workspacePath) {
   return bodies;
 }
 
-async function changeHistory(workspacePath, direction, expectedRevision) {
+/**
+ * @param {string} workspacePath
+ * @param {"undo" | "redo"} direction
+ * @param {number} [expectedRevision]
+ * @param {{ cliOnly?: boolean, expectSeq?: number }} [guard] CLI から戻すときの確かめ。
+ *   cliOnly: 戻す段が CLI の操作（meta.origin が "cli"）のときだけ。expectSeq: 戻す段がその番号のときだけ。
+ *   どちらも、順番待ちの列の中で確かめる（確かめてから戻すまでに、ほかの操作が入らない）
+ */
+async function changeHistory(workspacePath, direction, expectedRevision, guard = {}) {
   return enqueue(workspacePath, async () => {
     const state = await getState(workspacePath);
     checkRevision(state, expectedRevision);
@@ -450,6 +458,19 @@ async function changeHistory(workspacePath, direction, expectedRevision) {
         `履歴の 1 段を読めなかったため、破棄しました。もう一度操作してください。（${error.message}）`
       );
     }
+    const refuse = (message) =>
+      Object.assign(new Error(message), {
+        code: "CONFLICT",
+        detail: { step: { seq, ...(step.meta ? { meta: step.meta } : {}) } },
+      });
+    if (Number.isFinite(guard.expectSeq) && seq !== guard.expectSeq)
+      throw refuse(
+        `次に${direction === "undo" ? "元に戻す" : "やり直す"}のは ${seq} 番の変更です（${guard.expectSeq} 番ではありません）`
+      );
+    if (guard.cliOnly && step.meta?.origin !== "cli")
+      throw refuse(
+        `次に${direction === "undo" ? "元に戻す" : "やり直す"}のは画面での操作です。CLI では戻せません（アプリの「${direction === "undo" ? "元に戻す" : "やり直し"}」で）`
+      );
     const before = state.graph;
     // パッチはノードの表と最上位の欄を置き換えるだけなので、浅い写しで足りる。
     const restored = { ...before, nodes: { ...before.nodes } };
@@ -477,6 +498,7 @@ async function changeHistory(workspacePath, direction, expectedRevision) {
     return {
       graph: withHistoryDepth(state),
       changed: true,
+      step: { seq, ...(step.meta ? { meta: step.meta } : {}) },
       delta: makeDelta(state, before, transaction.changedIds, transaction.fieldKeys),
     };
   });
@@ -605,8 +627,10 @@ module.exports = {
   executeWorkspaceGraphCommand,
   readNodeBody,
   readAllNodeBodies,
-  undoWorkspaceGraph: (workspacePath, revision) => changeHistory(workspacePath, "undo", revision),
-  redoWorkspaceGraph: (workspacePath, revision) => changeHistory(workspacePath, "redo", revision),
+  undoWorkspaceGraph: (workspacePath, revision, guard) =>
+    changeHistory(workspacePath, "undo", revision, guard),
+  redoWorkspaceGraph: (workspacePath, revision, guard) =>
+    changeHistory(workspacePath, "redo", revision, guard),
   saveNodeAsset,
   resolveNodeAsset,
   nodeAssetFolder,
