@@ -38,7 +38,19 @@ const ENGINE_MESSAGES = {
   "The workspace root is protected": "ワークスペースのいちばん上は変えられません",
   "Edge not found": "その親の下にはありません",
 };
-const OPS = ["add", "move", "link", "unlink", "order", "tag", "done", "set", "archive", "restore"];
+const OPS = [
+  "add",
+  "move",
+  "link",
+  "unlink",
+  "order",
+  "tag",
+  "done",
+  "set",
+  "archive",
+  "restore",
+  "attach",
+];
 
 /** 状態の名前を正式な値にする。`none`・`なし` は `null`（状態を外す）。 */
 function canonicalStatus(value) {
@@ -67,7 +79,7 @@ const tagList = (value) =>
     .filter(Boolean);
 
 /** `add`・`set` の項目（名前・状態・日付・タグ・本文）を、ノードの欄にする。 */
-function fieldsOf(op, graph, nodeId) {
+function fieldsOf(op, graph, nodeId, bodies) {
   /** @type {Record<string, any>} */
   const fields = {};
   if (op.name !== undefined) {
@@ -79,12 +91,45 @@ function fieldsOf(op, graph, nodeId) {
   if (op.start !== undefined) fields.startDate = canonicalDate(op.start, "開始日");
   if (op.due !== undefined) fields.dueDate = canonicalDate(op.due, "期限");
   if (op.tags !== undefined) fields.tags = [...new Set(tagList(op.tags))];
-  if (op.body !== undefined) {
+  if (op.body !== undefined && op.bodyAppend !== undefined)
+    throw new QueryError("USAGE", "body（置き換え）と bodyAppend（追記）は一緒に使えません");
+  if (op.body !== undefined || op.bodyAppend !== undefined) {
     if (nodeId && graph.nodes[nodeId].format === "quill")
       throw new QueryError("USAGE", "リッチテキストの本文は CLI では変えられません");
-    fields.body = String(op.body);
+    fields.body =
+      op.body !== undefined
+        ? String(op.body)
+        : appendText(currentBody(graph, nodeId, bodies), String(op.bodyAppend));
   }
   return fields;
+}
+
+/**
+ * いまの本文。読み込みで本文を読んでいないノードは、呼ぶ側が渡した `bodies` から。
+ *
+ * @param {Record<string, string> | undefined} bodies
+ */
+function currentBody(graph, nodeId, bodies) {
+  if (!nodeId) return "";
+  const node = graph.nodes[nodeId];
+  if (node.bodyLoaded !== false) return typeof node.body === "string" ? node.body : "";
+  if (!bodies || !Object.hasOwn(bodies, nodeId))
+    throw new QueryError("USAGE", "本文を読めていないので追記できません");
+  return bodies[nodeId];
+}
+
+/** 本文の末尾に段落として足す。 */
+function appendText(body, text) {
+  const base = body.replace(/\s+$/, "");
+  return base ? `${base}\n\n${text}` : text;
+}
+
+/** 本文に書く画像の参照（画面で画像を貼ったときと同じ形）。 */
+function imageMarkdown(file) {
+  const alt = String(file.name ?? "")
+    .replace(/\.[^.]+$/, "")
+    .trim();
+  return `![${alt}](${file.relativePath})`;
 }
 
 /** 新しいノードには、値の無い欄を書かない。 */
@@ -160,7 +205,7 @@ function reorderCommands(current, parentId, childId, position) {
 }
 
 /** 1 つの操作を、グラフのコマンドにする。 */
-function commandsOf(op, current, ref, aliases, newId) {
+function commandsOf(op, current, ref, aliases, newId, bodies) {
   /** @type {any[]} */
   const step = [];
   /** @type {Record<string, any>} */
@@ -251,11 +296,11 @@ function commandsOf(op, current, ref, aliases, newId) {
     }
     case "set": {
       const id = ref(op.node, "ノード");
-      const changes = fieldsOf(op, current, id);
+      const changes = fieldsOf(op, current, id, bodies);
       if (!Object.keys(changes).length)
         throw new QueryError(
           "USAGE",
-          "変える項目がありません（name・status・start・due・tags・body）"
+          "変える項目がありません（name・status・start・due・tags・body・bodyAppend）"
         );
       step.push({ type: "update-node", nodeId: id, changes });
       // 指定に使う名前で返す（startDate → start など）。
@@ -326,6 +371,38 @@ function commandsOf(op, current, ref, aliases, newId) {
       }
       break;
     }
+    case "attach": {
+      // ファイルは呼ぶ側（CLI）がノードのフォルダーへ置いてから渡す（files の relativePath）。
+      // ここでは、添付の一覧か本文に、その参照を足すだけ。
+      const id = ref(op.node, "ノード");
+      const files = Array.isArray(op.files) ? op.files : [];
+      if (!files.length || files.some((file) => typeof file?.relativePath !== "string"))
+        throw new QueryError("USAGE", "添付するファイルがありません");
+      if (op.image) {
+        const markdown = files.map(imageMarkdown);
+        Object.assign(result, { id, markdown });
+        if (op.append) {
+          if (current.nodes[id].format === "quill")
+            throw new QueryError("USAGE", "リッチテキストの本文には CLI で画像を足せません");
+          const body = appendText(currentBody(current, id, bodies), markdown.join("\n\n"));
+          step.push({ type: "update-node", nodeId: id, changes: { body } });
+        }
+      } else {
+        const attachments = [
+          ...(current.nodes[id].attachments ?? []),
+          ...files.map((file) => ({
+            id: newId(),
+            name: file.name,
+            relativePath: file.relativePath,
+            size: file.size ?? 0,
+          })),
+        ];
+        step.push({ type: "update-node", nodeId: id, changes: { attachments } });
+        Object.assign(result, { id });
+      }
+      result.files = files.map((file) => file.relativePath);
+      break;
+    }
     default:
       throw new QueryError("USAGE", `知らない操作です: ${op.op}（${OPS.join("・")}）`);
   }
@@ -337,11 +414,12 @@ function commandsOf(op, current, ref, aliases, newId) {
  *
  * @param {any} graph 今のグラフ
  * @param {any[]} ops 操作の列（`docs/cli.md` の「書く」）
- * @param {{ newId?: () => string }} [options]
+ * @param {{ newId?: () => string, bodies?: Record<string, string> }} [options] `bodies` は
+ *   本文を読んでいないノードのいまの本文（追記するとき）
  * @returns {{ command: any, graph: any, results: any[] }} `command` はまとめた 1 回のコマンド、
  *   `graph` は当てたあとのグラフ（書いてはいない）、`results` は操作ごとの結果
  */
-function planOps(graph, ops, { newId = () => crypto.randomUUID() } = {}) {
+function planOps(graph, ops, { newId = () => crypto.randomUUID(), bodies } = {}) {
   if (!Array.isArray(ops) || ops.length === 0)
     throw new QueryError("USAGE", "操作がありません（ops は 1 件以上の配列）");
   if (ops.length > 1000) throw new QueryError("USAGE", "一度に実行できる操作は 1000 件までです");
@@ -364,7 +442,7 @@ function planOps(graph, ops, { newId = () => crypto.randomUUID() } = {}) {
         }
         return resolveRef(current, text);
       };
-      const { step, result, place } = commandsOf(op, current, ref, aliases, newId);
+      const { step, result, place } = commandsOf(op, current, ref, aliases, newId, bodies);
       for (const command of step) current = executeGraphCommand(current, command, ORIGIN).graph;
       commands.push(...step);
       if (place?.position) {

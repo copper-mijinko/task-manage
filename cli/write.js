@@ -13,6 +13,9 @@ const path = require("path");
 const { planOps, ORIGIN } = require("../core/ops");
 const { requestApp, isAlive } = require("../core/cli-endpoint");
 const { STORE_DIR } = require("../core/store/loader");
+const { absoluteDir } = require("../core/store/body");
+const { safeFileName } = require("../core/store/files");
+const { resolveRef } = require("../core/query");
 
 class WriteError extends Error {
   constructor(code, message, detail = {}) {
@@ -56,16 +59,144 @@ function acquireLock(workspacePath) {
  * @param {any[]} ops
  * @param {{ dryRun?: boolean, actor?: string, reason?: string, dataDirectory: string }} options
  */
-async function applyOps(ctx, ops, { dryRun = false, actor, reason, dataDirectory }) {
+async function applyOps(ctx, ops, options) {
+  /** @type {string[]} この実行で置いたファイル（失敗したら消す） */
+  const placed = [];
+  try {
+    return await applyPrepared(ctx, ops, options, placed);
+  } catch (error) {
+    for (const file of placed) fs.rmSync(file, { force: true });
+    throw error;
+  }
+}
+
+/** 操作の列の前処理で断るとき、何件目かを添える。 */
+function opError(error, index, op) {
+  return new WriteError(
+    error.code ?? "ERROR",
+    `${index + 1} 件目（${op?.op ?? "?"}）: ${error.message}`,
+    { index, ...(error.detail ?? {}) }
+  );
+}
+
+/**
+ * attach の前処理。ファイルをノードのフォルダー（添付は attachments/、画像は assets/）へ
+ * 置き、置いた場所を操作に入れる。--dry-run では置かずに、置く名前だけを決める。
+ */
+async function stageFiles(ctx, op, index, dryRun, placed) {
+  let id;
+  try {
+    if (String(op.node ?? "").startsWith("$"))
+      throw Object.assign(
+        new Error("同じ実行で足すノードには添付できません（先に add を実行する）"),
+        {
+          code: "USAGE",
+        }
+      );
+    id = resolveRef(ctx.graph, op.node);
+  } catch (error) {
+    throw opError(error, index, op);
+  }
+  const location = ctx.loaded.locations.get(id);
+  if (!location || location.memo)
+    throw opError(
+      Object.assign(new Error("このノードには添付できません"), { code: "USAGE" }),
+      index,
+      op
+    );
+  const folder = op.image ? "assets" : "attachments";
+  const dir = path.join(absoluteDir(ctx.workspace.path, location), folder);
+  const sources = [].concat(op.files ?? []).map(String);
+  if (!sources.length)
+    throw opError(
+      Object.assign(new Error("ファイルを指定してください"), { code: "USAGE" }),
+      index,
+      op
+    );
+  const taken = new Set();
+  const files = [];
+  for (const source of sources) {
+    const from = path.resolve(source);
+    let stat;
+    try {
+      stat = fs.statSync(from);
+    } catch {
+      stat = null;
+    }
+    if (!stat?.isFile())
+      throw opError(
+        Object.assign(new Error(`ファイルがありません: ${source}`), { code: "NOT_FOUND" }),
+        index,
+        op
+      );
+    // 画像は本文の Markdown（![](./assets/名前)）で指すので、空白・括弧を名前に残さない。
+    const safe = safeFileName(path.basename(from), "attachment");
+    const name = op.image
+      ? safe.replace(/[\s()[\]<>]+/g, "-").replace(/-+(?=\.[^.]*$)|^-+/g, "") || "image"
+      : safe;
+    const ext = path.extname(name);
+    const stem = name.slice(0, name.length - ext.length) || "attachment";
+    // 同じ名前があれば、アプリと同じく name-2.ext、name-3.ext…
+    let unique = name;
+    for (let n = 2; taken.has(unique) || fs.existsSync(path.join(dir, unique)); n += 1)
+      unique = `${stem}-${n}${ext}`;
+    taken.add(unique);
+    if (!dryRun) {
+      fs.mkdirSync(dir, { recursive: true });
+      const target = path.join(dir, unique);
+      fs.copyFileSync(from, target, fs.constants.COPYFILE_EXCL);
+      placed.push(target);
+    }
+    files.push({ name, relativePath: `./${folder}/${unique}`, size: stat.size, source: from });
+  }
+  return { ...op, node: id, files };
+}
+
+/** 追記する操作のために、本文を読んでいないノードのいまの本文を読む。 */
+async function bodiesFor(ctx, ops) {
+  /** @type {Record<string, string>} */
+  const bodies = {};
+  for (const op of ops) {
+    const appends =
+      (op.op === "set" && op.bodyAppend !== undefined) ||
+      (op.op === "attach" && op.image && op.append);
+    if (!appends || String(op.node ?? "").startsWith("$")) continue;
+    let id;
+    try {
+      id = resolveRef(ctx.graph, op.node);
+    } catch {
+      continue; // planOps が同じ誤りを何件目かつきで返す
+    }
+    if (ctx.graph.nodes[id].bodyLoaded === false && !(id in bodies))
+      bodies[id] = await ctx.bodyOf(id);
+  }
+  return bodies;
+}
+
+/**
+ * @param {any} ctx
+ * @param {any[]} ops
+ * @param {{ dryRun?: boolean, actor?: string, reason?: string, dataDirectory: string }} options
+ * @param {string[]} placed
+ */
+async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDirectory }, placed) {
+  const prepared = [];
+  if (Array.isArray(ops))
+    for (const [index, op] of ops.entries())
+      prepared.push(op?.op === "attach" ? await stageFiles(ctx, op, index, dryRun, placed) : op);
   let plan;
   try {
-    plan = planOps(ctx.graph, ops);
+    plan = planOps(ctx.graph, Array.isArray(ops) ? prepared : ops, {
+      bodies: await bodiesFor(ctx, prepared),
+    });
   } catch (error) {
     throw new WriteError(error.code ?? "ERROR", error.message, error.detail);
   }
   const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
   const base = { workspace: ctx.workspace.path, results: plan.results };
   if (dryRun) return { mode: "dry-run", ...base };
+  // 画像を置いただけ（本文には足さない）なら、グラフは変えない。
+  if (plan.command.commands.length === 0) return { mode: "files", ...base };
 
   let response;
   try {

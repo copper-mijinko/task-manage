@@ -29,7 +29,7 @@ Electron アプリ全体を起動して確認する。
 | --- | --- |
 | `core-boundary.test.js` | `core/`・`cli/` の依存の境界：Electron やアプリ側（`electron/`・`src/`）を読み込まず、Node の標準モジュールと許可したパッケージ（`marked`）と `core/`・`cli/` の中だけを使うこと |
 | `cli.test.js` | `cli/tm.js`・`core/query/`・`core/paths.js`：読むコマンド（info・find・show・children・parents・tree・path・tags）の出力、find の場所（複数・除外）・項目（--match・"…"）・日付の範囲と空の項目・`active`、`--body` と打ち切りの warning、tree の `--depth all`・`--with`、ノードの指し方（id・別名・経路）と候補が複数のときの `AMBIGUOUS`、終了コード、`--ndjson`・`--pretty`、登録済みのワークスペースだけを扱うこと、読むだけでファイルを変えないこと、設定の置き場所の順 |
-| `cli-write.test.js` | `core/ops/`・`cli/write.js`・`core/cli-endpoint.js`・`electron/cli-bridge.js`：書く操作のコマンドへの変換（既定の置き場所・別名・移動元が複数のときの候補・並び順の振り直しとアーカイブした兄弟を動かさないこと・アーカイブから戻す・断るもの：循環・重複・最後の親・Inbox）、添付の一覧・子と親の並び順とアーカイブ・木のアーカイブの印、渡したグラフを変えないこと、エンジンの `cli` の扱い（id の指定・循環・`null` で外す）、直接書くときの履歴（誰が・なぜ）・`--dry-run`・`apply` の 1 回の元に戻す・途中で断られたら書かない・書き込み中の印、アプリが起動していればアプリへ渡すこと、通り道の合言葉・権限・起動していないときの扱い、アプリが受け取るコマンドの種類 |
+| `cli-write.test.js` | `core/ops/`・`cli/write.js`・`core/cli-endpoint.js`・`electron/cli-bridge.js`：書く操作のコマンドへの変換（既定の置き場所・別名・移動元が複数のときの候補・並び順の振り直しとアーカイブした兄弟を動かさないこと・アーカイブから戻す・添付（attach、画像として本文へ、名前の重なり、断られたら写したファイルを消す）・本文の追記・断るもの：循環・重複・最後の親・Inbox）、添付の一覧・子と親の並び順とアーカイブ・木のアーカイブの印、渡したグラフを変えないこと、エンジンの `cli` の扱い（id の指定・循環・`null` で外す）、直接書くときの履歴（誰が・なぜ）・`--dry-run`・`apply` の 1 回の元に戻す・途中で断られたら書かない・書き込み中の印、アプリが起動していればアプリへ渡すこと、通り道の合言葉・権限・起動していないときの扱い、アプリが受け取るコマンドの種類 |
 | `workspace-graph-engine.test.js` | `core/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
 | `markdown-format.test.js` | `core/store/frontmatter.js` / `node-file.js`：frontmatter とノードのファイルの往復（親の並び順・辺のアーカイブ・本文に水平線・未知のキーの保持・誤った値の扱い） |
 | `markdown-loader.test.js` | `core/store/loader.js`：フォルダーからグラフの組み立てと読み込み時の修復（id の重複・親の欠落・到達不能・旧メモ・旧形式の各書き方） |

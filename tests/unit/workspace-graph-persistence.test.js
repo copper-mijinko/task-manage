@@ -650,6 +650,30 @@ describe("workspace graph persistence", () => {
       ).resolves.toMatch(/note-3\.txt$/);
     });
 
+    it("resolves image references that arrive URL-encoded (non-ASCII names), but never outside the node folder", async () => {
+      projectFixture(tempDir);
+      await graphStore.readWorkspaceGraph(tempDir);
+      const saved = await graphStore.saveNodeAsset(
+        tempDir,
+        "task-a",
+        "構成図.png",
+        Buffer.from("png"),
+        "image"
+      );
+      expect(saved.relativePath).toBe("./assets/構成図.png");
+      // Markdown の表示では、本文の ![](./assets/構成図.png) は URL の形で届く。
+      await expect(
+        graphStore.resolveNodeAsset(tempDir, "task-a", encodeURI(saved.relativePath))
+      ).resolves.toMatch(/構成図\.png$/);
+      await expect(
+        graphStore.resolveNodeAsset(tempDir, "task-a", saved.relativePath)
+      ).resolves.toMatch(/構成図\.png$/);
+      // 戻した結果がフォルダーの外を指すものは断る。
+      await expect(
+        graphStore.resolveNodeAsset(tempDir, "task-a", "./assets/%2e%2e/%2e%2e/x.png")
+      ).rejects.toThrow();
+    });
+
     it("gives the node's attachment folder, creating it when it does not exist yet", async () => {
       projectFixture(tempDir);
       await graphStore.readWorkspaceGraph(tempDir);

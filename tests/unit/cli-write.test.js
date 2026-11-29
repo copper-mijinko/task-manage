@@ -500,6 +500,70 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     expect((await tm(["children", "営業"])).json().map((item) => item.id)).toEqual(["t4", "t1"]);
   });
 
+  it("attach はノードの attachments/ へ写して添付の一覧に足す（1 回の元に戻す）。同じ名前は name-2", async () => {
+    const source = path.join(base, "提案書.pdf");
+    fs.writeFileSync(source, "pdf");
+    const dry = await tm(["attach", "t1", source, "--dry-run"]);
+    expect(dry.json().results[0].files).toEqual(["./attachments/提案書.pdf"]);
+    expect(fs.existsSync(path.join(workspace, "p1", "t1", "attachments"))).toBe(false);
+    const result = await tm(["attach", "t1", source, source, "--actor", "Claude"]);
+    expect(result.code).toBe(EXIT.OK);
+    expect(
+      reload().nodes.t1.attachments.map((item) => [item.name, item.relativePath, item.size])
+    ).toEqual([
+      ["提案書.pdf", "./attachments/提案書.pdf", 3],
+      ["提案書.pdf", "./attachments/提案書-2.pdf", 3],
+    ]);
+    expect(
+      fs.readFileSync(path.join(workspace, "p1", "t1", "attachments", "提案書-2.pdf"), "utf8")
+    ).toBe("pdf");
+    expect((await tm(["log"])).json()[0]).toMatchObject({ actor: "Claude", nodes: 1 });
+  });
+
+  it("attach --image は assets/ へ置いて本文の参照を返し、--append で本文の末尾に足す", async () => {
+    const source = path.join(base, "画面 (1).png");
+    fs.writeFileSync(source, "png");
+    const placed = await tm(["attach", "t1", source, "--image"]);
+    expect(placed.json()).toMatchObject({
+      mode: "files",
+      results: [{ op: "attach", markdown: ["![画面-1](./assets/画面-1.png)"] }],
+    });
+    expect(fs.existsSync(path.join(workspace, "p1", "t1", "assets", "画面-1.png"))).toBe(true);
+    await tm(["set", "t1", "--body", "前の本文"]);
+    expect((await tm(["attach", "t1", source, "--image", "--append"])).code).toBe(EXIT.OK);
+    expect((await tm(["show", "t1", "--body"])).json().body).toBe(
+      "前の本文\n\n![画面-1](./assets/画面-1-2.png)"
+    );
+    expect((await tm(["attach", "t1", source, "--append"])).code).toBe(EXIT.USAGE);
+  });
+
+  it("set --append は本文の末尾に段落として足す", async () => {
+    await tm(["set", "t1", "--body", "一行目\n"]);
+    expect((await tm(["set", "t1", "--append", "## 追記"])).code).toBe(EXIT.OK);
+    expect((await tm(["show", "t1", "--body"])).json().body).toBe("一行目\n\n## 追記");
+    const file = path.join(base, "append.md");
+    fs.writeFileSync(file, "- a\n- b");
+    await tm(["set", "t1", "--append-file", file]);
+    expect((await tm(["show", "t1", "--body"])).json().body).toBe("一行目\n\n## 追記\n\n- a\n- b");
+    expect((await tm(["set", "t1", "--body", "x", "--append", "y"])).code).toBe(EXIT.USAGE);
+  });
+
+  it("attach の誤り（ファイルが無い・同じ実行で足すノード）は何も置かずに断る", async () => {
+    expect((await tm(["attach", "t1", path.join(base, "無い.pdf")])).code).toBe(EXIT.NOT_FOUND);
+    const source = path.join(base, "a.pdf");
+    fs.writeFileSync(source, "x");
+    const plan = [
+      { op: "attach", node: "t1", files: [source] },
+      { op: "link", node: "開発", to: "開発/認証" },
+    ];
+    expect((await tm(["apply", JSON.stringify(plan)])).code).toBe(EXIT.CONFLICT);
+    // 循環で断られたので、置いたファイルも消える。
+    expect(fs.existsSync(path.join(workspace, "p1", "t1", "attachments", "a.pdf"))).toBe(false);
+    expect(
+      (await tm(["apply", JSON.stringify([{ op: "attach", node: "$x", files: [source] }])])).code
+    ).toBe(EXIT.USAGE);
+  });
+
   it("ほかの tm が書き込み中なら断り、落ちた tm の印は片付けて進む", async () => {
     const lock = path.join(workspace, ".task-manage", "cli.lock");
     fs.mkdirSync(path.dirname(lock), { recursive: true });

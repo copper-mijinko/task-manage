@@ -520,10 +520,32 @@ async function resolveNodeAsset(workspacePath, nodeId, relativePath) {
     return { location: state.locations.get(nodeId) };
   });
   if (!location) throw new Error("Unknown node");
-  const normalized = String(relativePath || "")
-    .replace(/\\/g, "/")
-    .replace(/^\.\//, "");
   const base = path.resolve(absolute(workspacePath, location));
+  const raw = String(relativePath || "");
+  // 本文の画像の参照は、Markdown の表示で URL の形（%E6%A7… や %20）になって届く。
+  // まずそのままの名前で探し、無ければ戻した名前で探す（ファイル名に % を含むものもあるため）。
+  const candidates = [raw];
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded !== raw) candidates.push(decoded);
+  } catch {
+    // % の後が URL の形でない（そのままの名前で探す）
+  }
+  let lastError;
+  for (const candidate of candidates) {
+    try {
+      return await resolveInside(base, candidate);
+    } catch (error) {
+      lastError = error;
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  throw lastError;
+}
+
+/** ノードのフォルダーの assets/・attachments/ の中のファイルだけを返す。 */
+async function resolveInside(base, relativePath) {
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\.\//, "");
   const resolved = path.resolve(base, normalized);
   const inside = ["assets", "attachments"].some((folder) =>
     resolved.startsWith(path.join(base, folder) + path.sep)

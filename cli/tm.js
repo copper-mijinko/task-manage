@@ -55,6 +55,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
                                           全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
      tm find --status active --due-before today    期限切れ など、条件で拾う
      → move・link・unlink・order・set・tag・archive・restore
+  添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
+  ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
   失敗したら標準エラーの JSON を読み、id で指し直す（下の「エラー」）。
   1 回の apply は全部が通るか、何も書かないか。直したら同じファイルでもう一度実行してよい
 
@@ -104,7 +106,14 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   tag <ノード> +<タグ> -<タグ>  タグを足す・外す
   done <ノード>...          完了にする
   set <ノード>              項目を変える: --name --status --start --due --tags a,b（置き換え）
-                            --body / --body-file（本文の置き換え）。none で値を外す
+                            --body / --body-file（本文の置き換え）
+                            --append / --append-file（本文の末尾に段落として足す）。none で値を外す
+                            （複数行の本文は --body-file・--append-file か apply の JSON で渡す。
+                            シェルの引数の \\n は改行にならない）
+  attach <ノード> <ファイル>...  ファイルを添付する（ノードの添付の一覧に足す）。
+                            利用者が明示的に頼んだときだけ使う
+      --image               添付ではなく本文の画像として置く（assets/ へ。本文の参照を返す）
+      --append              --image と一緒に。本文の末尾に画像を足す
   archive <ノード> [--from <親>]  アーカイブ（--from はその親の下だけ）
   restore <ノード> [--from <親>]  アーカイブから戻す
   apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
@@ -124,8 +133,18 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   {"op":"set", "node":…, "name"?, "status"?, "start"?, "due"?, "tags"?:[…], "body"?}
   {"op":"archive", "node":…, "from"?:…}
   {"op":"restore", "node":…, "from"?:…}
+  {"op":"set", …, "bodyAppend":"本文の末尾に足す文"}            （body と一緒には使えない）
+  {"op":"attach", "node":…, "files":["ファイルのパス", …], "image"?:true, "append"?:true}
+                            （同じ実行で add するノードには添付できない。先に add を実行する）
   "as" で付けた別名は、後の操作で "$別名" と指せる（足したノードの下に足す など）。
   操作は順に当てる。後の操作は前の操作の結果を見る
+
+■ 本文
+  Markdown で書く（見出し・箇条書き・チェックリスト - [ ]・表・コードなど）。
+  画像: 先に tm attach <ノード> <画像> --image で置き、返る参照 ![説明](./assets/名前) を書く
+        （--append なら本文の末尾に足すところまで行う）。外部の URL の画像も ![](https://…) で書ける
+  ほかのノードへのリンク: [[名前]]、名前が重なるときは [[親の名前/名前]]
+  リッチテキスト（format: quill）のノードの本文は、CLI では読めるが変えられない
 
 ■ 値
   ノード    id（推奨）・root・inbox・knowledge・名前・「親/子」の経路（上の方は省ける）
@@ -139,7 +158,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   --fields id,name,… で項目を絞る（find・children）
   要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
   status・tags・start・due・created・archived・kind（inbox / knowledge）
-  書く操作: {"mode": "app" | "direct" | "dry-run", "results": [{"op","id","name",…}]}
+  書く操作: {"mode": "app" | "direct" | "dry-run" | "files", "results": [{"op","id","name",…}]}
+            （attach --image は results に markdown（本文に書く参照）。files は画像を置いただけ）
 
 ■ エラー（標準エラーに 1 行の JSON）
   {"error": {"code", "message", "candidates"?: [{"id","path"}], "index"?: 何件目（0 から）}}
@@ -185,7 +205,12 @@ function parseArgs(argv, flags) {
 
 const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run", "first", "last"]);
 /** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
-const COMMAND_FLAGS = { show: ["body"], find: ["body"], children: ["body"] };
+const COMMAND_FLAGS = {
+  show: ["body"],
+  find: ["body"],
+  children: ["body"],
+  attach: ["image", "append"],
+};
 const list = (value) =>
   value === undefined
     ? []
@@ -340,6 +365,10 @@ function fieldOptions(options, io) {
   if (tags !== undefined) fields.tags = list(tags);
   const body = bodyOption(options, io);
   if (body !== undefined) fields.body = body;
+  if (options["append-file"] !== undefined) {
+    const file = String(options["append-file"]);
+    fields.bodyAppend = file === "-" ? io.readStdin() : fs.readFileSync(path.resolve(file), "utf8");
+  } else if (options.append !== undefined) fields.bodyAppend = String(options.append);
   return fields;
 }
 
@@ -660,6 +689,17 @@ const commands = {
     return write(ctx, options, [op]);
   },
 
+  attach(args, options, ctx) {
+    const [node, ...files] = args;
+    required([node], "ノード");
+    if (!files.length) throw new CliError("USAGE", "添付するファイルを指定してください");
+    if (options.append && !options.image)
+      throw new CliError("USAGE", "--append は --image と一緒に使います（本文の末尾に画像を足す）");
+    return write(ctx, options, [
+      { op: "attach", node, files, image: Boolean(options.image), append: Boolean(options.append) },
+    ]);
+  },
+
   archive(args, options, ctx) {
     /** @type {Record<string, any>} */
     const op = { op: "archive", node: required(args, "ノード") };
@@ -704,9 +744,13 @@ function pretty(value) {
     const head = {
       "dry-run": "書かずに確かめました（--dry-run）",
       app: "アプリに渡して実行しました",
+      files: "ファイルを置きました（本文には書いていません。markdown を本文に書く）",
       direct: "ワークスペースに書きました",
     }[value.mode];
-    const lines = value.results.map((item) => `  ${item.op}  ${item.name ?? ""}  ${item.id}`);
+    const lines = value.results.flatMap((item) => [
+      `  ${item.op}  ${item.name ?? ""}  ${item.id}`,
+      ...(item.markdown ?? []).map((text) => `    ${text}`),
+    ]);
     return [head, ...lines, ...(value.undo ? [value.undo] : [])].join("\n");
   }
   if (value && Array.isArray(value.children) && "id" in value && !("path" in value)) {
