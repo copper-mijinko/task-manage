@@ -75,11 +75,12 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
       --in <ノード>         そのノードの下（複数指定はどれかの下）。--depth <n> で深さまで
       --not-in <ノード>     そのノードと、その下を除く（ほかの親の下にもあっても除く）
       --due-after / --due-before / --start-after / --start-before /
-      --created-after / --created-before <日付>
-                            日付の範囲（両端を含む。その日付が無いものは除く）
+      --created-after / --created-before / --completed-after / --completed-before <日付>
+                            日付の範囲（両端を含む。その日付が無いものは除く。作成・完了は
+                            日時で記録していて、日付の部分で比べる）
       --without due,start,status,tags  その項目が空のものだけ
       --archived            アーカイブ済みも含める
-      --sort name|created|due  名前順（既定）・作成日の新しい順・期限の近い順
+      --sort name|created|completed|due  名前順（既定）・作成の新しい順・完了の新しい順・期限の近い順
       --limit <n>           件数（既定 50。打ち切ったときは標準エラーに warning）
       --body [--body-max <文字数>]  本文も返す
   show <ノード> [--body]    1 件。添付の一覧（attachments）つき
@@ -89,7 +90,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   tree [<ノード>] [--depth <n> | all] [--archived]
                             階層（既定はルートから深さ 3）。id・name・status だけ。
                             more は畳んだ子の数、cycle は循環、repeat は多親で 2 か所目（中身は最初の所）
-      --with tags,due,start,created,parents,attachments,path,body  各ノードに項目を足す
+      --with tags,due,start,created,completed,parents,attachments,path,body  各ノードに項目を足す
       --body-max <文字数>   本文を切る
   path <ノード>             ルートからの名前の経路
   attachments <ノード>      添付（name・size・path（絶対パス）・exists）
@@ -164,7 +165,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   標準出力に JSON（既定）。--ndjson は 1 行 1 件、--pretty は人が読む形。
   --fields id,name,… で項目を絞る（find・children）
   要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
-  status・tags・start・due・created・archived・kind（inbox / knowledge）
+  status・tags・start・due・created（作成の日時）・completed（完了にした日時）・archived・
+  kind（inbox / knowledge）
   書く操作: {"mode": "app" | "direct" | "dry-run" | "files", "results": [{"op","id","name",…}]}
             （attach --image は results に markdown（本文に書く参照）。files は画像を置いただけ）
 
@@ -476,7 +478,7 @@ const commands = {
       throw new CliError("USAGE", "--without は due・start・status・tags の組み合わせです");
     /** @type {Record<string, { after?: string, before?: string }>} */
     const dates = {};
-    for (const field of ["due", "start", "created"])
+    for (const field of ["due", "start", "created", "completed"])
       for (const side of ["after", "before"]) {
         const value = options[`${field}-${side}`];
         if (value === undefined) continue;
@@ -498,8 +500,8 @@ const commands = {
       sort: options.sort,
       limit: integer(options.limit, "limit") ?? 50,
     };
-    if (filter.sort && !["name", "created", "due"].includes(filter.sort))
-      throw new CliError("USAGE", "--sort は name・created・due のどれかです");
+    if (filter.sort && !["name", "created", "completed", "due"].includes(filter.sort))
+      throw new CliError("USAGE", "--sort は name・created・completed・due のどれかです");
     let bodies;
     if (text.trim() && (!match.length || match.includes("body"))) {
       // 本文まで探す。名前やタグで決まらないノードだけ、本文を読む。
@@ -588,7 +590,17 @@ const commands = {
     const tree = query.treeOf(ctx.graph, id, { depth, archived: Boolean(options.archived) });
     // --with で、各ノードに要約の項目（と本文）を足す。全体を 1 回で読むため。
     const extra = list(options.with);
-    const allowed = ["tags", "start", "due", "created", "parents", "attachments", "path", "body"];
+    const allowed = [
+      "tags",
+      "start",
+      "due",
+      "created",
+      "completed",
+      "parents",
+      "attachments",
+      "path",
+      "body",
+    ];
     if (extra.some((key) => !allowed.includes(key)))
       throw new CliError("USAGE", `--with は ${allowed.join("・")} の組み合わせです`);
     if (!extra.length) return tree;

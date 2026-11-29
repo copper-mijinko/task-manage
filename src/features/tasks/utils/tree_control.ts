@@ -31,8 +31,10 @@ export interface TreeNodeData {
   status: NodeStatus;
   "start date": `${string}-${string}-${string}` | undefined;
   "due date": `${string}-${string}-${string}` | undefined;
-  /** 作成日（YYYY-MM-DD）。表示と並べ替えだけに使う。 */
+  /** 作成の日時（以前の版は日付だけ）。表示と並べ替えだけに使う。 */
   created?: string;
+  /** 完了にした日時（完了のときだけ）。 */
+  completed?: string;
   /**
    * ノード本文。「1 つのメモ ＝ 1 つのノード」なので 1 つだけ持つ。
    * 複数の記録はタブではなく子ノードで表す。

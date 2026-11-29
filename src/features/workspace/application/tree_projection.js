@@ -27,8 +27,10 @@ export function projectTreeGrid(graph, rootId, bodies) {
         status: node.status ?? "",
         "start date": node.startDate,
         "due date": node.dueDate,
-        // 作成日（YYYY-MM-DD）。いつ入れたかで並べ替えて取り出せるよう、列に出せる。
+        // 作成の日時（以前の版は日付だけ）。いつ入れたかで並べ替えて取り出せるよう、列に出せる。
         created: node.createdAt,
+        // 完了にした日時（完了のときだけ）。
+        completed: node.completedAt,
         // グラフの値をそのまま渡す（下流では書き換えない）。深く複製すると、
         // 変更のたびに全ノードの本文と添付を写すことになる。
         body: read ? read.body : node.body,

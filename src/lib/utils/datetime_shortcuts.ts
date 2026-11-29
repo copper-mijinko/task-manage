@@ -25,10 +25,24 @@ export function formatDate(now: Date, format: DateFormat): string {
  * そのまま返す。一覧と詳細で同じ日付の表記がそろうよう、表示はすべてこれを通す。
  */
 export function formatDateValue(value: string | null | undefined, format: DateFormat): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? "").trim());
+  // 作成・完了の日時（2026-11-29T10:42:05+09:00）は、日付の部分を出す。
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}.*)?$/.exec(String(value ?? "").trim());
   if (!match) return value ? String(value) : "";
   const [, y, m, d] = match;
   return formatDate(new Date(Number(y), Number(m) - 1, Number(d)), format);
+}
+
+/**
+ * 作成・完了の日時を、設定の書式で日付と時刻にする（時刻はファイルに書いた場所の時刻のまま）。
+ * 日付だけの値（以前の版の作成日）は日付だけを出す。
+ */
+export function formatDateTimeValue(value: string | null | undefined, format: DateFormat): string {
+  const text = String(value ?? "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(text);
+  if (!match) return formatDateValue(text, format);
+  const [, y, m, d, h, mi] = match;
+  const at = new Date(Number(y), Number(m) - 1, Number(d), Number(h), Number(mi));
+  return `${formatDate(at, format)} ${formatTime(at, format)}`;
 }
 
 export function formatTime(now: Date, format: DateFormat): string {

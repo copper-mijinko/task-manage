@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { localTimestamp, normalizeTimestamp } = require("./time");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -211,7 +212,9 @@ function executeGraphCommand(input, command, origin = "graph") {
             : nextOrder(graph, command.parentId),
         },
       ],
-      createdAt: supplied.createdAt || new Date().toISOString().slice(0, 10),
+      // 作成の日時（その場所の時刻とずれ）。完了で作ったなら完了の日時も。
+      createdAt: supplied.createdAt || localTimestamp(),
+      ...(supplied.status === "Completed" ? { completedAt: localTimestamp() } : {}),
     };
     selectedNodeIds.push(id);
   } else if (command.type === "set-knowledge") {
@@ -256,6 +259,12 @@ function executeGraphCommand(input, command, origin = "graph") {
       throw new Error("Structural fields require a graph command");
     }
     const updated = { ...node, ...clone(command.changes), id: command.nodeId };
+    // 完了の日時: 完了になったときに記録し、完了でなくなったら外す（元に戻すと戻る）。
+    if ("status" in command.changes) {
+      if (updated.status === "Completed" && node.status !== "Completed")
+        updated.completedAt = localTimestamp();
+      else if (updated.status !== "Completed") delete updated.completedAt;
+    }
     // `null` は値を外す（JSON で送る CLI は `undefined` を送れない）。
     for (const key of ["status", "startDate", "dueDate", "archivedAt"])
       if (updated[key] === null) delete updated[key];
@@ -478,7 +487,13 @@ function validateGraph(graph, onlyIds) {
       throw new Error(`Invalid node record: ${recordId}`);
     }
     if (!statuses.has(node.status)) throw new Error(`Invalid node status: ${node.status}`);
-    if (!validDate(node.startDate) || !validDate(node.dueDate) || !validDate(node.createdAt)) {
+    const validStamp = (value) => value === undefined || normalizeTimestamp(value) === value;
+    if (
+      !validDate(node.startDate) ||
+      !validDate(node.dueDate) ||
+      !validStamp(node.createdAt) ||
+      !validStamp(node.completedAt)
+    ) {
       throw new Error(`Invalid node date: ${recordId}`);
     }
     if (node.startDate && node.dueDate && node.startDate > node.dueDate)

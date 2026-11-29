@@ -30,6 +30,7 @@ const {
   validateGraph,
 } = require("../workspace-graph-engine");
 const { parseNodeFile } = require("./node-file");
+const { localDate } = require("../time");
 const { hasCompleteFrontmatter, parseFrontmatter, splitFrontmatterRaw } = require("./frontmatter");
 
 const STORE_DIR = ".task-manage";
@@ -430,8 +431,9 @@ function gatherWorkspaceSync(workspacePath) {
   };
 }
 
+/** 作成日の無いノードに入れる日付（その場所の今日）。 */
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return localDate();
 }
 
 /**

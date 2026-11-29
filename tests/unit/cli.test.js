@@ -61,7 +61,12 @@ beforeAll(() => {
       node("p1", "営業", ["root"]),
       node("p2", "開発", ["root"]),
       node("t1", "見積書を送る", ["p1"], { status: "Open", body: "A社に見積もりを送る" }),
-      node("t2", "認証", ["p2"], { status: "Completed", tags: ["sec"], createdAt: "2026-11-05" }),
+      node("t2", "認証", ["p2"], {
+        status: "Completed",
+        tags: ["sec"],
+        createdAt: "2026-11-05",
+        completedAt: "2026-11-20T18:30:00+09:00",
+      }),
       node("t3", "認証", ["p1"], { body: "営業の認証の手順" }),
       node("t4", "ログイン画面", ["t2", "p1"], { dueDate: "2026-12-01" }),
       node("t5", "古い案", ["p2"], { archived: true }),
@@ -180,6 +185,16 @@ describe("tm（読むコマンド）", () => {
     expect(await ids("--status", "open")).toEqual(["t1"]);
     expect(await ids("--status", "active")).toEqual(["t1"]);
     expect(await ids("--status", "未完了,完了")).toEqual(["t1", "t2"]);
+  });
+
+  it("完了の日時を返し、完了日の範囲・新しい順で探せる", async () => {
+    expect((await tm("show", "t2")).json().completed).toBe("2026-11-20T18:30:00+09:00");
+    const ids = async (...argv) => (await tm("find", ...argv)).json().map((item) => item.id);
+    expect(
+      await ids("--completed-after", "2026-11-20", "--completed-before", "2026-11-20")
+    ).toEqual(["t2"]);
+    expect(await ids("--completed-after", "2026-11-21")).toEqual([]);
+    expect((await ids("--sort", "completed"))[0]).toBe("t2");
   });
 
   it("tags は使われているタグと件数、info は登録済みのワークスペースを返す", async () => {

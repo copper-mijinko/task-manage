@@ -30,7 +30,7 @@
   import { nodePathLabels } from "@features/tasks/utils/node_search";
   import { normalizeTagList } from "@lib/utils/tags";
   import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
-  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import { formatDateTimeValue, formatDateValue } from "@lib/utils/datetime_shortcuts";
   import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
@@ -825,6 +825,17 @@
                 </div>{/if}
             </div>
           </div>
+          {#if node.data["created"] || node.data["completed"]}
+            <!-- 自動で記録される日時（入力しない）。 -->
+            <p class="detail-record" aria-label="記録">
+              {#if node.data["created"]}<span
+                  >作成 {formatDateTimeValue(node.data["created"], $date_time_format)}</span
+                >{/if}
+              {#if node.data["completed"]}<span
+                  >完了 {formatDateTimeValue(node.data["completed"], $date_time_format)}</span
+                >{/if}
+            </p>
+          {/if}
           {#if !isProjectRoot}
             <section class="parent-context" aria-label="所属する場所">
               <h3>所属する場所</h3>
@@ -1310,6 +1321,15 @@
     font-weight: 600;
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Primary-main) 30%, transparent);
   }
+  .detail-record {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 8px 0 0;
+    color: var(--theme-color-Sub-main);
+    font-size: var(--font-label-sm);
+  }
+
   .overview-actions {
     display: flex;
     justify-content: flex-end;

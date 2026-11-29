@@ -63,7 +63,10 @@ export interface WorkspaceTask {
   /** Tags on the task itself. Persisted in `_index.md` / `_project.md` frontmatter. */
   tags?: string[];
   attachments?: WorkspaceAttachment[];
-  createdAt: string; // YYYY-MM-DD
+  /** 作成の日時（`2026-11-29T10:42:05+09:00`）。以前の版は日付だけ（`YYYY-MM-DD`）。 */
+  createdAt: string;
+  /** 完了にした日時（完了のときだけ。完了でなくなると消える）。 */
+  completedAt?: string;
   /**
    * ルートノード（プロジェクト自身）の、ワークスペース内での並び順。
    * 通常ノードの並び順は `parents[].order` に持つ。

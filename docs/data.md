@@ -115,7 +115,8 @@ attachments:
 | `start` / `due` | `YYYY-MM-DD`。両方あるときは `start <= due` |
 | `parents` | 親への辺の配列（§ 3.3）。短縮形 `- <親ID>` も読む |
 | `tags` | タグ。前後の空白・先頭の `#` を落とし、大文字小文字を無視して重複排除する。`tags: [a, b]` やカンマ区切りも読む |
-| `created` | 作成日 `YYYY-MM-DD`（旧形式の `createdAt:` も読む） |
+| `created` | 作成の日時。その場所の時刻と UTC からのずれで書く（`2026-11-29T10:42:05+09:00`）。以前の版の日付だけ（`YYYY-MM-DD`）と、旧形式の `createdAt:` も読む。作成のときにアプリ（エンジン）が自動で入れる |
+| `completed` | 完了にした日時（書き方は `created` と同じ）。ステータスが「完了」のノードにだけ書く。完了にしたときに自動で入り、完了でなくなると消える（元に戻すと戻る）。キャンセルには付けない |
 | `archived` / `archived_at` | ノードごとのアーカイブ（子孫へは伝播しない） |
 | `format` | 本文の形式。`quill` のときだけ書く（既定は markdown。§ 6） |
 | `kind` | Inbox のノードにだけ `inbox`、ナレッジの置き場所のノードにだけ `knowledge`（どちらもワークスペースに 1 つ。アプリでは `graph.inboxId` / `graph.knowledgeId`） |
