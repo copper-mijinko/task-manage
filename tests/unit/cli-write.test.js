@@ -287,6 +287,24 @@ describe("planOps（CLI の操作 → グラフのコマンド）", () => {
   });
 });
 
+describe("treeOf", () => {
+  it("多親のノードは最初の場所だけ中身を出し、ほかの場所では repeat にする", () => {
+    const { treeOf } = require("../../core/query/index.js");
+    const graph = memoryGraph();
+    graph.nodes.t2.parents.push({ id: "p1", order: 5 });
+    const tree = treeOf(graph, "root", { depth: Infinity });
+    const sales = tree.children.find((item) => item.id === "p1");
+    const dev = tree.children.find((item) => item.id === "p2");
+    const first = dev.children.find((item) => item.id === "t2");
+    const second = sales.children.find((item) => item.id === "t2");
+    // ルートの子の並びで先に出る方が中身を持つ。
+    const [full, repeated] =
+      tree.children.indexOf(sales) < tree.children.indexOf(dev) ? [second, first] : [first, second];
+    expect(full.children.map((item) => item.id)).toEqual(["t4"]);
+    expect(repeated).toMatchObject({ repeat: true, children: [] });
+  });
+});
+
 describe("エンジン（CLI の origin）", () => {
   it("create-node は渡された id を使い、形の違う id・既にある id は断る", () => {
     const id = "00000000-0000-4000-8000-000000000099";
@@ -405,6 +423,15 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     await workspaceGraph.whenIdle();
     expect(Object.keys(reload().nodes)).toHaveLength(7);
     expect(reload().nodes.t1.status).toBe("Open");
+  });
+
+  it("apply は JSON をそのまま引数で受け取れる。set の結果は指定に使う名前で返す", async () => {
+    const result = await tm([
+      "apply",
+      '[{"op":"set","node":"t1","due":"2026-12-01","start":"2026-11-30"}]',
+      "--dry-run",
+    ]);
+    expect(result.json().results[0].changes).toEqual(["start", "due"]);
   });
 
   it("途中の操作が断られたら、何も書かない", async () => {

@@ -125,6 +125,86 @@ describe("tm（読むコマンド）", () => {
     ]);
   });
 
+  it("find の場所: --in は複数（どれかの下）、--not-in はそのノードと下を除く（多親でも）", async () => {
+    const ids = async (...argv) => (await tm("find", ...argv)).json().map((item) => item.id);
+    expect(await ids("--in", "営業", "--in", "開発", "--depth", "1")).toEqual([
+      "t4",
+      "t1",
+      "t2",
+      "t3",
+    ]);
+    expect(await ids("--in", "営業,開発/認証")).toEqual(["t4", "t1", "t3"]);
+    // t4 は営業の下にもあるが、開発の下にもあるので除く。
+    expect(await ids("--not-in", "開発", "--not-in", "inbox")).toEqual(["p1", "t1", "t3"]);
+  });
+
+  it('find の項目: --match で名前・タグ・本文を選び、"…" で空白を含む語を探す', async () => {
+    const ids = async (...argv) => (await tm("find", ...argv)).json().map((item) => item.id);
+    expect(await ids("認証", "--match", "body")).toEqual(["t3"]);
+    expect(await ids("認証", "--match", "name")).toEqual(["t2", "t3"]);
+    expect(await ids("sec", "--match", "name,body")).toEqual([]);
+    expect(await ids("sec", "--match", "tags")).toEqual(["t2"]);
+    expect(await ids('"認証の 手順"')).toEqual([]);
+    expect(await ids('"認証の手順"')).toEqual(["t3"]);
+    expect((await tm("find", "x", "--match", "title")).code).toBe(EXIT.USAGE);
+  });
+
+  it("find の日付: 範囲（両端を含む）と空の項目、today・+7d", async () => {
+    const ids = async (...argv) => (await tm("find", ...argv)).json().map((item) => item.id);
+    expect(await ids("--due-after", "2026-12-01", "--due-before", "2026/12/01")).toEqual(["t4"]);
+    expect(await ids("--due-after", "2026-12-02")).toEqual([]);
+    expect(await ids("--created-after", "2026-11-05")).toEqual(["t2"]);
+    expect(await ids("--created-before", "2026-11-04", "--in", "開発")).toEqual(["t4"]);
+    expect(await ids("--without", "status,tags", "--in", "営業")).toEqual(["t4", "t3"]);
+    expect(await ids("--due-before", "today", "--created-after", "2026-11-05")).toEqual([]);
+    expect((await tm("find", "--due-before", "+7d")).code).toBe(EXIT.OK);
+    expect((await tm("find", "--due-before", "12/1")).code).toBe(EXIT.USAGE);
+    expect((await tm("find", "--without", "name")).code).toBe(EXIT.USAGE);
+  });
+
+  it("--body で本文つき（find・children）、--body-max で切る。件数で打ち切ったら warning", async () => {
+    const found = (await tm("find", "見積", "--body", "--fields", "id,body")).json();
+    expect(found).toEqual([{ id: "t1", body: expect.stringContaining("A社に見積もりを送る") }]);
+    const children = (
+      await tm("children", "営業", "--body", "--body-max", "3", "--fields", "id,body")
+    ).json();
+    expect(children).toContainEqual({ id: "t3", body: "営業の…" });
+    const limited = await tm("find", "--limit", "2");
+    expect(limited.json()).toHaveLength(2);
+    expect(JSON.parse(limited.err).warning).toContain("2 件で打ち切りました");
+    expect((await tm("find", "--limit", "50")).err).toBe("");
+  });
+
+  it("--status active は終わっていないもの全部、open は未着手だけ", async () => {
+    const ids = async (...argv) => (await tm("find", ...argv)).json().map((item) => item.id);
+    expect(await ids("--status", "open")).toEqual(["t1"]);
+    expect(await ids("--status", "active")).toEqual(["t1"]);
+    expect(await ids("--status", "未完了,完了")).toEqual(["t1", "t2"]);
+  });
+
+  it("tags は使われているタグと件数、info は登録済みのワークスペースを返す", async () => {
+    expect((await tm("tags")).json()).toEqual([{ tag: "sec", count: 1 }]);
+    expect((await tm("info")).json().workspaces).toEqual([
+      { label: "テスト", path: workspace, active: true },
+    ]);
+  });
+
+  it("tree --depth all は全体、--with は各ノードに項目を足し、多親は 2 か所目を repeat にする", async () => {
+    const tree = (await tm("tree", "--depth", "all", "--with", "tags,parents,body")).json();
+    const flat = [];
+    const walk = (item) => {
+      flat.push(item);
+      item.children.forEach(walk);
+    };
+    walk(tree);
+    const t2 = flat.filter((item) => item.id === "t2");
+    expect(t2).toHaveLength(1);
+    expect(t2[0]).toMatchObject({ tags: ["sec"], parents: [{ id: "p2" }], body: "" });
+    // t4 は営業と開発/認証の両方にある。中身（子）は無いので repeat は付かない葉。
+    expect(flat.filter((item) => item.id === "t4")).toHaveLength(2);
+    expect((await tm("tree", "--with", "size")).code).toBe(EXIT.USAGE);
+  });
+
   it("ノードは id・別名・経路で指せる", async () => {
     expect((await tm("show", "t4")).json().id).toBe("t4");
     expect((await tm("show", "inbox")).json()).toMatchObject({ id: "inbox", kind: "inbox" });

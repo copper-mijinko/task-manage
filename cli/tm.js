@@ -28,43 +28,130 @@ class CliError extends Error {
   }
 }
 
-const HELP = `使い方: tm <command> [引数] [オプション]
+const HELP = `tm — task-manage のワークスペースを読む・整理する CLI
 
-読む:
-  info                         ワークスペースの概要（場所・件数・Inbox・ナレッジ）
-  find [語...]                 探す（名前・タグ・本文。--name --tag --status --in --depth
-                               --archived --sort name|created|due --limit --fields）
-  show <ノード>                1 件の要約（--body で本文も）
-  children <ノード>            子の一覧
-  parents <ノード>             親の一覧
-  tree [<ノード>]              階層（--depth 既定 3）
-  path <ノード>                ルートからの名前の経路
-  attachments <ノード>         添付の一覧（名前・大きさ・絶対パス）
-  log                          最近の変更（誰が・なぜ。--limit 既定 20）
+ファイルを直接書き換えず、必ずこの CLI を通す。書く操作はアプリと同じ規則で確かめ、
+1 回の実行がアプリの「元に戻す」1 回になる。アプリが起動していれば変更はアプリに渡り、
+画面に「（--actor）が N 件を整理しました（--reason）」と出る。
 
-書く（1 回の実行が 1 回の「元に戻す」になる）:
-  add <名前> [--to <親>]       足す（既定は Inbox。--status --start --due --tag --body --body-file）
-  move <ノード> --to <親>      移す（親が複数なら --from で移動元）
-  link <ノード> --to <親>      ほかの親の下にも置く（多親）
-  unlink <ノード> --from <親>  その親の下から外す（親が 1 つのときは外せない）
-  order <ノード> [--in <親>]   並び順を変える（--before <兄弟> / --after <兄弟> / --first / --last）
-  tag <ノード> +<タグ> -<タグ> タグを足す・外す
-  done <ノード>...             完了にする
-  set <ノード> [--name --status --start --due --tags --body --body-file]
-                               項目を変える（none で外す）
-  archive <ノード> [--from <親>]
-                               アーカイブ（--from でその親の下だけ）
-  restore <ノード> [--from <親>]
-                               アーカイブから戻す（--from でその親の下だけのアーカイブを戻す）
-  apply <ファイル | ->         操作の列（JSON）をまとめて実行する
-  add・move・link の並び順: --before <兄弟> / --after <兄弟> / --first / --last（既定は末尾）
-  書くときの共通: --dry-run（書かずに結果だけ） --reason <理由> --actor <名前>
+■ 生成 AI から使うときの手順（推奨）
+  共通: 最初に tm info（Inbox・ナレッジの置き場所）。ノードは名前ではなく id で指す
+        （名前は重なることがある。id は名前を変えても変わらない）。
+        書くときは操作の列をファイル（plan.json）に書き、まず --dry-run で確かめてから実行する。
+        plan.json には actor（AI の名前）と reason（なぜ）を書く（アプリの通知と履歴に出る）
+          tm apply plan.json --dry-run
+          tm apply plan.json
+  A. 新しく足す（会議のメモ・依頼から）
+     tm tree --depth 2                    置き場所の候補
+     tm find <語> --match name            同じものが既にないか
+     tm tags                              使われているタグ（表記をそろえる）
+     → add（親子は "as" と "$別名" で一度に。本文・期限・タグも付けられる）
+  B. Inbox を整理する
+     tm children inbox --body --body-max 400   対象を本文つきで 1 回で読む
+     tm tree --depth 2 / tm tags          置き場所とタグの候補
+     → move（置き場所へ）・link（ほかの親やナレッジにも）・tag・set・done・archive（不要なもの）
+  C. 全体を整理する（重複・置き場所の誤り・終わったものの片付け）
+     tm tree --depth all --with tags,due,parents,body --body-max 200
+                                          全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
+     tm find --status active --due-before today    期限切れ など、条件で拾う
+     → move・link・unlink・order・set・tag・archive・restore
+  失敗したら標準エラーの JSON を読み、id で指し直す（下の「エラー」）。
+  1 回の apply は全部が通るか、何も書かないか。直したら同じファイルでもう一度実行してよい
 
-ノードの指し方: id（推奨）・root・inbox・knowledge・名前・「親/子」の経路
-共通: --ws <フォルダー>（既定は TM_WORKSPACE、なければアプリで開いているワークスペース）
-      --ndjson  --pretty  --help
-アプリが起動していれば、書く操作はアプリに渡す（画面にすぐ出て、アプリで元に戻せる）
-終了コード: 0 成功 / 1 失敗 / 2 使い方の誤り / 3 見つからない / 4 候補が複数 / 5 競合`;
+■ 読む
+  info                      概要（ワークスペース・Inbox・ナレッジ・件数・読み込み時の警告）
+  find [語...]              探す。既定はアーカイブ済みを除き、名前順・50 件まで
+      語                    名前・タグ・本文のどれかに、すべての語を含むもの（全文検索）。
+                            "…" で空白を含む語（シェルでは '"A B"' のように渡す）
+      --match name,tags,body  語を探す項目を選ぶ（例: --match name で名前だけ）
+      --name <語>           名前に含む（語とは別の条件。両方なら両方を満たす）
+      --tag <タグ>          タグを持つ（複数はすべて）
+      --status <状態>       いずれかの状態（複数可）。active は終わっていないもの全部
+                            （未着手・保留・進行中。状態なしは含めない）
+      --in <ノード>         そのノードの下（複数指定はどれかの下）。--depth <n> で深さまで
+      --not-in <ノード>     そのノードと、その下を除く（ほかの親の下にもあっても除く）
+      --due-after / --due-before / --start-after / --start-before /
+      --created-after / --created-before <日付>
+                            日付の範囲（両端を含む。その日付が無いものは除く）
+      --without due,start,status,tags  その項目が空のものだけ
+      --archived            アーカイブ済みも含める
+      --sort name|created|due  名前順（既定）・作成日の新しい順・期限の近い順
+      --limit <n>           件数（既定 50。打ち切ったときは標準エラーに warning）
+      --body [--body-max <文字数>]  本文も返す
+  show <ノード> [--body]    1 件。添付の一覧（attachments）つき
+  children <ノード> [--body] [--archived]
+                            子（並び順）。order（その親の下の順番）・edgeArchived つき
+  parents <ノード>          親（多親はすべて）。order・edgeArchived つき
+  tree [<ノード>] [--depth <n> | all] [--archived]
+                            階層（既定はルートから深さ 3）。id・name・status だけ。
+                            more は畳んだ子の数、cycle は循環、repeat は多親で 2 か所目（中身は最初の所）
+      --with tags,due,start,created,parents,attachments,path,body  各ノードに項目を足す
+      --body-max <文字数>   本文を切る
+  path <ノード>             ルートからの名前の経路
+  attachments <ノード>      添付（name・size・path（絶対パス）・exists）
+  tags                      使われているタグと件数
+  log [--limit <n>]         最近の変更（いつ・誰が・なぜ・何件）
+
+■ 書く（どれも --dry-run・--reason <理由>・--actor <名前> を取る）
+  add <名前> [--to <親>]    足す（既定は Inbox）。--status --start --due --tag（複数可）
+                            --body <本文> / --body-file <ファイル | ->
+  move <ノード> --to <親> [--from <親>]  移す（親が複数のノードは --from で移動元）
+  link <ノード> --to <親>   親を追加する（ほかの親の下にも置く。knowledge でナレッジにも置く）
+  unlink <ノード> --from <親>  その親から外す（親が 1 つのときは外せない。移すなら move）
+  order <ノード> [--in <親>]   その親の下の並び順を変える
+  並び順（add・move・link・order）: --before <兄弟> / --after <兄弟> / --first / --last
+                            （既定は末尾）
+  tag <ノード> +<タグ> -<タグ>  タグを足す・外す
+  done <ノード>...          完了にする
+  set <ノード>              項目を変える: --name --status --start --due --tags a,b（置き換え）
+                            --body / --body-file（本文の置き換え）。none で値を外す
+  archive <ノード> [--from <親>]  アーカイブ（--from はその親の下だけ）
+  restore <ノード> [--from <親>]  アーカイブから戻す
+  apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
+                            何も書かない（- は標準入力。'[...]' のように JSON をそのまま渡してもよい）
+  完全な削除・複製は CLI ではできない（人がアプリで行う）
+
+■ apply の JSON
+  { "actor": "Claude", "reason": "Inbox を整理", "ops": [ {op}, ... ] }   （配列だけでも可）
+  {"op":"add", "name":…, "to"?:…, "status"?, "start"?, "due"?, "tags"?:[…], "body"?, "as"?:"別名",
+               "before"?|"after"?:<兄弟> | "first"?:true | "last"?:true}
+  {"op":"move", "node":…, "to":…, "from"?:…, 並び順?}
+  {"op":"link", "node":…, "to":…, 並び順?}
+  {"op":"unlink", "node":…, "from":…}
+  {"op":"order", "node":…, "in"?:…, 並び順}
+  {"op":"tag", "node":…, "add"?:[…], "remove"?:[…]}
+  {"op":"done", "node":…}
+  {"op":"set", "node":…, "name"?, "status"?, "start"?, "due"?, "tags"?:[…], "body"?}
+  {"op":"archive", "node":…, "from"?:…}
+  {"op":"restore", "node":…, "from"?:…}
+  "as" で付けた別名は、後の操作で "$別名" と指せる（足したノードの下に足す など）。
+  操作は順に当てる。後の操作は前の操作の結果を見る
+
+■ 値
+  ノード    id（推奨）・root・inbox・knowledge・名前・「親/子」の経路（上の方は省ける）
+  状態      open（未着手）・pending（保留）・in progress（進行中）・completed（完了）・
+            canceled（キャンセル）・none（なし）。日本語の名前も可。
+            find だけ active（未完了: 終わっていないもの全部）
+  日付      YYYY-MM-DD（YYYY/MM/DD も可）。読むときは today・yesterday・tomorrow・+7d・-3d も可
+
+■ 出力
+  標準出力に JSON（既定）。--ndjson は 1 行 1 件、--pretty は人が読む形。
+  --fields id,name,… で項目を絞る（find・children）
+  要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
+  status・tags・start・due・created・archived・kind（inbox / knowledge）
+  書く操作: {"mode": "app" | "direct" | "dry-run", "results": [{"op","id","name",…}]}
+
+■ エラー（標準エラーに 1 行の JSON）
+  {"error": {"code", "message", "candidates"?: [{"id","path"}], "index"?: 何件目（0 から）}}
+  終了コード 0 成功 / 1 失敗 / 2 使い方の誤り（USAGE）/ 3 見つからない（NOT_FOUND）/
+  4 候補が複数（AMBIGUOUS: candidates の id で指し直す）/
+  5 競合（CONFLICT: 循環・重複・最後の親・ほかの tm が書き込み中・アプリが断った）
+
+■ 共通
+  --ws <登録名 | フォルダー>   対象のワークスペース（既定は TM_WORKSPACE、なければアプリで
+                              開いているもの）。アプリに登録されたものだけを扱う
+  TM_ACTOR                    --actor の既定（無ければ CLI）
+  tm help                     この説明`;
 
 /** `--key value`・`--key=value`・`--flag` を読む。値を取らない名前は `flags`。 */
 function parseArgs(argv, flags) {
@@ -98,7 +185,7 @@ function parseArgs(argv, flags) {
 
 const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run", "first", "last"]);
 /** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
-const COMMAND_FLAGS = { show: ["body"] };
+const COMMAND_FLAGS = { show: ["body"], find: ["body"], children: ["body"] };
 const list = (value) =>
   value === undefined
     ? []
@@ -159,6 +246,11 @@ function resolveWorkspace(options, env, runtime) {
     path: workspacePath,
     label: registered?.label ?? null,
     dataDirectory: settings.directory,
+    registered: settings.workspaces.map((item) => ({
+      label: item.label ?? null,
+      path: item.path,
+      active: Boolean(settings.active && same(item.path, settings.active)),
+    })),
   };
 }
 
@@ -261,10 +353,43 @@ function positionOptions(options) {
   return position;
 }
 
+/**
+ * 日付の指定を YYYY-MM-DD にする。`today`・`yesterday`・`tomorrow`・`+7d`・`-3d`
+ * （今日からの日数）も使える。
+ */
+function dayOf(value, now = new Date()) {
+  const text = String(value).trim().toLowerCase();
+  const relative = { today: 0, yesterday: -1, tomorrow: 1 }[text];
+  const offset = relative ?? (/^[+-]\d+d$/.test(text) ? Number(text.slice(0, -1)) : undefined);
+  if (offset !== undefined) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  }
+  const date = text.replaceAll("/", "-");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))
+    throw new CliError(
+      "USAGE",
+      `日付は YYYY-MM-DD・today・yesterday・tomorrow・+7d などで指定してください: ${value}`
+    );
+  return date;
+}
+
 const single = (value, name) => {
   if (value === undefined) throw new CliError("USAGE", `--${name} を指定してください`);
   return String([].concat(value).at(-1));
 };
+
+/** `--body` なら本文を添える。`--body-max <文字数>` で長い本文を切る。 */
+async function withBody(ctx, options, id, item) {
+  if (!options.body) return item;
+  const max = integer(options["body-max"], "body-max");
+  const body = await ctx.bodyOf(id);
+  return {
+    ...item,
+    body: max !== undefined && body.length > max ? `${body.slice(0, max)}…` : body,
+  };
+}
 
 /** `--fields a,b` で要約を絞る。 */
 function pick(item, fields) {
@@ -281,6 +406,7 @@ const commands = {
     const named = (id) => (id && graph.nodes[id] ? { id, name: graph.nodes[id].name } : null);
     return {
       workspace: { path: workspace.path, label: workspace.label },
+      workspaces: workspace.registered,
       root: named(graph.rootId),
       inbox: named(graph.inboxId),
       knowledge: named(graph.knowledgeId),
@@ -293,12 +419,32 @@ const commands = {
   async find(args, options, ctx) {
     const { graph } = ctx;
     const text = args.join(" ");
+    const match = list(options.match);
+    const unknownMatch = match.filter((item) => !["name", "tags", "body"].includes(item));
+    if (unknownMatch.length)
+      throw new CliError("USAGE", "--match は name・tags・body の組み合わせです");
+    const without = list(options.without);
+    if (without.some((item) => !["due", "start", "status", "tags"].includes(item)))
+      throw new CliError("USAGE", "--without は due・start・status・tags の組み合わせです");
+    /** @type {Record<string, { after?: string, before?: string }>} */
+    const dates = {};
+    for (const field of ["due", "start", "created"])
+      for (const side of ["after", "before"]) {
+        const value = options[`${field}-${side}`];
+        if (value === undefined) continue;
+        dates[field] = { ...dates[field], [side]: dayOf(single(value, `${field}-${side}`)) };
+      }
+    /** @type {any} 値は findIds が確かめる（--sort は下で確かめる） */
     const filter = {
       text,
+      match,
       name: options.name,
       tags: list(options.tag),
       status: list(options.status),
-      in: options.in ? ctx.ref(options.in) : undefined,
+      in: list(options.in).map((item) => ctx.ref(item)),
+      notIn: list(options["not-in"]).map((item) => ctx.ref(item)),
+      dates,
+      without,
       depth: integer(options.depth, "depth"),
       archived: Boolean(options.archived),
       sort: options.sort,
@@ -307,16 +453,28 @@ const commands = {
     if (filter.sort && !["name", "created", "due"].includes(filter.sort))
       throw new CliError("USAGE", "--sort は name・created・due のどれかです");
     let bodies;
-    if (text.trim()) {
+    if (text.trim() && (!match.length || match.includes("body"))) {
       // 本文まで探す。名前やタグで決まらないノードだけ、本文を読む。
       bodies = {};
       const candidates = query.findIds(graph, { ...filter, text: "", limit: undefined });
       for (const id of candidates) bodies[id] = await ctx.bodyOf(id);
     }
     const fields = list(options.fields);
-    return query
-      .findIds(graph, filter, bodies)
-      .map((id) => pick(query.summarize(graph, id, { fileOf: ctx.relFile }), fields));
+    const all = query.findIds(graph, { ...filter, limit: undefined }, bodies);
+    const ids = all.slice(0, filter.limit);
+    if (ids.length < all.length)
+      ctx.warn(
+        `${all.length} 件のうち ${ids.length} 件で打ち切りました。--limit で増やすか、条件で絞ってください`
+      );
+    const items = [];
+    for (const id of ids)
+      items.push(
+        pick(
+          await withBody(ctx, options, id, query.summarize(graph, id, { fileOf: ctx.relFile })),
+          fields
+        )
+      );
+    return items;
   },
 
   async show(args, options, ctx) {
@@ -325,19 +483,39 @@ const commands = {
       ...query.summarize(ctx.graph, id, { fileOf: ctx.relFile }),
       attachments: ctx.attachmentsOf(id),
     };
-    return options.body ? { ...item, body: await ctx.bodyOf(id) } : item;
+    return withBody(ctx, options, id, item);
   },
 
   async children(args, options, ctx) {
     const id = ctx.ref(required(args, "ノード"));
     // 並び順（order）と、この親の下だけのアーカイブ（edgeArchived）も添える。
-    return query
-      .childrenOf(ctx.graph, id, { archived: Boolean(options.archived) })
-      .map(({ node, link }) => ({
-        ...query.summarize(ctx.graph, node.id, { fileOf: ctx.relFile }),
-        order: link.order ?? 0,
-        edgeArchived: Boolean(link.archived),
-      }));
+    const items = [];
+    for (const { node, link } of query.childrenOf(ctx.graph, id, {
+      archived: Boolean(options.archived),
+    }))
+      items.push(
+        pick(
+          await withBody(ctx, options, node.id, {
+            ...query.summarize(ctx.graph, node.id, { fileOf: ctx.relFile }),
+            order: link.order ?? 0,
+            edgeArchived: Boolean(link.archived),
+          }),
+          list(options.fields)
+        )
+      );
+    return items;
+  },
+
+  async tags(_args, options, ctx) {
+    /** @type {Map<string, number>} */
+    const counts = new Map();
+    for (const node of Object.values(ctx.graph.nodes)) {
+      if (!options.archived && node.archived) continue;
+      for (const tag of node.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
   },
 
   async parents(args, _options, ctx) {
@@ -358,10 +536,29 @@ const commands = {
 
   async tree(args, options, ctx) {
     const id = args.length ? ctx.ref(args[0]) : ctx.graph.rootId;
-    return query.treeOf(ctx.graph, id, {
-      depth: integer(options.depth, "depth") ?? 3,
-      archived: Boolean(options.archived),
-    });
+    const depth = options.depth === "all" ? Infinity : (integer(options.depth, "depth") ?? 3);
+    const tree = query.treeOf(ctx.graph, id, { depth, archived: Boolean(options.archived) });
+    // --with で、各ノードに要約の項目（と本文）を足す。全体を 1 回で読むため。
+    const extra = list(options.with);
+    const allowed = ["tags", "start", "due", "created", "parents", "attachments", "path", "body"];
+    if (extra.some((key) => !allowed.includes(key)))
+      throw new CliError("USAGE", `--with は ${allowed.join("・")} の組み合わせです`);
+    if (!extra.length) return tree;
+    const max = integer(options["body-max"], "body-max");
+    const fill = async (item) => {
+      if (!item.repeat && !item.cycle) {
+        const summary = query.summarize(ctx.graph, item.id, { fileOf: ctx.relFile });
+        for (const key of extra) {
+          if (key === "body") {
+            const body = await ctx.bodyOf(item.id);
+            item.body = max !== undefined && body.length > max ? `${body.slice(0, max)}…` : body;
+          } else item[key] = summary[key];
+        }
+      }
+      for (const child of item.children) await fill(child);
+      return item;
+    };
+    return fill(tree);
   },
 
   async path(args, _options, ctx) {
@@ -471,11 +668,16 @@ const commands = {
   },
 
   apply(args, options, ctx) {
-    const source = required(args, "操作の列のファイル（- で標準入力）");
+    const source = required(args, "操作の列（ファイル・- で標準入力・JSON そのもの）");
     let data;
     try {
-      const text =
-        source === "-" ? ctx.io.readStdin() : fs.readFileSync(path.resolve(source), "utf8");
+      // JSON をそのまま渡してもよい（[ か { で始まるもの）。
+      const inline = /^\s*[[{]/.test(source);
+      const text = inline
+        ? source
+        : source === "-"
+          ? ctx.io.readStdin()
+          : fs.readFileSync(path.resolve(source), "utf8");
       data = JSON.parse(text);
     } catch (error) {
       throw new CliError("USAGE", `操作の列を読めませんでした: ${error.message}`);
@@ -510,7 +712,13 @@ function pretty(value) {
   if (value && Array.isArray(value.children) && "id" in value && !("path" in value)) {
     const lines = [];
     const walk = (node, depth) => {
-      const mark = node.cycle ? " ↻" : node.more ? ` …(${node.more})` : "";
+      const mark = node.cycle
+        ? " ↻"
+        : node.repeat
+          ? " （ほかの場所にもある。中身は先に出した所）"
+          : node.more
+            ? ` …(${node.more})`
+            : "";
       const status = node.status ? ` [${node.status}]` : "";
       const archived = node.archived
         ? node.archived === "edge"
@@ -575,7 +783,15 @@ async function run(argv, io = {}) {
     if (!command) throw new CliError("USAGE", `知らないコマンドです: ${name}（tm help で一覧）`);
     const ctx = await openContext(options, env, runtime);
     ctx.io = { readStdin: io.readStdin ?? (() => fs.readFileSync(0, "utf8")) };
+    /** @type {string[]} */
+    const warnings = [];
+    ctx.warn = (message) => warnings.push(message);
     const result = await command(positional, options, ctx);
+    // 注意は標準エラーへ（標準出力の JSON はそのまま読めるように）。
+    for (const message of warnings)
+      stderr(
+        format === "pretty" ? `注意: ${message}\n` : `${JSON.stringify({ warning: message })}\n`
+      );
     if (format === "ndjson")
       stdout(
         []

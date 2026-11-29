@@ -136,6 +136,19 @@ function descendantsOf(graph, id, maxDepth = Infinity) {
 }
 
 const SETTLED = new Set(["completed", "canceled"]);
+const DATE_FIELDS = { due: "dueDate", start: "startDate", created: "createdAt" };
+
+/** 空白で区切る。`"…"` で空白を含む語（画面の「探す」と同じ）。 */
+function tokenize(text) {
+  const tokens = [];
+  const pattern = /"([^"]*)"|(\S+)/g;
+  let found;
+  while ((found = pattern.exec(String(text ?? "")))) {
+    const token = found[1] ?? found[2];
+    if (token.trim()) tokens.push(token);
+  }
+  return tokens;
+}
 const STATUS_ALIASES = {
   なし: "",
   none: "",
@@ -146,6 +159,8 @@ const STATUS_ALIASES = {
   キャンセル: "canceled",
   done: "completed",
   todo: "open",
+  // 終わっていないもの全部（未着手・保留・進行中・未定義）。状態なしは含めない。
+  未完了: "active",
 };
 
 /**
@@ -156,8 +171,13 @@ const STATUS_ALIASES = {
  * @param {string} [filter.text] 名前・タグ・本文（`bodies` があれば）に、すべての語を含む
  * @param {string} [filter.name] 名前に含む
  * @param {string[]} [filter.tags] すべてのタグを持つ
- * @param {string[]} [filter.status] いずれかのステータス（日本語の名前も可。`open` は終わっていないもの）
- * @param {string} [filter.in] この id の子孫に限る
+ * @param {string[]} [filter.status] いずれかのステータス（日本語の名前も可。`active`・`未完了` は終わっていないもの全部）
+ * @param {string | string[]} [filter.in] これらの id のどれかの子孫に限る
+ * @param {string[]} [filter.notIn] これらの id と、その子孫を除く
+ * @param {("name" | "tags" | "body")[]} [filter.match] `text` を探す項目（既定はすべて）
+ * @param {Record<"due" | "start" | "created", { after?: string, before?: string }>} [filter.dates]
+ *   日付の範囲（両端を含む。YYYY-MM-DD）。その日付が無いノードは外す
+ * @param {("due" | "start" | "status" | "tags")[]} [filter.without] その項目が空のものに限る
  * @param {number} [filter.depth] `in` からの深さの上限
  * @param {boolean} [filter.archived] アーカイブ済みも含める
  * @param {"name" | "created" | "due"} [filter.sort]
@@ -165,22 +185,47 @@ const STATUS_ALIASES = {
  * @param {Record<string, string>} [bodies] id → 本文の文字列
  */
 function findIds(graph, filter = {}, bodies) {
-  const words = String(filter.text ?? "")
-    .split(/\s+/)
-    .map(normalize)
-    .filter(Boolean);
+  const words = tokenize(filter.text).map(normalize).filter(Boolean);
+  const match = new Set(filter.match?.length ? filter.match : ["name", "tags", "body"]);
   const nameWord = normalize(filter.name);
   const tags = (filter.tags ?? []).map(normalize).filter(Boolean);
   const statuses = (filter.status ?? []).map((value) => {
     const key = normalize(value);
     return STATUS_ALIASES[key] ?? key;
   });
-  const within = filter.in ? descendantsOf(graph, filter.in, filter.depth ?? Infinity) : null;
+  const roots = [].concat(filter.in ?? []);
+  /** @type {Set<string> | null} どれかの場所の下 */
+  let within = null;
+  if (roots.length) {
+    within = new Set();
+    for (const rootId of roots)
+      for (const id of descendantsOf(graph, rootId, filter.depth ?? Infinity).keys())
+        within.add(id);
+  }
+  // 除く場所は、そのノード自身と下の全部。ほかの親の下にもあるノードも除く。
+  const excluded = new Set();
+  for (const rootId of [].concat(filter.notIn ?? [])) {
+    excluded.add(rootId);
+    for (const id of descendantsOf(graph, rootId).keys()) excluded.add(id);
+  }
+  const ranges = Object.entries(filter.dates ?? {});
+  const without = new Set(filter.without ?? []);
   const ids = Object.values(graph.nodes)
     .filter((node) => {
       if (node.id === graph.rootId) return false;
       if (!filter.archived && node.archived) return false;
       if (within && !within.has(node.id)) return false;
+      if (excluded.has(node.id)) return false;
+      for (const [key, { after, before }] of ranges) {
+        const value = node[DATE_FIELDS[key]];
+        if (!value) return false;
+        const day = String(value).slice(0, 10);
+        if ((after && day < after) || (before && day > before)) return false;
+      }
+      if (without.has("due") && node.dueDate) return false;
+      if (without.has("start") && node.startDate) return false;
+      if (without.has("status") && node.status) return false;
+      if (without.has("tags") && node.tags?.length) return false;
       const name = normalize(node.name);
       if (nameWord && !name.includes(nameWord)) return false;
       const nodeTags = (node.tags ?? []).map(normalize);
@@ -188,12 +233,16 @@ function findIds(graph, filter = {}, bodies) {
       if (statuses.length) {
         const status = normalize(node.status);
         const hit = statuses.some((wanted) =>
-          wanted === "open" ? !SETTLED.has(status) && status !== "" : wanted === status
+          wanted === "active" ? !SETTLED.has(status) && status !== "" : wanted === status
         );
         if (!hit) return false;
       }
       if (words.length) {
-        const haystack = `${name} ${nodeTags.join(" ")} ${normalize(bodies?.[node.id] ?? "")}`;
+        const haystack = [
+          match.has("name") ? name : "",
+          match.has("tags") ? nodeTags.join(" ") : "",
+          match.has("body") ? normalize(bodies?.[node.id] ?? "") : "",
+        ].join("\n");
         if (!words.every((word) => haystack.includes(word))) return false;
       }
       return true;
@@ -220,10 +269,14 @@ function findIds(graph, filter = {}, bodies) {
 /**
  * 階層の要約。循環は印（`cycle: true`）を付けて打ち切る。
  *
+ * 多親のノードは最初の場所だけで中身を出し、ほかの場所では `repeat: true`（子は省く）。
+ *
  * @returns {{ id: string, name: string, status: string | null, archived?: "node" | "edge",
- *   cycle?: true, more?: number, children: any[] }}
+ *   cycle?: true, more?: number, repeat?: true, children: any[] }}
  */
 function treeOf(graph, id, { depth = 3, archived = false } = {}) {
+  // 多親のノードは、2 か所目からは中身を繰り返さない（repeat: true）。
+  const expanded = new Set();
   const visit = (current, level, ancestors, edgeArchived = false) => {
     const node = graph.nodes[current];
     /** @type {any} */
@@ -231,12 +284,12 @@ function treeOf(graph, id, { depth = 3, archived = false } = {}) {
     // `--archived` で出したアーカイブ済み（ノードごと、またはこの親の下だけ）に印。
     if (node.archived || edgeArchived) item.archived = node.archived ? "node" : "edge";
     if (ancestors.has(current)) return { ...item, cycle: true };
-    if (level >= depth) {
-      const rest = childrenOf(graph, current, { archived }).length;
-      return rest ? { ...item, more: rest } : item;
-    }
+    const children = childrenOf(graph, current, { archived });
+    if (expanded.has(current)) return children.length ? { ...item, repeat: true } : item;
+    if (level >= depth) return children.length ? { ...item, more: children.length } : item;
+    expanded.add(current);
     const next = new Set(ancestors).add(current);
-    item.children = childrenOf(graph, current, { archived }).map(({ node: child, link }) =>
+    item.children = children.map(({ node: child, link }) =>
       visit(child.id, level + 1, next, Boolean(link.archived))
     );
     return item;
@@ -252,5 +305,6 @@ module.exports = {
   childrenOf,
   descendantsOf,
   findIds,
+  tokenize,
   treeOf,
 };

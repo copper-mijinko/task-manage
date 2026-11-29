@@ -258,7 +258,9 @@ function commandsOf(op, current, ref, aliases, newId) {
           "変える項目がありません（name・status・start・due・tags・body）"
         );
       step.push({ type: "update-node", nodeId: id, changes });
-      Object.assign(result, { id, changes: Object.keys(changes) });
+      // 指定に使う名前で返す（startDate → start など）。
+      const names = { startDate: "start", dueDate: "due" };
+      Object.assign(result, { id, changes: Object.keys(changes).map((key) => names[key] ?? key) });
       break;
     }
     case "archive": {

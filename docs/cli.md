@@ -27,29 +27,38 @@
 
 ## 3. コマンド
 
+`tm help` に、生成 AI がそれだけで使えるよう、手順・全コマンド・`apply` の JSON・値・出力・エラーをまとめています（§ 8）。
+
 | コマンド              | 内容                                                       |
 | --------------------- | ---------------------------------------------------------- |
-| `info`                | 場所・件数・Inbox・ナレッジの置き場所・読み込み時の警告    |
-| `find [語...]`        | 探す。語は名前・タグ・本文のすべてに含まれるもの           |
-| `show <ノード>`       | 1 件の要約。`--body` で本文も                              |
-| `children <ノード>`   | 子の一覧（並び順）。各行に `order`（その親の下の順番）と `edgeArchived`（その親の下だけアーカイブ）。`--archived` でアーカイブ済みも |
+| `info`                | 対象のワークスペース・登録済みのワークスペース（`workspaces`）・Inbox・ナレッジの置き場所・件数・読み込み時の警告 |
+| `find [語...]`        | 探す（下の表）。`--body`（`--body-max`）で本文も           |
+| `show <ノード>`       | 1 件の要約と添付の一覧。`--body` で本文も                  |
+| `children <ノード>`   | 子の一覧（並び順）。各行に `order`（その親の下の順番）と `edgeArchived`（その親の下だけアーカイブ）。`--archived` でアーカイブ済みも、`--body`（`--body-max`）で本文も、`--fields` で項目を絞る |
 | `parents <ノード>`    | 親の一覧（多親はすべて）。各行に `order` と `edgeArchived`  |
-| `tree [<ノード>]`     | 階層。`--depth`（既定 3）。深さで切ったところは `more` に残りの数、循環は `cycle: true`。`--archived` で出したアーカイブ済みには `archived: "node"`（ノードごと）か `"edge"`（その親の下だけ） |
+| `tree [<ノード>]`     | 階層（`id`・`name`・`status`）。`--depth <n>`（既定 3）か `--depth all`。深さで切ったところは `more` に残りの数、循環は `cycle: true`、多親のノードは 2 か所目を `repeat: true`（中身は最初の所）。`--archived` で出したアーカイブ済みには `archived: "node"`（ノードごと）か `"edge"`（その親の下だけ）。`--with tags,due,start,created,parents,attachments,path,body` で各ノードに項目を足す（`--body-max` で本文を切る） |
 | `path <ノード>`       | ルートからの名前の経路（最初の親をたどる）                 |
 | `attachments <ノード>` | 添付の一覧（`name`・`size`・`relativePath`・`path`（絶対パス）・`exists`）。`show` にも同じものが入る |
+| `tags`                | 使われているタグと件数（多い順）。`--archived` でアーカイブ済みも数える |
+| `log`                 | 最近の変更（いつ・誰が・なぜ・何件）。`--limit`（既定 20） |
 | `help`                | 使い方                                                     |
 
-`find` の条件:
+`find` の語と条件（すべてを満たすもの）:
 
 | オプション                     | 内容                                                                                 |
 | ------------------------------ | ------------------------------------------------------------------------------------ |
-| `--name <語>`                  | 名前に含む                                                                           |
+| 語                             | 全文検索。名前・タグ・本文のどれかに、すべての語を含む。`"…"` で空白を含む語          |
+| `--match name,tags,body`       | 語を探す項目を選ぶ（`--match name` で名前だけ、`--match body` で本文だけ）            |
+| `--name <語>`                  | 名前に含む（語とは別の条件）                                                         |
 | `--tag <タグ>`                 | タグを持つ（繰り返し・カンマ区切りで複数。すべてを持つもの）                         |
-| `--status <状態>`              | いずれかの状態。`Completed` などのほか `完了`・`進行中`・`保留`・`キャンセル`・`open`（終わっていないもの） |
-| `--in <ノード>` / `--depth <n>` | そのノードの下に限る / その深さまで                                                  |
+| `--status <状態>`              | いずれかの状態（書くコマンドと同じ値）。`active`（`未完了`）は終わっていないもの全部（未着手・保留・進行中。状態なしは含めない） |
+| `--in <ノード>` / `--depth <n>` | そのノードの下に限る（複数指定はどれかの下） / その深さまで                          |
+| `--not-in <ノード>`            | そのノードと、その下を除く（ほかの親の下にもあるノードも除く）                       |
+| `--due-after` `--due-before` `--start-after` `--start-before` `--created-after` `--created-before` | 日付の範囲（両端を含む。その日付が無いものは除く）。`YYYY-MM-DD` のほか `today`・`yesterday`・`tomorrow`・`+7d`・`-3d` |
+| `--without due,start,status,tags` | その項目が空のものだけ                                                            |
 | `--archived`                   | アーカイブ済みも含める                                                               |
 | `--sort name\|created\|due`    | 名前順（既定）・作成日の新しい順・期限の近い順                                       |
-| `--limit <n>`                  | 件数の上限（既定 50）                                                                |
+| `--limit <n>`                  | 件数の上限（既定 50）。打ち切ったときは標準エラーに `{"warning": …}`                  |
 | `--fields a,b`                 | 要約の項目を絞る                                                                     |
 
 ### 3.1 書くコマンド
@@ -68,7 +77,7 @@
 | `set <ノード> ...`               | `--name` `--status` `--start` `--due` `--tags` `--body` `--body-file` を変える。`none` で外す |
 | `archive <ノード> [--from <親>]` | アーカイブ。`--from` ではその親の下だけ（ほかの親の下には残る）                        |
 | `restore <ノード> [--from <親>]` | アーカイブから戻す。`--from` ではその親の下だけのアーカイブを戻す。ノードがアーカイブされておらず、親の下だけのアーカイブがあるときは候補を返す（終了コード 4） |
-| `apply <ファイル \| ->`          | 操作の列（JSON）をまとめて実行する（§ 3.2）                                            |
+| `apply <ファイル \| - \| JSON>`  | 操作の列（JSON）をまとめて実行する（§ 3.2）。`-` は標準入力、`[` か `{` で始まる引数は JSON そのもの |
 | `log`                            | 最近の変更（いつ・誰が・なぜ・何件）。`--limit`（既定 20）                             |
 
 共通のオプション:
@@ -78,7 +87,7 @@
 - `--before <兄弟>`・`--after <兄弟>`・`--first`・`--last` … `add`・`move`・`link`・`order` の並び順（既定は末尾）。画面の「上へ・下へ」と同じく、その親の下の兄弟の順番を 0 から振り直す。その親の下だけアーカイブした兄弟は動かさない
 - `--actor <名前>` … 誰が変えたか（既定は環境変数 `TM_ACTOR`、なければ `CLI`）。生成 AI から呼ぶときは名前を付ける
 
-状態は `open`・`pending`・`in progress`・`completed`・`canceled`・`none`、または `未着手`・`保留`・`進行中`・`完了`・`キャンセル`・`なし`。日付は `YYYY-MM-DD`（`YYYY/MM/DD` も可）。リッチテキストのノードの本文は変えられません。
+状態は `open`（未着手）・`pending`・`in progress`・`completed`・`canceled`・`none`、または `未着手`・`保留`・`進行中`・`完了`・`キャンセル`・`なし`。日付は `YYYY-MM-DD`（`YYYY/MM/DD` も可）。リッチテキストのノードの本文は変えられません。
 
 CLI からは循環を作れません（アプリのツリー・グラフのビューでは作れます）。Inbox は移動・アーカイブできません。
 
@@ -139,11 +148,25 @@ CLI からは循環を作れません（アプリのツリー・グラフのビ�
 
 ```sh
 tm find 見積 --pretty
-tm find --status open --in 営業 --sort due --fields id,name,due
+tm find --status active --in 営業 --sort due --fields id,name,due
+tm find --status active --due-before today --not-in inbox
+tm tree --depth all --with tags,due,parents,body --body-max 200
 tm show 開発/認証 --body
 tm tree inbox --depth 1 --pretty
 tm add 請求書を作る --to 営業 --due 2026-12-10 --tag 経理 --actor Claude --reason "メモから"
 tm move ログイン画面 --to 開発 --from 営業 --dry-run
-tm apply plan.json --pretty
+tm apply plan.json --dry-run
+tm apply plan.json
 tm log --pretty
 ```
+
+## 8. 生成 AI から使う
+
+生成 AI は、ファイルを直接書き換えずに、必ずこの CLI を通します（アプリと同じ規則で確かめ、アプリの「元に戻す」で戻せるため）。`tm help` を 1 回読めば使えるよう、ヘルプに次の手順を書いています。
+
+- 共通: 最初に `tm info`。ノードは id で指す。書くときは操作の列を `plan.json` に書き（`actor` と `reason` を入れる）、`tm apply plan.json --dry-run` で確かめてから `tm apply plan.json`。失敗は標準エラーの JSON（`code`・`candidates`・`index`）を読んで直す。1 回の `apply` は全部が通るか何も書かないかなので、直したら同じファイルで実行し直してよい
+- A. 新しく足す: `tm tree --depth 2`（置き場所）・`tm find <語> --match name`（既にないか）・`tm tags`（タグの表記）→ `add`（`as` と `$別名` で親子を一度に）
+- B. Inbox を整理する: `tm children inbox --body --body-max 400`（本文つきで 1 回で読む）・`tm tree --depth 2`・`tm tags` → `move`・`link`・`tag`・`set`・`done`・`archive`
+- C. 全体を整理する: `tm tree --depth all --with tags,due,parents,body --body-max 200`（全体を 1 回で読む。大きいときはノードか深さで分ける）・`tm find`（期限切れなど条件で拾う）→ `move`・`link`・`unlink`・`order`・`set`・`tag`・`archive`・`restore`
+
+Windows の PowerShell では `<` で標準入力へ渡せず、パイプでは日本語が化けることがあります。操作の列はファイルで渡します。
