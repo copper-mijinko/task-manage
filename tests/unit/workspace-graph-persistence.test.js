@@ -650,6 +650,59 @@ describe("workspace graph persistence", () => {
       ).resolves.toMatch(/note-3\.txt$/);
     });
 
+    it("undo with a CLI guard only takes the top step when it came from the CLI (and has the expected number)", async () => {
+      projectFixture(tempDir);
+      await graphStore.readWorkspaceGraph(tempDir);
+      await graphStore.executeWorkspaceGraphCommand(
+        tempDir,
+        { type: "update-node", nodeId: "task-a", changes: { name: "by cli" } },
+        "cli",
+        undefined,
+        { actor: "Claude" }
+      );
+      await graphStore.executeWorkspaceGraphCommand(
+        tempDir,
+        { type: "update-node", nodeId: "task-a", changes: { name: "by hand" } },
+        "tree"
+      );
+      await expect(
+        graphStore.undoWorkspaceGraph(tempDir, undefined, { cliOnly: true })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await graphStore.undoWorkspaceGraph(tempDir); // 人が画面で戻す
+      await expect(
+        graphStore.undoWorkspaceGraph(tempDir, undefined, { cliOnly: true, expectSeq: 99 })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      const undone = await graphStore.undoWorkspaceGraph(tempDir, undefined, { cliOnly: true });
+      expect(undone.step.meta).toMatchObject({ origin: "cli", actor: "Claude" });
+      // やり直す側に移っても、誰が・なぜは残る。
+      const redone = await graphStore.redoWorkspaceGraph(tempDir, undefined, { cliOnly: true });
+      expect(redone.step.meta).toMatchObject({ origin: "cli", actor: "Claude" });
+    });
+
+    it("resolves image references that arrive URL-encoded (non-ASCII names), but never outside the node folder", async () => {
+      projectFixture(tempDir);
+      await graphStore.readWorkspaceGraph(tempDir);
+      const saved = await graphStore.saveNodeAsset(
+        tempDir,
+        "task-a",
+        "構成図.png",
+        Buffer.from("png"),
+        "image"
+      );
+      expect(saved.relativePath).toBe("./assets/構成図.png");
+      // Markdown の表示では、本文の ![](./assets/構成図.png) は URL の形で届く。
+      await expect(
+        graphStore.resolveNodeAsset(tempDir, "task-a", encodeURI(saved.relativePath))
+      ).resolves.toMatch(/構成図\.png$/);
+      await expect(
+        graphStore.resolveNodeAsset(tempDir, "task-a", saved.relativePath)
+      ).resolves.toMatch(/構成図\.png$/);
+      // 戻した結果がフォルダーの外を指すものは断る。
+      await expect(
+        graphStore.resolveNodeAsset(tempDir, "task-a", "./assets/%2e%2e/%2e%2e/x.png")
+      ).rejects.toThrow();
+    });
+
     it("gives the node's attachment folder, creating it when it does not exist yet", async () => {
       projectFixture(tempDir);
       await graphStore.readWorkspaceGraph(tempDir);

@@ -307,8 +307,9 @@ function bodiesNeededBy(graph, command) {
  * @param {number | undefined} expectedRevision
  * @param {(state: WorkspaceState) => Promise<{ after: any, selectedNodeIds?: string[], copiedFrom?: Record<string, string> }>} action
  * @param {(state: WorkspaceState) => Iterable<string>} [bodiesNeeded] 操作の前に本文を読むノード
+ * @param {object} [meta] 履歴の段に残す「誰が・なぜ」
  */
-async function mutate(workspacePath, expectedRevision, action, bodiesNeeded) {
+async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, meta) {
   return enqueue(workspacePath, async () => {
     const state = await getState(workspacePath);
     checkRevision(state, expectedRevision);
@@ -319,7 +320,7 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded) {
     const transaction = await applyToDisk(state, before, after, { seq, copiedFrom });
     try {
       const patch = patchFrom(before, transaction.changedIds, transaction.fieldKeys);
-      await writeStep(workspacePath, "undo", makeStep(seq, patch, transaction.trashed));
+      await writeStep(workspacePath, "undo", makeStep(seq, patch, transaction.trashed, meta));
     } catch (error) {
       await transaction.rollback();
       throw error;
@@ -345,7 +346,36 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded) {
   });
 }
 
-async function executeWorkspaceGraphCommand(workspacePath, command, origin, expectedRevision) {
+const SOURCE_TEXT_LIMIT = 200;
+
+/** 履歴の段に残す「誰が・なぜ」。長すぎる値は切る。 */
+function historyMeta(origin, source) {
+  const text = (value) =>
+    typeof value === "string" && value.trim()
+      ? value.trim().slice(0, SOURCE_TEXT_LIMIT)
+      : undefined;
+  return {
+    origin,
+    ...(text(source.actor) ? { actor: text(source.actor) } : {}),
+    ...(text(source.reason) ? { reason: text(source.reason) } : {}),
+    at: new Date().toISOString(),
+  };
+}
+
+/**
+ * @param {string} workspacePath
+ * @param {any} command
+ * @param {string} origin
+ * @param {number} [expectedRevision]
+ * @param {{ actor?: string, reason?: string }} [source] 誰が・なぜ（履歴の段に残す）
+ */
+async function executeWorkspaceGraphCommand(
+  workspacePath,
+  command,
+  origin,
+  expectedRevision,
+  source
+) {
   const bodiesNeeded = (state) => bodiesNeededBy(state.graph, command);
   return mutate(
     workspacePath,
@@ -358,7 +388,8 @@ async function executeWorkspaceGraphCommand(workspacePath, command, origin, expe
         copiedFrom: result.copiedFrom,
       };
     },
-    bodiesNeeded
+    bodiesNeeded,
+    source ? historyMeta(origin, source) : undefined
   );
 }
 
@@ -401,7 +432,15 @@ async function readAllNodeBodies(workspacePath) {
   return bodies;
 }
 
-async function changeHistory(workspacePath, direction, expectedRevision) {
+/**
+ * @param {string} workspacePath
+ * @param {"undo" | "redo"} direction
+ * @param {number} [expectedRevision]
+ * @param {{ cliOnly?: boolean, expectSeq?: number }} [guard] CLI から戻すときの確かめ。
+ *   cliOnly: 戻す段が CLI の操作（meta.origin が "cli"）のときだけ。expectSeq: 戻す段がその番号のときだけ。
+ *   どちらも、順番待ちの列の中で確かめる（確かめてから戻すまでに、ほかの操作が入らない）
+ */
+async function changeHistory(workspacePath, direction, expectedRevision, guard = {}) {
   return enqueue(workspacePath, async () => {
     const state = await getState(workspacePath);
     checkRevision(state, expectedRevision);
@@ -419,6 +458,19 @@ async function changeHistory(workspacePath, direction, expectedRevision) {
         `履歴の 1 段を読めなかったため、破棄しました。もう一度操作してください。（${error.message}）`
       );
     }
+    const refuse = (message) =>
+      Object.assign(new Error(message), {
+        code: "CONFLICT",
+        detail: { step: { seq, ...(step.meta ? { meta: step.meta } : {}) } },
+      });
+    if (Number.isFinite(guard.expectSeq) && seq !== guard.expectSeq)
+      throw refuse(
+        `次に${direction === "undo" ? "元に戻す" : "やり直す"}のは ${seq} 番の変更です（${guard.expectSeq} 番ではありません）`
+      );
+    if (guard.cliOnly && step.meta?.origin !== "cli")
+      throw refuse(
+        `次に${direction === "undo" ? "元に戻す" : "やり直す"}のは画面での操作です。CLI では戻せません（アプリの「${direction === "undo" ? "元に戻す" : "やり直し"}」で）`
+      );
     const before = state.graph;
     // パッチはノードの表と最上位の欄を置き換えるだけなので、浅い写しで足りる。
     const restored = { ...before, nodes: { ...before.nodes } };
@@ -432,7 +484,7 @@ async function changeHistory(workspacePath, direction, expectedRevision) {
     });
     const other = direction === "undo" ? "redo" : "undo";
     try {
-      await writeStep(workspacePath, other, makeStep(seq, inverse, transaction.trashed));
+      await writeStep(workspacePath, other, makeStep(seq, inverse, transaction.trashed, step.meta));
       await removeStep(workspacePath, direction, seq);
     } catch (error) {
       await removeStep(workspacePath, other, seq).catch(() => {});
@@ -446,6 +498,7 @@ async function changeHistory(workspacePath, direction, expectedRevision) {
     return {
       graph: withHistoryDepth(state),
       changed: true,
+      step: { seq, ...(step.meta ? { meta: step.meta } : {}) },
       delta: makeDelta(state, before, transaction.changedIds, transaction.fieldKeys),
     };
   });
@@ -489,10 +542,32 @@ async function resolveNodeAsset(workspacePath, nodeId, relativePath) {
     return { location: state.locations.get(nodeId) };
   });
   if (!location) throw new Error("Unknown node");
-  const normalized = String(relativePath || "")
-    .replace(/\\/g, "/")
-    .replace(/^\.\//, "");
   const base = path.resolve(absolute(workspacePath, location));
+  const raw = String(relativePath || "");
+  // 本文の画像の参照は、Markdown の表示で URL の形（%E6%A7… や %20）になって届く。
+  // まずそのままの名前で探し、無ければ戻した名前で探す（ファイル名に % を含むものもあるため）。
+  const candidates = [raw];
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded !== raw) candidates.push(decoded);
+  } catch {
+    // % の後が URL の形でない（そのままの名前で探す）
+  }
+  let lastError;
+  for (const candidate of candidates) {
+    try {
+      return await resolveInside(base, candidate);
+    } catch (error) {
+      lastError = error;
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  throw lastError;
+}
+
+/** ノードのフォルダーの assets/・attachments/ の中のファイルだけを返す。 */
+async function resolveInside(base, relativePath) {
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\.\//, "");
   const resolved = path.resolve(base, normalized);
   const inside = ["assets", "attachments"].some((folder) =>
     resolved.startsWith(path.join(base, folder) + path.sep)
@@ -552,8 +627,10 @@ module.exports = {
   executeWorkspaceGraphCommand,
   readNodeBody,
   readAllNodeBodies,
-  undoWorkspaceGraph: (workspacePath, revision) => changeHistory(workspacePath, "undo", revision),
-  redoWorkspaceGraph: (workspacePath, revision) => changeHistory(workspacePath, "redo", revision),
+  undoWorkspaceGraph: (workspacePath, revision, guard) =>
+    changeHistory(workspacePath, "undo", revision, guard),
+  redoWorkspaceGraph: (workspacePath, revision, guard) =>
+    changeHistory(workspacePath, "redo", revision, guard),
   saveNodeAsset,
   resolveNodeAsset,
   nodeAssetFolder,

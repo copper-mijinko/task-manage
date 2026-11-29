@@ -10,8 +10,12 @@
 ## 2. ソースコード階層
 
 ```
-core/                            # 共通コア（Electron に依存しない。アプリの main プロセスと、今後の CLI が使う）
+core/                            # 共通コア（Electron に依存しない。アプリの main プロセスと CLI が使う）
 ├── settings-store.js            # meta.json（アプリ設定）の読み書き。原子的書込 + 遅延保存
+├── paths.js                     # アプリの設定の置き場所（Electron なしで。アプリと CLI で同じ順）
+├── query/                       # グラフの問い合わせ（ノードの指し方・要約・探す・階層。CLI が使う）
+├── ops/                         # CLI の書く操作 → グラフのコマンド（循環などはここで断る）
+├── cli-endpoint.js              # 起動中のアプリと CLI のあいだの手元だけの通り道（パイプ／ソケット + 合言葉）
 ├── workspace-graph.js           # ワークスペースの保存の入口（読み込み・本文の読み込み・コマンド実行・Undo/Redo・資産）
 ├── store/                       # Markdown ファイルの読み書き（1 ノード 1 ファイル）
 │   ├── frontmatter.js           # frontmatter の読み書き（未知のキーは元の行のまま残す）
@@ -27,7 +31,14 @@ core/                            # 共通コア（Electron に依存しない。
 ├── workspace-graph-engine.js    # グラフのコマンド適用（純粋関数）
 └── workspace.js                 # Markdown の共通部品（旧メモの解釈・ファイル名・原子的書込）
 
+cli/                             # CLI（docs/cli.md）。core/ だけを使う
+├── tm.js                        # コマンドの解釈と出力（node cli/tm.js でも動く）
+├── write.js                     # 書く操作の実行（--dry-run・アプリへ渡す・直接書く）
+└── tm.cmd                       # 配布版に同梱する Windows 用の入口（task-manage.exe --cli）
+
 electron/                        # main プロセス（Electron に依存する部分）
+├── main.js                      # 入口。--cli なら CLI を実行して終わり、それ以外はアプリ（index.js）
+├── cli-bridge.js                # CLI の書く操作を受け取り、アプリケーション層で実行する
 ├── index.js                     # 起動とウィンドウ生成、各 IPC モジュールの登録だけを行う
 ├── preload.js                   # contextBridge で window.electronAPI を公開
 ├── app-paths.js                 # データディレクトリ（TASK_MANAGE_DATA_DIR）の解決
@@ -47,7 +58,7 @@ electron/                        # main プロセス（Electron に依存する�
 ├── performance-metrics.js       # 起動・詳細ウィンドウの計測
 └── agent-debug.js               # 開発用 CDP（loopback のみ）
 
-`core/` は Electron を読み込まない（Node の標準モジュールと `marked` だけに依存する）。`electron/` から `core/` は読めるが、`core/` から `electron/` は読まない。
+`core/` は Electron を読み込まない（Node の標準モジュールと `marked` だけに依存する）。`electron/` から `core/` は読めるが、`core/` から `electron/` は読まない。`cli/` も同じで、読み込めるのは `core/` と `cli/` だけ（`tests/unit/core-boundary.test.js`）。
 
 src/
 ├── lib/                         # 再利用可能な汎用層（ドメイン非依存）

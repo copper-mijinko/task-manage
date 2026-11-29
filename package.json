@@ -4,7 +4,7 @@
   "description": "ワークスペース単位でノード（プロジェクト・タスク・メモ）をグラフとして管理するデスクトップアプリ",
   "author": "akai",
   "private": true,
-  "main": "electron/index.js",
+  "main": "electron/main.js",
   "engines": {
     "node": ">=22.12.0 <23"
   },
@@ -15,9 +15,16 @@
     "files": [
       "renderer/**/*",
       "core/**/*",
+      "cli/**/*.js",
       "electron/**/*",
       "!electron/meta.json",
       "!electron/window-state.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "cli/tm.cmd",
+        "to": "tm.cmd"
+      }
     ],
     "win": {
       "target": "nsis",
@@ -45,7 +52,7 @@
     "check:electron": "tsc -p tsconfig.electron.json",
     "dist": "npm run build && electron-builder -w",
     "lint": "npm run lint:js && npm run lint:css",
-    "lint:js": "eslint src tests core electron scripts tools",
+    "lint:js": "eslint src tests core electron cli scripts tools",
     "lint:css": "stylelint \"src/**/*.{css,svelte}\" \"public/**/*.css\"",
     "format:check": "prettier --check .",
     "test": "vitest run",

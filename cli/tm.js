@@ -1,0 +1,910 @@
+#!/usr/bin/env node
+/**
+ * task-manage の CLI（`tm`）。人や生成 AI が、ファイルを直接書き換えずにワークスペースを
+ * 読む・整理するための入口。
+ *
+ * - 開発中: `node cli/tm.js <command> ...`
+ * - 配布版: `task-manage.exe --cli <command> ...`（Windows は同梱の `tm.cmd`）
+ *
+ * 出力は既定で JSON（1 つの値）。`--ndjson` で 1 行 1 件、`--pretty` で人が読む形。
+ * 使い方は `docs/cli.md`。
+ */
+const fs = require("fs");
+const path = require("path");
+const { appDataDirectory } = require("../core/paths");
+const { loadWorkspace } = require("../core/store/loader");
+const { readBody, absoluteDir } = require("../core/store/body");
+const query = require("../core/query");
+const { applyOps, changeHistory, WriteError } = require("./write");
+const { readRecentSteps } = require("../core/store/history");
+
+const EXIT = { OK: 0, ERROR: 1, USAGE: 2, NOT_FOUND: 3, AMBIGUOUS: 4, CONFLICT: 5 };
+
+class CliError extends Error {
+  constructor(code, message, detail = {}) {
+    super(message);
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+const HELP = `tm — task-manage のワークスペースを読む・整理する CLI
+
+ファイルを直接書き換えず、必ずこの CLI を通す。書く操作はアプリと同じ規則で確かめ、
+1 回の実行がアプリの「元に戻す」1 回になる。アプリが起動していれば変更はアプリに渡り、
+画面に「（--actor）が N 件を整理しました（--reason）」と出る。
+
+■ 生成 AI から使うときの手順（推奨）
+  共通: 最初に tm info（Inbox・ナレッジの置き場所）。ノードは名前ではなく id で指す
+        （名前は重なることがある。id は名前を変えても変わらない）。
+        書くときは操作の列をファイル（plan.json）に書き、まず --dry-run で確かめてから実行する。
+        plan.json には actor（AI の名前）と reason（なぜ）を書く（アプリの通知と履歴に出る）
+          tm apply plan.json --dry-run
+          tm apply plan.json
+  A. 新しく足す（会議のメモ・依頼から）
+     tm tree --depth 2                    置き場所の候補
+     tm find <語> --match name            同じものが既にないか
+     tm tags                              使われているタグ（表記をそろえる）
+     → add（親子は "as" と "$別名" で一度に。本文・期限・タグも付けられる）
+  B. Inbox を整理する
+     tm children inbox --body --body-max 400   対象を本文つきで 1 回で読む
+     tm tree --depth 2 / tm tags          置き場所とタグの候補
+     → move（置き場所へ）・link（ほかの親やナレッジにも）・tag・set・done・archive（不要なもの）
+  C. 全体を整理する（重複・置き場所の誤り・終わったものの片付け）
+     tm tree --depth all --with tags,due,parents,body --body-max 200
+                                          全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
+     tm find --status active --due-before today    期限切れ など、条件で拾う
+     → move・link・unlink・order・set・tag・archive・restore
+  添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
+  ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
+  間違えたら tm log でその変更の seq を確かめ、tm undo --seq <seq> で戻す
+  （戻せるのは、それより後に変更が無い CLI の変更だけ。無理に戻さず利用者に伝える）。
+  失敗したら標準エラーの JSON を読み、id で指し直す（下の「エラー」）。
+  1 回の apply は全部が通るか、何も書かないか。直したら同じファイルでもう一度実行してよい
+
+■ 読む
+  info                      概要（ワークスペース・Inbox・ナレッジ・件数・読み込み時の警告）
+  find [語...]              探す。既定はアーカイブ済みを除き、名前順・50 件まで
+      語                    名前・タグ・本文のどれかに、すべての語を含むもの（全文検索）。
+                            "…" で空白を含む語（シェルでは '"A B"' のように渡す）
+      --match name,tags,body  語を探す項目を選ぶ（例: --match name で名前だけ）
+      --name <語>           名前に含む（語とは別の条件。両方なら両方を満たす）
+      --tag <タグ>          タグを持つ（複数はすべて）
+      --status <状態>       いずれかの状態（複数可）。active は終わっていないもの全部
+                            （未着手・保留・進行中。状態なしは含めない）
+      --in <ノード>         そのノードの下（複数指定はどれかの下）。--depth <n> で深さまで
+      --not-in <ノード>     そのノードと、その下を除く（ほかの親の下にもあっても除く）
+      --due-after / --due-before / --start-after / --start-before /
+      --created-after / --created-before <日付>
+                            日付の範囲（両端を含む。その日付が無いものは除く）
+      --without due,start,status,tags  その項目が空のものだけ
+      --archived            アーカイブ済みも含める
+      --sort name|created|due  名前順（既定）・作成日の新しい順・期限の近い順
+      --limit <n>           件数（既定 50。打ち切ったときは標準エラーに warning）
+      --body [--body-max <文字数>]  本文も返す
+  show <ノード> [--body]    1 件。添付の一覧（attachments）つき
+  children <ノード> [--body] [--archived]
+                            子（並び順）。order（その親の下の順番）・edgeArchived つき
+  parents <ノード>          親（多親はすべて）。order・edgeArchived つき
+  tree [<ノード>] [--depth <n> | all] [--archived]
+                            階層（既定はルートから深さ 3）。id・name・status だけ。
+                            more は畳んだ子の数、cycle は循環、repeat は多親で 2 か所目（中身は最初の所）
+      --with tags,due,start,created,parents,attachments,path,body  各ノードに項目を足す
+      --body-max <文字数>   本文を切る
+  path <ノード>             ルートからの名前の経路
+  attachments <ノード>      添付（name・size・path（絶対パス）・exists）
+  tags                      使われているタグと件数
+  log [--limit <n>]         最近の変更（新しい順。seq・いつ・誰が（origin が cli 以外は画面の操作）・
+                            なぜ・何件）。いちばん上が、次に undo で戻る変更
+
+■ 書く（どれも --dry-run・--reason <理由>・--actor <名前> を取る）
+  add <名前> [--to <親>]    足す（既定は Inbox）。--status --start --due --tag（複数可）
+                            --body <本文> / --body-file <ファイル | ->
+  move <ノード> --to <親> [--from <親>]  移す（親が複数のノードは --from で移動元）
+  link <ノード> --to <親>   親を追加する（ほかの親の下にも置く。knowledge でナレッジにも置く）
+  unlink <ノード> --from <親>  その親から外す（親が 1 つのときは外せない。移すなら move）
+  order <ノード> [--in <親>]   その親の下の並び順を変える
+  並び順（add・move・link・order）: --before <兄弟> / --after <兄弟> / --first / --last
+                            （既定は末尾）
+  tag <ノード> +<タグ> -<タグ>  タグを足す・外す
+  done <ノード>...          完了にする
+  set <ノード>              項目を変える: --name --status --start --due --tags a,b（置き換え）
+                            --body / --body-file（本文の置き換え）
+                            --append / --append-file（本文の末尾に段落として足す）。none で値を外す
+                            （複数行の本文は --body-file・--append-file か apply の JSON で渡す。
+                            シェルの引数の \\n は改行にならない）
+  attach <ノード> <ファイル>...  ファイルを添付する（ノードの添付の一覧に足す）。
+                            利用者が明示的に頼んだときだけ使う
+      --image               添付ではなく本文の画像として置く（assets/ へ。本文の参照を返す）
+      --append              --image と一緒に。本文の末尾に画像を足す
+  archive <ノード> [--from <親>]  アーカイブ（--from はその親の下だけ）
+  restore <ノード> [--from <親>]  アーカイブから戻す
+  undo [--seq <n>]          CLI の変更を元に戻す（アプリの「元に戻す」と同じ履歴の、いちばん上の段）。
+                            いちばん上が画面での操作なら断る（人の操作は戻さない）。
+                            --seq は tm log の番号。その変更がいちばん上のときだけ戻す（推奨）
+  redo [--seq <n>]          undo で戻した CLI の変更をやり直す
+  apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
+                            何も書かない（- は標準入力。'[...]' のように JSON をそのまま渡してもよい）
+  完全な削除・複製は CLI ではできない（人がアプリで行う）
+
+■ apply の JSON
+  { "actor": "Claude", "reason": "Inbox を整理", "ops": [ {op}, ... ] }   （配列だけでも可）
+  {"op":"add", "name":…, "to"?:…, "status"?, "start"?, "due"?, "tags"?:[…], "body"?, "as"?:"別名",
+               "before"?|"after"?:<兄弟> | "first"?:true | "last"?:true}
+  {"op":"move", "node":…, "to":…, "from"?:…, 並び順?}
+  {"op":"link", "node":…, "to":…, 並び順?}
+  {"op":"unlink", "node":…, "from":…}
+  {"op":"order", "node":…, "in"?:…, 並び順}
+  {"op":"tag", "node":…, "add"?:[…], "remove"?:[…]}
+  {"op":"done", "node":…}
+  {"op":"set", "node":…, "name"?, "status"?, "start"?, "due"?, "tags"?:[…], "body"?}
+  {"op":"archive", "node":…, "from"?:…}
+  {"op":"restore", "node":…, "from"?:…}
+  {"op":"set", …, "bodyAppend":"本文の末尾に足す文"}            （body と一緒には使えない）
+  {"op":"attach", "node":…, "files":["ファイルのパス", …], "image"?:true, "append"?:true}
+                            （同じ実行で add するノードには添付できない。先に add を実行する）
+  "as" で付けた別名は、後の操作で "$別名" と指せる（足したノードの下に足す など）。
+  操作は順に当てる。後の操作は前の操作の結果を見る
+
+■ 本文
+  Markdown で書く（見出し・箇条書き・チェックリスト - [ ]・表・コードなど）。
+  画像: 先に tm attach <ノード> <画像> --image で置き、返る参照 ![説明](./assets/名前) を書く
+        （--append なら本文の末尾に足すところまで行う）。外部の URL の画像も ![](https://…) で書ける
+  ほかのノードへのリンク: [[名前]]、名前が重なるときは [[親の名前/名前]]
+  リッチテキスト（format: quill）のノードの本文は、CLI では読めるが変えられない
+
+■ 値
+  ノード    id（推奨）・root・inbox・knowledge・名前・「親/子」の経路（上の方は省ける）
+  状態      open（未着手）・pending（保留）・in progress（進行中）・completed（完了）・
+            canceled（キャンセル）・none（なし）。日本語の名前も可。
+            find だけ active（未完了: 終わっていないもの全部）
+  日付      YYYY-MM-DD（YYYY/MM/DD も可）。読むときは today・yesterday・tomorrow・+7d・-3d も可
+
+■ 出力
+  標準出力に JSON（既定）。--ndjson は 1 行 1 件、--pretty は人が読む形。
+  --fields id,name,… で項目を絞る（find・children）
+  要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
+  status・tags・start・due・created・archived・kind（inbox / knowledge）
+  書く操作: {"mode": "app" | "direct" | "dry-run" | "files", "results": [{"op","id","name",…}]}
+            （attach --image は results に markdown（本文に書く参照）。files は画像を置いただけ）
+
+■ エラー（標準エラーに 1 行の JSON）
+  {"error": {"code", "message", "candidates"?: [{"id","path"}], "index"?: 何件目（0 から）}}
+  終了コード 0 成功 / 1 失敗 / 2 使い方の誤り（USAGE）/ 3 見つからない（NOT_FOUND）/
+  4 候補が複数（AMBIGUOUS: candidates の id で指し直す）/
+  5 競合（CONFLICT: 循環・重複・最後の親・ほかの tm が書き込み中・アプリが断った）
+
+■ 共通
+  --ws <登録名 | フォルダー>   対象のワークスペース（既定は TM_WORKSPACE、なければアプリで
+                              開いているもの）。アプリに登録されたものだけを扱う
+  TM_ACTOR                    --actor の既定（無ければ CLI）
+  tm help                     この説明`;
+
+/** `--key value`・`--key=value`・`--flag` を読む。値を取らない名前は `flags`。 */
+function parseArgs(argv, flags) {
+  const positional = [];
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--") {
+      positional.push(...argv.slice(index + 1));
+      break;
+    }
+    if (!arg.startsWith("--")) {
+      positional.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const key = arg.slice(2, eq === -1 ? undefined : eq);
+    let value;
+    if (eq !== -1) value = arg.slice(eq + 1);
+    else if (flags.has(key)) value = true;
+    else {
+      value = argv[index + 1];
+      if (value === undefined) throw new CliError("USAGE", `--${key} に値がありません`);
+      index += 1;
+    }
+    if (key in options) options[key] = [].concat(options[key], value);
+    else options[key] = value;
+  }
+  return { positional, options };
+}
+
+const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run", "first", "last"]);
+/** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
+const COMMAND_FLAGS = {
+  show: ["body"],
+  find: ["body"],
+  children: ["body"],
+  attach: ["image", "append"],
+};
+const list = (value) =>
+  value === undefined
+    ? []
+    : []
+        .concat(value)
+        .flatMap((item) => String(item).split(","))
+        .map((item) => item.trim())
+        .filter(Boolean);
+const integer = (value, name) => {
+  if (value === undefined) return undefined;
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 0)
+    throw new CliError("USAGE", `--${name} には 0 以上の整数を指定してください`);
+  return number;
+};
+
+/** 登録済みのワークスペースの一覧と、開いているもの（アプリの `meta.json`）。 */
+function readAppSettings(env, runtime) {
+  const { directory } = appDataDirectory({ env, ...runtime });
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(directory, "meta.json"), "utf8"));
+    return {
+      directory,
+      workspaces: Array.isArray(data.workspaces) ? data.workspaces : [],
+      active: data.activeWorkspace ?? null,
+    };
+  } catch {
+    return { directory, workspaces: [], active: null };
+  }
+}
+
+/**
+ * 対象のワークスペースを決める。`--ws` は登録名（label）かフォルダー。
+ * アプリに登録されたワークスペースだけを扱う（思わぬフォルダーを読まないため）。
+ */
+function resolveWorkspace(options, env, runtime) {
+  const settings = readAppSettings(env, runtime);
+  const wanted = options.ws ?? env.TM_WORKSPACE ?? settings.active;
+  if (!wanted)
+    throw new CliError(
+      "USAGE",
+      "ワークスペースが決まりません。--ws で指定するか、アプリでワークスペースを開いてください"
+    );
+  const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+  const byLabel = settings.workspaces.find((item) => item.label && item.label === wanted);
+  const registered = byLabel ?? settings.workspaces.find((item) => same(item.path, wanted));
+  if (!registered && !(settings.active && same(settings.active, wanted)))
+    throw new CliError("NOT_FOUND", `アプリに登録されていないワークスペースです: ${wanted}`, {
+      registered: settings.workspaces.map((item) => ({
+        label: item.label ?? null,
+        path: item.path,
+      })),
+    });
+  const workspacePath = path.resolve(registered?.path ?? wanted);
+  if (!fs.existsSync(path.join(workspacePath, "_workspace.md")))
+    throw new CliError("NOT_FOUND", `ワークスペースのフォルダーが見つかりません: ${workspacePath}`);
+  return {
+    path: workspacePath,
+    label: registered?.label ?? null,
+    dataDirectory: settings.directory,
+    registered: settings.workspaces.map((item) => ({
+      label: item.label ?? null,
+      path: item.path,
+      active: Boolean(settings.active && same(item.path, settings.active)),
+    })),
+  };
+}
+
+/** 本文を文字列にする（Quill の形式は文字だけを取り出す）。 */
+function bodyText(body) {
+  if (typeof body === "string") return body;
+  if (body && Array.isArray(body.ops))
+    return body.ops.map((op) => (typeof op.insert === "string" ? op.insert : "")).join("");
+  return "";
+}
+
+async function openContext(options, env, runtime) {
+  const workspace = resolveWorkspace(options, env, runtime);
+  // 読むだけ。アプリの読み込み（openWorkspace）と違い、修復を書き戻さない。
+  const loaded = await loadWorkspace(workspace.path, { lazy: true });
+  const { graph, locations } = loaded;
+  const relFile = (id) => {
+    const location = locations.get(id);
+    return location ? [location.dir, location.file].filter(Boolean).join("/") : undefined;
+  };
+  const bodyOf = async (id) => {
+    const node = graph.nodes[id];
+    const location = locations.get(id);
+    if (!location) return "";
+    if (node.bodyLoaded !== false) return bodyText(node.body);
+    return bodyText((await readBody(workspace.path, node, location)).body);
+  };
+  const ref = (text) => {
+    try {
+      return query.resolveRef(graph, text);
+    } catch (error) {
+      if (error instanceof query.QueryError)
+        throw new CliError(error.code, error.message, error.detail);
+      throw error;
+    }
+  };
+  /** 添付の一覧。`path` は絶対パス（ノードのフォルダーの外を指すものは出さない）。 */
+  const attachmentsOf = (id) => {
+    const location = locations.get(id);
+    if (!location || location.memo) return [];
+    const dir = absoluteDir(workspace.path, location);
+    return (graph.nodes[id].attachments ?? [])
+      .map((item) => {
+        const file = path.resolve(dir, item.relativePath ?? "");
+        if (!file.startsWith(dir + path.sep)) return null;
+        return {
+          name: item.name,
+          size: item.size ?? null,
+          modified: item.modifiedAt ?? null,
+          relativePath: item.relativePath,
+          path: file,
+          exists: fs.existsSync(file),
+        };
+      })
+      .filter(Boolean);
+  };
+  return { workspace, graph, loaded, relFile, bodyOf, ref, env, attachmentsOf };
+}
+
+/** 書く操作の共通（`--dry-run`・`--reason`・`--actor`）。 */
+async function write(ctx, options, ops) {
+  const actor = options.actor ?? ctx.env.TM_ACTOR;
+  return applyOps(ctx, ops, {
+    dryRun: Boolean(options["dry-run"]),
+    actor: actor === undefined ? undefined : String(actor),
+    reason: options.reason === undefined ? undefined : String(options.reason),
+    dataDirectory: ctx.workspace.dataDirectory,
+  });
+}
+
+/** `--body`・`--body-file`（`-` で標準入力）。 */
+function bodyOption(options, io) {
+  if (options["body-file"] !== undefined) {
+    const file = String(options["body-file"]);
+    return file === "-" ? io.readStdin() : fs.readFileSync(path.resolve(file), "utf8");
+  }
+  return options.body === undefined ? undefined : String(options.body);
+}
+
+/** `add`・`set` の項目のオプション。 */
+function fieldOptions(options, io) {
+  /** @type {Record<string, any>} */
+  const fields = {};
+  for (const key of ["name", "status", "start", "due"])
+    if (options[key] !== undefined) fields[key] = String([].concat(options[key]).at(-1));
+  const tags = options.tags ?? options.tag;
+  if (tags !== undefined) fields.tags = list(tags);
+  const body = bodyOption(options, io);
+  if (body !== undefined) fields.body = body;
+  if (options["append-file"] !== undefined) {
+    const file = String(options["append-file"]);
+    fields.bodyAppend = file === "-" ? io.readStdin() : fs.readFileSync(path.resolve(file), "utf8");
+  } else if (options.append !== undefined) fields.bodyAppend = String(options.append);
+  return fields;
+}
+
+/** `--before`・`--after`・`--first`・`--last`（並び順）。 */
+function positionOptions(options) {
+  /** @type {Record<string, any>} */
+  const position = {};
+  for (const key of ["before", "after"])
+    if (options[key] !== undefined) position[key] = String([].concat(options[key]).at(-1));
+  for (const key of ["first", "last"]) if (options[key]) position[key] = true;
+  return position;
+}
+
+/**
+ * 日付の指定を YYYY-MM-DD にする。`today`・`yesterday`・`tomorrow`・`+7d`・`-3d`
+ * （今日からの日数）も使える。
+ */
+function dayOf(value, now = new Date()) {
+  const text = String(value).trim().toLowerCase();
+  const relative = { today: 0, yesterday: -1, tomorrow: 1 }[text];
+  const offset = relative ?? (/^[+-]\d+d$/.test(text) ? Number(text.slice(0, -1)) : undefined);
+  if (offset !== undefined) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  }
+  const date = text.replaceAll("/", "-");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))
+    throw new CliError(
+      "USAGE",
+      `日付は YYYY-MM-DD・today・yesterday・tomorrow・+7d などで指定してください: ${value}`
+    );
+  return date;
+}
+
+const single = (value, name) => {
+  if (value === undefined) throw new CliError("USAGE", `--${name} を指定してください`);
+  return String([].concat(value).at(-1));
+};
+
+/** undo・redo の共通。 */
+function historyCommand(ctx, direction, options) {
+  const actor = options.actor ?? ctx.env.TM_ACTOR;
+  return changeHistory(ctx, direction, {
+    seq: integer(options.seq, "seq"),
+    dryRun: Boolean(options["dry-run"]),
+    actor: actor === undefined ? undefined : String(actor),
+    reason: options.reason === undefined ? undefined : String(options.reason),
+    dataDirectory: ctx.workspace.dataDirectory,
+  });
+}
+
+/** `--body` なら本文を添える。`--body-max <文字数>` で長い本文を切る。 */
+async function withBody(ctx, options, id, item) {
+  if (!options.body) return item;
+  const max = integer(options["body-max"], "body-max");
+  const body = await ctx.bodyOf(id);
+  return {
+    ...item,
+    body: max !== undefined && body.length > max ? `${body.slice(0, max)}…` : body,
+  };
+}
+
+/** `--fields a,b` で要約を絞る。 */
+function pick(item, fields) {
+  if (!fields.length) return item;
+  return Object.fromEntries(
+    fields.filter((field) => field in item).map((field) => [field, item[field]])
+  );
+}
+
+const commands = {
+  async info(_args, options, ctx) {
+    const { graph, workspace, loaded } = ctx;
+    const nodes = Object.values(graph.nodes);
+    const named = (id) => (id && graph.nodes[id] ? { id, name: graph.nodes[id].name } : null);
+    return {
+      workspace: { path: workspace.path, label: workspace.label },
+      workspaces: workspace.registered,
+      root: named(graph.rootId),
+      inbox: named(graph.inboxId),
+      knowledge: named(graph.knowledgeId),
+      nodes: nodes.length - 1,
+      archived: nodes.filter((node) => node.archived).length,
+      warnings: loaded.warnings ?? [],
+    };
+  },
+
+  async find(args, options, ctx) {
+    const { graph } = ctx;
+    const text = args.join(" ");
+    const match = list(options.match);
+    const unknownMatch = match.filter((item) => !["name", "tags", "body"].includes(item));
+    if (unknownMatch.length)
+      throw new CliError("USAGE", "--match は name・tags・body の組み合わせです");
+    const without = list(options.without);
+    if (without.some((item) => !["due", "start", "status", "tags"].includes(item)))
+      throw new CliError("USAGE", "--without は due・start・status・tags の組み合わせです");
+    /** @type {Record<string, { after?: string, before?: string }>} */
+    const dates = {};
+    for (const field of ["due", "start", "created"])
+      for (const side of ["after", "before"]) {
+        const value = options[`${field}-${side}`];
+        if (value === undefined) continue;
+        dates[field] = { ...dates[field], [side]: dayOf(single(value, `${field}-${side}`)) };
+      }
+    /** @type {any} 値は findIds が確かめる（--sort は下で確かめる） */
+    const filter = {
+      text,
+      match,
+      name: options.name,
+      tags: list(options.tag),
+      status: list(options.status),
+      in: list(options.in).map((item) => ctx.ref(item)),
+      notIn: list(options["not-in"]).map((item) => ctx.ref(item)),
+      dates,
+      without,
+      depth: integer(options.depth, "depth"),
+      archived: Boolean(options.archived),
+      sort: options.sort,
+      limit: integer(options.limit, "limit") ?? 50,
+    };
+    if (filter.sort && !["name", "created", "due"].includes(filter.sort))
+      throw new CliError("USAGE", "--sort は name・created・due のどれかです");
+    let bodies;
+    if (text.trim() && (!match.length || match.includes("body"))) {
+      // 本文まで探す。名前やタグで決まらないノードだけ、本文を読む。
+      bodies = {};
+      const candidates = query.findIds(graph, { ...filter, text: "", limit: undefined });
+      for (const id of candidates) bodies[id] = await ctx.bodyOf(id);
+    }
+    const fields = list(options.fields);
+    const all = query.findIds(graph, { ...filter, limit: undefined }, bodies);
+    const ids = all.slice(0, filter.limit);
+    if (ids.length < all.length)
+      ctx.warn(
+        `${all.length} 件のうち ${ids.length} 件で打ち切りました。--limit で増やすか、条件で絞ってください`
+      );
+    const items = [];
+    for (const id of ids)
+      items.push(
+        pick(
+          await withBody(ctx, options, id, query.summarize(graph, id, { fileOf: ctx.relFile })),
+          fields
+        )
+      );
+    return items;
+  },
+
+  async show(args, options, ctx) {
+    const id = ctx.ref(required(args, "ノード"));
+    const item = {
+      ...query.summarize(ctx.graph, id, { fileOf: ctx.relFile }),
+      attachments: ctx.attachmentsOf(id),
+    };
+    return withBody(ctx, options, id, item);
+  },
+
+  async children(args, options, ctx) {
+    const id = ctx.ref(required(args, "ノード"));
+    // 並び順（order）と、この親の下だけのアーカイブ（edgeArchived）も添える。
+    const items = [];
+    for (const { node, link } of query.childrenOf(ctx.graph, id, {
+      archived: Boolean(options.archived),
+    }))
+      items.push(
+        pick(
+          await withBody(ctx, options, node.id, {
+            ...query.summarize(ctx.graph, node.id, { fileOf: ctx.relFile }),
+            order: link.order ?? 0,
+            edgeArchived: Boolean(link.archived),
+          }),
+          list(options.fields)
+        )
+      );
+    return items;
+  },
+
+  async tags(_args, options, ctx) {
+    /** @type {Map<string, number>} */
+    const counts = new Map();
+    for (const node of Object.values(ctx.graph.nodes)) {
+      if (!options.archived && node.archived) continue;
+      for (const tag of node.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  },
+
+  async parents(args, _options, ctx) {
+    const id = ctx.ref(required(args, "ノード"));
+    return (ctx.graph.nodes[id].parents ?? [])
+      .filter((parent) => ctx.graph.nodes[parent.id])
+      .map((parent) => ({
+        ...query.summarize(ctx.graph, parent.id, { fileOf: ctx.relFile }),
+        order: parent.order ?? 0,
+        edgeArchived: Boolean(parent.archived),
+      }));
+  },
+
+  async attachments(args, _options, ctx) {
+    const id = ctx.ref(required(args, "ノード"));
+    return ctx.attachmentsOf(id);
+  },
+
+  async tree(args, options, ctx) {
+    const id = args.length ? ctx.ref(args[0]) : ctx.graph.rootId;
+    const depth = options.depth === "all" ? Infinity : (integer(options.depth, "depth") ?? 3);
+    const tree = query.treeOf(ctx.graph, id, { depth, archived: Boolean(options.archived) });
+    // --with で、各ノードに要約の項目（と本文）を足す。全体を 1 回で読むため。
+    const extra = list(options.with);
+    const allowed = ["tags", "start", "due", "created", "parents", "attachments", "path", "body"];
+    if (extra.some((key) => !allowed.includes(key)))
+      throw new CliError("USAGE", `--with は ${allowed.join("・")} の組み合わせです`);
+    if (!extra.length) return tree;
+    const max = integer(options["body-max"], "body-max");
+    const fill = async (item) => {
+      if (!item.repeat && !item.cycle) {
+        const summary = query.summarize(ctx.graph, item.id, { fileOf: ctx.relFile });
+        for (const key of extra) {
+          if (key === "body") {
+            const body = await ctx.bodyOf(item.id);
+            item.body = max !== undefined && body.length > max ? `${body.slice(0, max)}…` : body;
+          } else item[key] = summary[key];
+        }
+      }
+      for (const child of item.children) await fill(child);
+      return item;
+    };
+    return fill(tree);
+  },
+
+  async path(args, _options, ctx) {
+    const id = ctx.ref(required(args, "ノード"));
+    return { id, path: query.namePath(ctx.graph, id) };
+  },
+
+  async log(_args, options, ctx) {
+    const steps = await readRecentSteps(ctx.workspace.path, integer(options.limit, "limit") ?? 20);
+    return steps.map((step) => ({
+      seq: step.seq,
+      at: step.meta?.at ?? null,
+      origin: step.meta?.origin ?? null,
+      actor: step.meta?.actor ?? null,
+      reason: step.meta?.reason ?? null,
+      nodes: step.nodes.length,
+    }));
+  },
+
+  add(args, options, ctx) {
+    const name = args.join(" ");
+    if (!name.trim()) throw new CliError("USAGE", "名前を指定してください");
+    /** @type {Record<string, any>} */
+    const op = { op: "add", ...fieldOptions(options, ctx.io), ...positionOptions(options), name };
+    if (options.to !== undefined) op.to = single(options.to, "to");
+    return write(ctx, options, [op]);
+  },
+
+  move(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = {
+      op: "move",
+      node: required(args, "ノード"),
+      to: single(options.to, "to"),
+      ...positionOptions(options),
+    };
+    if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
+  },
+
+  link(args, options, ctx) {
+    return write(ctx, options, [
+      {
+        op: "link",
+        node: required(args, "ノード"),
+        to: single(options.to, "to"),
+        ...positionOptions(options),
+      },
+    ]);
+  },
+
+  unlink(args, options, ctx) {
+    return write(ctx, options, [
+      { op: "unlink", node: required(args, "ノード"), from: single(options.from, "from") },
+    ]);
+  },
+
+  tag(args, options, ctx) {
+    const [node, ...changes] = args;
+    required([node], "ノード");
+    const add = [...changes.filter((item) => !item.startsWith("-")), ...list(options.add)]
+      .map((item) => item.replace(/^\+/, ""))
+      .filter(Boolean);
+    const remove = [
+      ...changes.filter((item) => item.startsWith("-")).map((item) => item.slice(1)),
+      ...list(options.remove),
+    ].filter(Boolean);
+    if (!add.length && !remove.length)
+      throw new CliError("USAGE", "足すタグ（+タグ）か外すタグ（-タグ）を指定してください");
+    return write(ctx, options, [{ op: "tag", node, add, remove }]);
+  },
+
+  done(args, options, ctx) {
+    required(args, "ノード");
+    return write(
+      ctx,
+      options,
+      args.map((node) => ({ op: "done", node }))
+    );
+  },
+
+  set(args, options, ctx) {
+    return write(ctx, options, [
+      { op: "set", node: required(args, "ノード"), ...fieldOptions(options, ctx.io) },
+    ]);
+  },
+
+  order(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "order", node: required(args, "ノード"), ...positionOptions(options) };
+    if (options.in !== undefined) op.in = single(options.in, "in");
+    return write(ctx, options, [op]);
+  },
+
+  restore(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "restore", node: required(args, "ノード") };
+    if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
+  },
+
+  undo(_args, options, ctx) {
+    return historyCommand(ctx, "undo", options);
+  },
+
+  redo(_args, options, ctx) {
+    return historyCommand(ctx, "redo", options);
+  },
+
+  attach(args, options, ctx) {
+    const [node, ...files] = args;
+    required([node], "ノード");
+    if (!files.length) throw new CliError("USAGE", "添付するファイルを指定してください");
+    if (options.append && !options.image)
+      throw new CliError("USAGE", "--append は --image と一緒に使います（本文の末尾に画像を足す）");
+    return write(ctx, options, [
+      { op: "attach", node, files, image: Boolean(options.image), append: Boolean(options.append) },
+    ]);
+  },
+
+  archive(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "archive", node: required(args, "ノード") };
+    if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
+  },
+
+  apply(args, options, ctx) {
+    const source = required(args, "操作の列（ファイル・- で標準入力・JSON そのもの）");
+    let data;
+    try {
+      // JSON をそのまま渡してもよい（[ か { で始まるもの）。
+      const inline = /^\s*[[{]/.test(source);
+      const text = inline
+        ? source
+        : source === "-"
+          ? ctx.io.readStdin()
+          : fs.readFileSync(path.resolve(source), "utf8");
+      data = JSON.parse(text);
+    } catch (error) {
+      throw new CliError("USAGE", `操作の列を読めませんでした: ${error.message}`);
+    }
+    const ops = Array.isArray(data) ? data : data?.ops;
+    const merged = {
+      ...options,
+      reason: options.reason ?? (Array.isArray(data) ? undefined : data?.reason),
+      actor: options.actor ?? (Array.isArray(data) ? undefined : data?.actor),
+    };
+    return write(ctx, merged, ops);
+  },
+};
+
+function required(args, label) {
+  if (!args[0]) throw new CliError("USAGE", `${label}を指定してください`);
+  return args[0];
+}
+
+/** 人が読む形。一覧は 1 行 1 件、木は字下げ。 */
+function pretty(value) {
+  if (Array.isArray(value)) return value.map((item) => prettyLine(item)).join("\n");
+  if (value && typeof value.mode === "string" && value.history) {
+    const verb = value.history === "undo" ? "元に戻" : "やり直";
+    const head = {
+      "dry-run": `${verb}す変更（--dry-run。まだ${verb}していません）`,
+      app: `アプリで${verb}しました`,
+      direct: `ワークスペースで${verb}しました`,
+    }[value.mode];
+    const step = value.step;
+    return `${head}\n  ${step.seq} 番  ${[step.at, step.actor, step.reason, `${step.nodes} 件`].filter(Boolean).join("  ")}`;
+  }
+  if (value && typeof value.mode === "string" && Array.isArray(value.results)) {
+    const head = {
+      "dry-run": "書かずに確かめました（--dry-run）",
+      app: "アプリに渡して実行しました",
+      files: "ファイルを置きました（本文には書いていません。markdown を本文に書く）",
+      direct: "ワークスペースに書きました",
+    }[value.mode];
+    const lines = value.results.flatMap((item) => [
+      `  ${item.op}  ${item.name ?? ""}  ${item.id}`,
+      ...(item.markdown ?? []).map((text) => `    ${text}`),
+    ]);
+    return [head, ...lines, ...(value.undo ? [value.undo] : [])].join("\n");
+  }
+  if (value && Array.isArray(value.children) && "id" in value && !("path" in value)) {
+    const lines = [];
+    const walk = (node, depth) => {
+      const mark = node.cycle
+        ? " ↻"
+        : node.repeat
+          ? " （ほかの場所にもある。中身は先に出した所）"
+          : node.more
+            ? ` …(${node.more})`
+            : "";
+      const status = node.status ? ` [${node.status}]` : "";
+      const archived = node.archived
+        ? node.archived === "edge"
+          ? " （この親の下ではアーカイブ）"
+          : " （アーカイブ）"
+        : "";
+      lines.push(`${"  ".repeat(depth)}${node.name}${status}${archived}  ${node.id}${mark}`);
+      node.children.forEach((child) => walk(child, depth + 1));
+    };
+    walk(value, 0);
+    return lines.join("\n");
+  }
+  if (value && Array.isArray(value.path) && Object.keys(value).length === 2)
+    return value.path.join(" / ");
+  return Object.entries(value ?? {})
+    .map(
+      ([key, item]) =>
+        `${key}: ${typeof item === "object" && item !== null ? JSON.stringify(item) : item}`
+    )
+    .join("\n");
+}
+
+function prettyLine(item) {
+  if (!item || typeof item !== "object") return String(item);
+  if ("seq" in item)
+    return [
+      `${item.seq} 番`,
+      item.at,
+      item.origin === "cli" ? (item.actor ?? "CLI") : "画面の操作",
+      item.reason,
+      `${item.nodes} 件`,
+    ]
+      .filter(Boolean)
+      .join("  ");
+  const parts = [item.path ?? item.name, item.status ? `[${item.status}]` : "", item.id]
+    .filter(Boolean)
+    .join("  ");
+  return parts;
+}
+
+/**
+ * CLI を実行する。テストからも呼べるよう、入出力と終了コードを返す。
+ *
+ * @param {string[]} argv コマンド名からの引数
+ * @param {{ env?: NodeJS.ProcessEnv, stdout?: (text: string) => void, stderr?: (text: string) => void,
+ *   readStdin?: () => string, isPackaged?: boolean, execPath?: string }} [io]
+ * @returns {Promise<number>} 終了コード
+ */
+async function run(argv, io = {}) {
+  const env = io.env ?? process.env;
+  const stdout = io.stdout ?? ((text) => process.stdout.write(text));
+  const stderr = io.stderr ?? ((text) => process.stderr.write(text));
+  const runtime = { isPackaged: io.isPackaged, execPath: io.execPath };
+  let format = "json";
+  try {
+    const [name, ...rest] = argv;
+    const { positional, options } = parseArgs(
+      rest,
+      new Set([...FLAGS, ...(COMMAND_FLAGS[name] ?? [])])
+    );
+    if (options.ndjson) format = "ndjson";
+    if (options.pretty) format = "pretty";
+    if (!name || name === "help" || name === "--help" || options.help) {
+      stdout(`${HELP}\n`);
+      return name || options.help ? EXIT.OK : EXIT.USAGE;
+    }
+    const command = Object.hasOwn(commands, name) ? commands[name] : null;
+    if (!command) throw new CliError("USAGE", `知らないコマンドです: ${name}（tm help で一覧）`);
+    const ctx = await openContext(options, env, runtime);
+    ctx.io = { readStdin: io.readStdin ?? (() => fs.readFileSync(0, "utf8")) };
+    /** @type {string[]} */
+    const warnings = [];
+    ctx.warn = (message) => warnings.push(message);
+    const result = await command(positional, options, ctx);
+    // 注意は標準エラーへ（標準出力の JSON はそのまま読めるように）。
+    for (const message of warnings)
+      stderr(
+        format === "pretty" ? `注意: ${message}\n` : `${JSON.stringify({ warning: message })}\n`
+      );
+    if (format === "ndjson")
+      stdout(
+        []
+          .concat(result)
+          .map((item) => `${JSON.stringify(item)}\n`)
+          .join("")
+      );
+    else if (format === "pretty") stdout(`${pretty(result)}\n`);
+    else stdout(`${JSON.stringify(result, null, 2)}\n`);
+    return EXIT.OK;
+  } catch (error) {
+    const code = error instanceof CliError || error instanceof WriteError ? error.code : "ERROR";
+    const payload = { error: { code, message: error.message, ...(error.detail ?? {}) } };
+    if (format === "pretty") {
+      const candidates =
+        payload.error.candidates?.map((item) => `  ${item.path}  ${item.id}`) ?? [];
+      stderr(`${[error.message, ...candidates].join("\n")}\n`);
+    } else stderr(`${JSON.stringify(payload)}\n`);
+    return EXIT[code] ?? EXIT.ERROR;
+  }
+}
+
+module.exports = { run, parseArgs, EXIT };
+
+if (require.main === module) {
+  run(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
+}

@@ -135,6 +135,56 @@ describe("Canonical workspace application", () => {
     expect(undone).toEqual({ changed: true, delta });
     expect(publish).toHaveBeenLastCalledWith("w", { delta }, undefined);
   });
+  it("passes who and why from the CLI to history, and adds them to the published delta", async () => {
+    const delta = { baseRevision: 3, revision: 4, nodes: {} };
+    const publish = vi.fn();
+    const executeWorkspaceGraphCommand = vi.fn(async () => ({ selectedNodeIds: [], delta }));
+    const app = applicationModule.createWorkspaceApplication({
+      authorize: async () => {},
+      initialize: async () => {},
+      repository: { executeWorkspaceGraphCommand },
+      publish,
+    });
+    const source = { actor: "Claude", reason: "整理" };
+    await app.execute({ workspacePath: "w", command: { type: "batch" }, origin: "cli", source });
+    expect(executeWorkspaceGraphCommand).toHaveBeenCalledWith(
+      "w",
+      { type: "batch" },
+      "cli",
+      undefined,
+      source
+    );
+    expect(publish).toHaveBeenLastCalledWith(
+      "w",
+      { delta, source: { origin: "cli", actor: "Claude", reason: "整理" } },
+      undefined
+    );
+  });
+  it("passes the CLI guard to history and tells the windows who undid it", async () => {
+    const delta = { baseRevision: 3, revision: 4, nodes: {} };
+    const publish = vi.fn();
+    const undoWorkspaceGraph = vi.fn(async () => ({ changed: true, delta, step: { seq: 9 } }));
+    const app = applicationModule.createWorkspaceApplication({
+      authorize: async () => {},
+      initialize: async () => {},
+      repository: { undoWorkspaceGraph },
+      publish,
+    });
+    const guard = { cliOnly: true, expectSeq: 9 };
+    const result = await app.history({
+      workspacePath: "w",
+      direction: "undo",
+      guard,
+      source: { actor: "Claude" },
+    });
+    expect(undoWorkspaceGraph).toHaveBeenCalledWith("w", undefined, guard);
+    expect(result.step).toEqual({ seq: 9 });
+    expect(publish).toHaveBeenLastCalledWith(
+      "w",
+      { delta, source: { origin: "cli", actor: "Claude", history: "undo" } },
+      undefined
+    );
+  });
   it("does not publish an undo that changed nothing", async () => {
     const publish = vi.fn();
     const app = applicationModule.createWorkspaceApplication({

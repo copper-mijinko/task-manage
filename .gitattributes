@@ -1,0 +1,2 @@
+# Windows のバッチは CRLF のまま置く。
+*.cmd text eol=crlf
