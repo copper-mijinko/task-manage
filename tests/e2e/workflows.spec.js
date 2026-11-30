@@ -344,3 +344,26 @@ test("a node can also be placed in the knowledge place in one step, and the plac
     await page.keyboard.press("Escape");
   });
 });
+
+test("putting a node into today shows it under today in the daily list, which opens it", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await rowMenu(page, "root/work/spec", "今日に入れる");
+    await expect.poll(() => graphOf(app).nodes.spec.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    await page.getByRole("button", { name: "日ごと" }).click();
+    const today = page.getByRole("region", { name: /今日$/ });
+    await expect(today).toContainText("Spec");
+    // 期限（2026-10-10）を過ぎているので、期限切れの印も付く。
+    await expect(today.getByRole("button", { name: /Spec/ })).toContainText("期限切れ");
+
+    await today.getByRole("button", { name: /Spec/ }).click();
+    await expect(
+      page.getByRole("region", { name: "ノード詳細" }).getByRole("heading", { level: 2 })
+    ).toHaveText("Spec");
+    // 日ごとの一覧は開いたまま（今日のものを順に片付けられる）。
+    await expect(page.getByRole("region", { name: "日ごと" })).toBeVisible();
+    await page.getByRole("button", { name: "一覧に戻る" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+  });
+});

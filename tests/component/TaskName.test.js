@@ -223,3 +223,11 @@ describe("TaskName knowledge menu", () => {
     expect(screen.getByRole("menuitem", { name: "ナレッジの置き場所にする" })).toBeEnabled();
   });
 });
+
+describe("TaskName today menu", () => {
+  test("offers putting the node into today", async () => {
+    render(TaskNameClickHarness);
+    await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
+    expect(await screen.findByRole("menuitem", { name: "今日に入れる" })).toBeEnabled();
+  });
+});

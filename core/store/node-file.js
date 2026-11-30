@@ -23,6 +23,7 @@
  *   - 設計
  * created: 2026-08-24T10:42:05+09:00   作成の日時（以前の版は日付だけ。どちらも読む）
  * completed: 2026-08-30T17:10:00+09:00 完了にした日時（完了のときだけ）
+ * today: 2026-11-30                    「今日に入れる」で入れた日（外すまで残る）
  * attachments:
  *   - name: 仕様書.pdf
  *     path: ./attachments/仕様書.pdf
@@ -63,6 +64,7 @@ const KNOWN_KEYS = new Set([
   "created",
   "createdAt",
   "completed",
+  "today",
   "archived",
   "archived_at",
   "attachments",
@@ -158,6 +160,10 @@ function parseNodeFile(text, { lazy = false } = {}) {
   if (completed) node.completedAt = completed;
   if (startDate) node.startDate = startDate;
   if (dueDate) node.dueDate = dueDate;
+  const today = normalizeDate(data.today);
+  if (data.today != null && !today)
+    warnings.push(`「今日」の日付を読めませんでした: ${data.today}`);
+  if (today) node.today = today;
   if (parseArchivedValue(data.archived)) {
     node.archived = true;
     if (data.archived_at) node.archivedAt = String(data.archived_at);
@@ -246,6 +252,7 @@ function renderNodeFile(
   if (tags.length > 0) data.tags = tags;
   data.created = node.createdAt || today || localDate();
   if (node.status === "Completed" && node.completedAt) data.completed = node.completedAt;
+  if (node.today) data.today = node.today;
   if (node.archived) {
     data.archived = true;
     if (node.archivedAt) data.archived_at = node.archivedAt;
@@ -267,6 +274,7 @@ function renderNodeFile(
       "kind",
       "created",
       "completed",
+      "today",
       "archived_at",
     ]),
     extraBlocks,

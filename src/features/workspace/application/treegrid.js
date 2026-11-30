@@ -33,6 +33,7 @@ import { tick } from "svelte";
 import { selected_id } from "@stores/ui";
 import { navigation_history } from "@stores/navigation_history";
 import { showNotice } from "@stores/notice";
+import { isoDate } from "@lib/utils/datetime_shortcuts";
 
 export const TREEGRID_APPLICATION = "task-manage:treegrid-application";
 
@@ -629,6 +630,20 @@ export function createTreeGridApplication(workspacePath) {
         occurrencePath: path,
       }),
     /** ノードごとアーカイブ（そのノードの行がすべて片付く）。 */
+    /**
+     * 「今日に入れる」（期限を書かずに、今日やるものを選ぶ）。入れた日を記録し、外すまで
+     * 残る（次の日にも持ち越す）。`on` が false なら外す。
+     */
+    setToday: async (targets = ids(), on = true) => {
+      const names = targets.map((id) => graphNow()?.nodes?.[id]?.name || "（名前なし）");
+      const result = await updateMany({ today: on ? isoDate(new Date()) : undefined }, targets);
+      notifyUndoable(
+        result,
+        `${targets.length === 1 ? `「${names[0]}」` : `${targets.length} 件`}を${on ? "今日に入れました" : "今日から外しました"}`
+      );
+      return result;
+    },
+    isToday: (id) => Boolean(graphNow()?.nodes?.[id]?.today),
     archive: (targets = ids(), archived = true) => updateMany({ archived }, targets),
     /**
      * アーカイブして、取り消せる通知を出す。アーカイブは元に戻せるので確認

@@ -18,6 +18,7 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
+  import { daily_view, toggleDailyView } from "@features/daily/stores/daily";
   import {
     openSearchView,
     PAGE_SEARCH_PIN_LIMIT,
@@ -389,6 +390,14 @@
       title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+K）"
       onclick={() => openSearchView($pageSearchQuery)}>探す</button
     >
+    <!-- 日ごとの一覧（これからの予定・今日・これまでの記録）。もう一度押すと一覧に戻る。 -->
+    <button
+      type="button"
+      class="ui-action FindButton"
+      aria-pressed={$daily_view.open ? "true" : "false"}
+      title="日ごと：これからの予定・今日やるもの・これまでに完了したもの／入れたものを日付ごとに出します"
+      onclick={toggleDailyView}>日ごと</button
+    >
   {/if}
 
   {#if !$workspaceNavigation}
@@ -655,6 +664,11 @@
      暗くするので、background の一括指定は使わない(層を消してしまう)。 */
   .Container :global(.ui-action:hover:not(:disabled)) {
     background-color: var(--on-theme-surface-hover);
+  }
+  /* 開いている間の「日ごと」（押した状態）。帯の上でも分かるよう、面の色と枠で示す。 */
+  .Container :global(.ui-action[aria-pressed="true"]) {
+    background-color: var(--on-theme-surface-active);
+    border-color: var(--on-theme-text);
   }
   .Container.webRuntime {
     -webkit-app-region: no-drag;

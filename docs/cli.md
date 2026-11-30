@@ -56,6 +56,7 @@
 | `--not-in <ノード>`            | そのノードと、その下を除く（ほかの親の下にもあるノードも除く）                       |
 | `--due-after` `--due-before` `--start-after` `--start-before` `--created-after` `--created-before` `--completed-after` `--completed-before` | 日付の範囲（両端を含む。その日付が無いものは除く）。`YYYY-MM-DD` のほか `today`・`yesterday`・`tomorrow`・`+7d`・`-3d` |
 | `--without due,start,status,tags` | その項目が空のものだけ                                                            |
+| `--today`                      | 「今日に入れる」で入れたものだけ                                                     |
 | `--archived`                   | アーカイブ済みも含める                                                               |
 | `--sort name\|created\|completed\|due` | 名前順（既定）・作成の新しい順・完了の新しい順・期限の近い順                  |
 | `--limit <n>`                  | 件数の上限（既定 50）。打ち切ったときは標準エラーに `{"warning": …}`                  |
@@ -74,7 +75,7 @@
 | `order <ノード> [--in <親>]`     | その親の下での並び順を変える（`--before <兄弟>` `--after <兄弟>` `--first` `--last`）。親が複数なら `--in` |
 | `tag <ノード> +<タグ> -<タグ>`   | タグを足す・外す（`--add` `--remove` でも）                                            |
 | `done <ノード>...`               | 完了にする                                                                             |
-| `set <ノード> ...`               | `--name` `--status` `--start` `--due` `--tags` `--body` `--body-file` を変える。`none` で外す。`--append` `--append-file` は本文の末尾に段落として足す |
+| `set <ノード> ...`               | `--name` `--status` `--start` `--due` `--tags` `--body` `--body-file` を変える。`none` で外す。`--append` `--append-file` は本文の末尾に段落として足す。`--today` / `--no-today` で「今日に入れる」・外す |
 | `archive <ノード> [--from <親>]` | アーカイブ。`--from` ではその親の下だけ（ほかの親の下には残る）                        |
 | `attach <ノード> <ファイル>...` | ファイルをノードの `attachments/` へ写し、添付の一覧に足す。同じ名前があれば `名前-2` |
 | `attach <ノード> <画像>... --image [--append]` | 本文の画像としてノードの `assets/` へ写し、本文に書く参照（`markdown`）を返す。`--append` で本文の末尾に足す。空白・括弧はファイル名から外す |

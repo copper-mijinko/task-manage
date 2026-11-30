@@ -67,6 +67,8 @@ export interface WorkspaceTask {
   createdAt: string;
   /** 完了にした日時（完了のときだけ。完了でなくなると消える）。 */
   completedAt?: string;
+  /** 「今日に入れる」で入れた日（YYYY-MM-DD）。外すまで残る（次の日にも持ち越す）。 */
+  today?: string;
   /**
    * ルートノード（プロジェクト自身）の、ワークスペース内での並び順。
    * 通常ノードの並び順は `parents[].order` に持つ。

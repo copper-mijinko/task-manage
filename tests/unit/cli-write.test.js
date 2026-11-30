@@ -595,6 +595,15 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     expect(reload().nodes.t1.name).toBe("画面で変えた");
   });
 
+  it("set --today / --no-today と find --today", async () => {
+    expect((await tm(["set", "t1", "--today"])).code).toBe(EXIT.OK);
+    expect(reload().nodes.t1.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect((await tm(["find", "--today"])).json().map((item) => item.id)).toEqual(["t1"]);
+    expect((await tm(["show", "t1"])).json().today).toBe(reload().nodes.t1.today);
+    expect((await tm(["set", "t1", "--no-today"])).code).toBe(EXIT.OK);
+    expect(reload().nodes.t1.today).toBeUndefined();
+  });
+
   it("ほかの tm が書き込み中なら断り、落ちた tm の印は片付けて進む", async () => {
     const lock = path.join(workspace, ".task-manage", "cli.lock");
     fs.mkdirSync(path.dirname(lock), { recursive: true });

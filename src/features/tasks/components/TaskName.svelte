@@ -78,6 +78,8 @@ delete (= archive) ではなく restore / permanently delete を出す。
   }
 
   let isMulti = $derived(selectionCount > 1);
+  /** 「今日に入れる」で入れてあるか（外すまで残る）。 */
+  let isToday = $derived(Boolean($recordsStore?.[nodeId]?.today));
   /**
    * 「ナレッジにも置く」の可否と、押せないときの理由。ナレッジの置き場所は
    * ワークスペースに 1 つ（`kind: knowledge`）。
@@ -249,6 +251,19 @@ delete (= archive) ではなく restore / permanently delete を出す。
           },
         },
       ],
+      // 今日やるもの（期限を書かずに選ぶ）。日ごとの一覧の「今日」に出る。
+      !isRoot && !archived && !application.isInbox(nodeId)
+        ? [
+            {
+              title: isToday ? "今日から外す" : "今日に入れる",
+              action: isToday ? "unsetToday" : "setToday",
+              icon: {
+                viewBox: "0 0 24 24",
+                path: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM18.4 4.2l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1ZM6.3 16.3l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1Z",
+              },
+            },
+          ]
+        : [],
       // ナレッジ。いまの置き場所はそのままに、ナレッジの置き場所にも置く（多親）。
       !isRoot && !archived
         ? [

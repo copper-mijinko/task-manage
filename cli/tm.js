@@ -79,6 +79,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
                             日付の範囲（両端を含む。その日付が無いものは除く。作成・完了は
                             日時で記録していて、日付の部分で比べる）
       --without due,start,status,tags  その項目が空のものだけ
+      --today               「今日に入れる」で入れたものだけ
       --archived            アーカイブ済みも含める
       --sort name|created|completed|due  名前順（既定）・作成の新しい順・完了の新しい順・期限の近い順
       --limit <n>           件数（既定 50。打ち切ったときは標準エラーに warning）
@@ -112,6 +113,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   set <ノード>              項目を変える: --name --status --start --due --tags a,b（置き換え）
                             --body / --body-file（本文の置き換え）
                             --append / --append-file（本文の末尾に段落として足す）。none で値を外す
+                            --today / --no-today（「今日に入れる」・外す。外すまで次の日にも残る）
                             （複数行の本文は --body-file・--append-file か apply の JSON で渡す。
                             シェルの引数の \\n は改行にならない）
   attach <ノード> <ファイル>...  ファイルを添付する（ノードの添付の一覧に足す）。
@@ -138,7 +140,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   {"op":"order", "node":…, "in"?:…, 並び順}
   {"op":"tag", "node":…, "add"?:[…], "remove"?:[…]}
   {"op":"done", "node":…}
-  {"op":"set", "node":…, "name"?, "status"?, "start"?, "due"?, "tags"?:[…], "body"?}
+  {"op":"set", "node":…, "name"?, "status"?, "start"?, "due"?, "tags"?:[…], "today"?:true|false,
+               "body"?}
   {"op":"archive", "node":…, "from"?:…}
   {"op":"restore", "node":…, "from"?:…}
   {"op":"set", …, "bodyAppend":"本文の末尾に足す文"}            （body と一緒には使えない）
@@ -165,7 +168,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   標準出力に JSON（既定）。--ndjson は 1 行 1 件、--pretty は人が読む形。
   --fields id,name,… で項目を絞る（find・children）
   要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
-  status・tags・start・due・created（作成の日時）・completed（完了にした日時）・archived・
+  status・tags・start・due・created（作成の日時）・completed（完了にした日時）・
+  today（「今日に入れる」で入れた日）・archived・
   kind（inbox / knowledge）
   書く操作: {"mode": "app" | "direct" | "dry-run" | "files", "results": [{"op","id","name",…}]}
             （attach --image は results に markdown（本文に書く参照）。files は画像を置いただけ）
@@ -212,7 +216,17 @@ function parseArgs(argv, flags) {
   return { positional, options };
 }
 
-const FLAGS = new Set(["ndjson", "pretty", "help", "archived", "dry-run", "first", "last"]);
+const FLAGS = new Set([
+  "ndjson",
+  "pretty",
+  "help",
+  "archived",
+  "dry-run",
+  "first",
+  "last",
+  "today",
+  "no-today",
+]);
 /** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
 const COMMAND_FLAGS = {
   show: ["body"],
@@ -370,6 +384,8 @@ function fieldOptions(options, io) {
   const fields = {};
   for (const key of ["name", "status", "start", "due"])
     if (options[key] !== undefined) fields[key] = String([].concat(options[key]).at(-1));
+  if (options.today) fields.today = true;
+  if (options["no-today"]) fields.today = false;
   const tags = options.tags ?? options.tag;
   if (tags !== undefined) fields.tags = list(tags);
   const body = bodyOption(options, io);
@@ -496,6 +512,7 @@ const commands = {
       dates,
       without,
       depth: integer(options.depth, "depth"),
+      today: Boolean(options.today),
       archived: Boolean(options.archived),
       sort: options.sort,
       limit: integer(options.limit, "limit") ?? 50,

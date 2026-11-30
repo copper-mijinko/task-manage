@@ -799,3 +799,23 @@ describe("TreeTable: also placing a node in the knowledge place", () => {
     expect(get(app.knowledgeId)).toBeUndefined();
   });
 });
+
+describe("TreeTable: putting nodes into today", () => {
+  afterEach(() => dismissNotice());
+
+  // 「今日に入れる」は入れた日を記録し、外すまで残る。通知から元に戻せる。
+  test("records the day a node was put into today, and takes it out again", async () => {
+    await renderTree(createProjectData());
+    await app.setToday(["task-1"], true);
+    await settle();
+    expect(backend.node("task-1").today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(get(notice)?.message).toBe("「Parent Task」を今日に入れました");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+    expect(app.isToday("task-1")).toBe(true);
+
+    await app.setToday(["task-1"], false);
+    await settle();
+    expect(backend.node("task-1").today).toBeUndefined();
+    expect(get(notice)?.message).toBe("「Parent Task」を今日から外しました");
+  });
+});

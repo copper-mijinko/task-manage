@@ -101,6 +101,8 @@
     else if (item.action === "move") moveDialogOpen = true;
     else if (item.action === "copy") openRelation("copy");
     else if (item.action === "knowledge") application.addToKnowledge([node.id]);
+    else if (item.action === "setToday") application.setToday([node.id], true);
+    else if (item.action === "unsetToday") application.setToday([node.id], false);
     else if (item.action === "window") openTaskDetailInWindow();
     else if (item.action === "format")
       requestBodyFormat(bodyFormat === "markdown" ? "quill" : "markdown");
@@ -500,6 +502,16 @@
             disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
           },
           { title: "コピー先を指定", action: "copy", disabled: isArchived },
+          ...(!application.isInbox(node.id)
+            ? [
+                {
+                  title: node.data["today"] ? "今日から外す" : "今日に入れる",
+                  action: node.data["today"] ? "unsetToday" : "setToday",
+                  disabled: isArchived,
+                  disabledReason: isArchived ? "アーカイブ済みです" : "",
+                },
+              ]
+            : []),
           {
             title: "ナレッジにも置く",
             action: "knowledge",

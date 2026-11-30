@@ -125,3 +125,36 @@ describe("ノードのファイル: created・completed", () => {
     expect(parsed).not.toHaveProperty("completedAt");
   });
 });
+
+describe("「今日に入れる」（today）", () => {
+  it("エンジンで入れて外せ、ファイルに today: 日付で書いて読める", () => {
+    let graph = executeGraphCommand(base(), {
+      type: "update-node",
+      nodeId: "r",
+      changes: { today: "2026-11-30" },
+    }).graph;
+    expect(graph.nodes.r.today).toBe("2026-11-30");
+    graph = executeGraphCommand(graph, {
+      type: "update-node",
+      nodeId: "r",
+      changes: { today: null },
+    }).graph;
+    expect(graph.nodes.r).not.toHaveProperty("today");
+    const bad = base();
+    bad.nodes.r.today = "きょう";
+    expect(() => validateGraph(bad)).toThrow("Invalid node date");
+
+    const text = renderNodeFile({
+      id: "a",
+      name: "A",
+      parents: [{ id: "r", order: 0 }],
+      createdAt: "2026-11-29",
+      today: "2026-11-30",
+      body: "",
+      format: "markdown",
+      tags: [],
+    });
+    expect(text).toContain("today: 2026-11-30\n");
+    expect(parseNodeFile(text).node.today).toBe("2026-11-30");
+  });
+});

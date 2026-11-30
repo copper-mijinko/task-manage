@@ -54,7 +54,7 @@ export function formatTime(now: Date, format: DateFormat): string {
   return `${pad2(h)}:${pad2(mi)}`;
 }
 
-function isoDate(now: Date): string {
+export function isoDate(now: Date): string {
   return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
 }
 

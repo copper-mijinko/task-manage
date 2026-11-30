@@ -10,6 +10,7 @@
 const crypto = require("crypto");
 const { executeGraphCommand } = require("../workspace-graph-engine");
 const { QueryError, resolveRef, namePath, childrenOf } = require("../query");
+const { localDate } = require("../time");
 
 const ORIGIN = "cli";
 const STATUS = {
@@ -91,6 +92,9 @@ function fieldsOf(op, graph, nodeId, bodies) {
   if (op.start !== undefined) fields.startDate = canonicalDate(op.start, "開始日");
   if (op.due !== undefined) fields.dueDate = canonicalDate(op.due, "期限");
   if (op.tags !== undefined) fields.tags = [...new Set(tagList(op.tags))];
+  // 「今日に入れる」: true で入れる（入れた日を記録）、false・none で外す。
+  if (op.today !== undefined)
+    fields.today = op.today === true || op.today === "true" ? localDate() : null;
   if (op.body !== undefined && op.bodyAppend !== undefined)
     throw new QueryError("USAGE", "body（置き換え）と bodyAppend（追記）は一緒に使えません");
   if (op.body !== undefined || op.bodyAppend !== undefined) {
@@ -300,7 +304,7 @@ function commandsOf(op, current, ref, aliases, newId, bodies) {
       if (!Object.keys(changes).length)
         throw new QueryError(
           "USAGE",
-          "変える項目がありません（name・status・start・due・tags・body・bodyAppend）"
+          "変える項目がありません（name・status・start・due・tags・today・body・bodyAppend）"
         );
       step.push({ type: "update-node", nodeId: id, changes });
       // 指定に使う名前で返す（startDate → start など）。

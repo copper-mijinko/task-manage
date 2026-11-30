@@ -194,6 +194,7 @@ function executeGraphCommand(input, command, origin = "graph") {
       "createdAt",
       "archived",
       "archivedAt",
+      "today",
     ];
     const supplied = Object.fromEntries(
       allowed
@@ -254,6 +255,7 @@ function executeGraphCommand(input, command, origin = "graph") {
       "attachments",
       "archived",
       "archivedAt",
+      "today",
     ]);
     if (Object.keys(command.changes).some((key) => !allowed.has(key))) {
       throw new Error("Structural fields require a graph command");
@@ -266,7 +268,7 @@ function executeGraphCommand(input, command, origin = "graph") {
       else if (updated.status !== "Completed") delete updated.completedAt;
     }
     // `null` は値を外す（JSON で送る CLI は `undefined` を送れない）。
-    for (const key of ["status", "startDate", "dueDate", "archivedAt"])
+    for (const key of ["status", "startDate", "dueDate", "archivedAt", "today"])
       if (updated[key] === null) delete updated[key];
     // 本文を渡したなら、そのノードは本文を持っている（読み込みで付く `bodyLoaded: false` の
     // 印が残ると、書くときにディスクの本文で上書きされてしまう）。
@@ -491,6 +493,7 @@ function validateGraph(graph, onlyIds) {
     if (
       !validDate(node.startDate) ||
       !validDate(node.dueDate) ||
+      !validDate(node.today) ||
       !validStamp(node.createdAt) ||
       !validStamp(node.completedAt)
     ) {

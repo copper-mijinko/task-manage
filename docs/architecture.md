@@ -87,7 +87,8 @@ src/
 │   ├── inbox/                   # QuickCapture / inbox ストア（グラフから件数を派生）
 │   ├── agenda/                  # 予定ビューの選択状態
 │   ├── settings/                # SettingsModal
-│   ├── search/                  # PageSearchBox / 列フィルタパネル / search ストア / page_search_highlighter
+│   ├── search/                  # PageSearchBox / 列フィルタパネル / search ストア / page_search_highlighter / 探す（SearchResults・find_nodes）
+│   ├── daily/                   # 日ごとの一覧（DailyView・buildDaily・daily_view ストア）
 │   └── navigation/              # Header / MenuList
 │
 ├── pages/

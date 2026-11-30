@@ -114,6 +114,7 @@ function summarize(graph, id, { fileOf } = {}) {
     due: node.dueDate || null,
     created: node.createdAt || null,
     completed: node.completedAt || null,
+    today: node.today || null,
     archived: Boolean(node.archived),
     ...(id === graph.inboxId ? { kind: "inbox" } : {}),
     ...(id === graph.knowledgeId ? { kind: "knowledge" } : {}),
@@ -185,6 +186,7 @@ const STATUS_ALIASES = {
  *   日付の範囲（両端を含む。YYYY-MM-DD）。その日付が無いノードは外す
  * @param {("due" | "start" | "status" | "tags")[]} [filter.without] その項目が空のものに限る
  * @param {number} [filter.depth] `in` からの深さの上限
+ * @param {boolean} [filter.today] 今日に入れたもの（today）に限る
  * @param {boolean} [filter.archived] アーカイブ済みも含める
  * @param {"name" | "created" | "completed" | "due"} [filter.sort]
  * @param {number} [filter.limit]
@@ -228,6 +230,7 @@ function findIds(graph, filter = {}, bodies) {
         const day = String(value).slice(0, 10);
         if ((after && day < after) || (before && day > before)) return false;
       }
+      if (filter.today && !node.today) return false;
       if (without.has("due") && node.dueDate) return false;
       if (without.has("start") && node.startDate) return false;
       if (without.has("status") && node.status) return false;

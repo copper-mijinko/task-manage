@@ -35,6 +35,8 @@ export interface TreeNodeData {
   created?: string;
   /** 完了にした日時（完了のときだけ）。 */
   completed?: string;
+  /** 「今日に入れる」で入れた日（YYYY-MM-DD）。 */
+  today?: string;
   /**
    * ノード本文。「1 つのメモ ＝ 1 つのノード」なので 1 つだけ持つ。
    * 複数の記録はタブではなく子ノードで表す。

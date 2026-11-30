@@ -31,6 +31,8 @@ export function projectTreeGrid(graph, rootId, bodies) {
         created: node.createdAt,
         // 完了にした日時（完了のときだけ）。
         completed: node.completedAt,
+        // 「今日に入れる」で入れた日（外すまで残る）。
+        today: node.today,
         // グラフの値をそのまま渡す（下流では書き換えない）。深く複製すると、
         // 変更のたびに全ノードの本文と添付を写すことになる。
         body: read ? read.body : node.body,
@@ -65,10 +67,11 @@ export function nodeChanges(patch) {
         "tags",
         "attachments",
         "archived",
+        "today",
       ].includes(field)
     )
       result[field] =
-        ["status", "startDate", "dueDate"].includes(field) && !value ? undefined : value;
+        ["status", "startDate", "dueDate", "today"].includes(field) && !value ? undefined : value;
   }
   return result;
 }

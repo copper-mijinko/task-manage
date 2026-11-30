@@ -427,6 +427,8 @@
       cutTask: () => oncuttask?.({ id }),
       pasteTask: () => onpastetask?.({ id, path }),
       addToKnowledge: () => application.addToKnowledge([id]),
+      setToday: () => application.setToday([id], true),
+      unsetToday: () => application.setToday([id], false),
       setKnowledge: () => application.setKnowledge(id),
       unsetKnowledge: () => application.setKnowledge(null),
     };
