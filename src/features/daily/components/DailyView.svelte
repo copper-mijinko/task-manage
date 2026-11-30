@@ -1,8 +1,8 @@
 <script>
   import { getContext, onDestroy, onMount, tick } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
-  import { closeDailyView } from "@features/daily/stores/daily";
-  import { buildDaily } from "@features/daily/utils/daily";
+  import { closeDailyView, daily_grouping } from "@features/daily/stores/daily";
+  import { buildDaily, groupByTop } from "@features/daily/utils/daily";
   import { date_time_format } from "@stores/preferences";
   import { formatDateValue, isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
@@ -60,16 +60,71 @@
       ? `${KIND[kind]} ${entry.time}`
       : KIND[kind];
 
+  daily_grouping.load();
+  /** @type {{ value: import("@features/daily/stores/daily").DailyGrouping, label: string }[]} */
+  const GROUPINGS = [
+    { value: "none", label: "並べる" },
+    { value: "project", label: "プロジェクトごと" },
+  ];
+  /** プロジェクトごとにまとめたときは、所属の先頭（そのプロジェクト）を省く。 */
+  function pathFor(entry, grouped) {
+    if (!grouped) return entry.path;
+    return entry.path.split(" › ").slice(1).join(" › ");
+  }
+
   async function open(entry) {
     const outcome = await application.navigateToNode(entry.id, { clearFilters: true });
     if (outcome?.error) showNotice(outcome.error);
   }
 </script>
 
+{#snippet entryList(dayItem, entries, grouped)}
+  <ul class="Entries">
+    {#each entries as entry (entry.id)}
+      <li>
+        <button
+          type="button"
+          class="Entry"
+          class:Done={entry.kinds.includes("completed") && dayItem.relation !== "future"}
+          onclick={() => open(entry)}
+        >
+          <span class="EntryMain">
+            {#if entry.kinds.includes("completed")}<span class="Check" aria-hidden="true">✓</span
+              >{/if}
+            <span class="EntryName">{entry.name}</span>
+            {#each entry.kinds as kind (kind)}
+              <span class="Kind" data-kind={kind}>{kindLabel(kind, entry)}</span>
+            {/each}
+          </span>
+          <span class="EntryMeta">
+            {#if pathFor(entry, grouped)}<span>{pathFor(entry, grouped)}</span>{/if}
+            {#if entry.status}<span>{statusLabel(entry.status)}</span>{/if}
+            {#if entry.kinds.includes("overdue") && entry.dueDate}<span
+                >期限 {formatDateValue(entry.dueDate, $date_time_format)}</span
+              >{/if}
+          </span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <section class="DailyView" aria-label="日ごと" bind:this={section}>
   <div class="DailyBar">
     <strong class="DailyTitle">日ごと</strong>
     <span class="DailyHint">上がこれからの予定、下がこれまでの記録</span>
+    <!-- まとめ方: そのまま並べる（今日まず何をやるか）か、プロジェクトごと（件数が多い日・振り返り）。 -->
+    <div class="Grouping" role="radiogroup" aria-label="まとめ方">
+      {#each GROUPINGS as option (option.value)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={$daily_grouping === option.value ? "true" : "false"}
+          class="GroupingOption"
+          onclick={() => daily_grouping.set(option.value)}>{option.label}</button
+        >
+      {/each}
+    </div>
     <button type="button" class="CloseButton" onclick={closeDailyView}>一覧に戻る</button>
   </div>
   <div class="Days">
@@ -89,35 +144,16 @@
             今日やるものはまだありません（行のメニューの「今日に入れる」で選べます）
           </p>
         {/if}
-        <ul class="Entries">
-          {#each dayItem.entries as entry (entry.id)}
-            <li>
-              <button
-                type="button"
-                class="Entry"
-                class:Done={entry.kinds.includes("completed") && dayItem.relation !== "future"}
-                onclick={() => open(entry)}
-              >
-                <span class="EntryMain">
-                  {#if entry.kinds.includes("completed")}<span class="Check" aria-hidden="true"
-                      >✓</span
-                    >{/if}
-                  <span class="EntryName">{entry.name}</span>
-                  {#each entry.kinds as kind (kind)}
-                    <span class="Kind" data-kind={kind}>{kindLabel(kind, entry)}</span>
-                  {/each}
-                </span>
-                <span class="EntryMeta">
-                  {#if entry.path}<span>{entry.path}</span>{/if}
-                  {#if entry.status}<span>{statusLabel(entry.status)}</span>{/if}
-                  {#if entry.kinds.includes("overdue") && entry.dueDate}<span
-                      >期限 {formatDateValue(entry.dueDate, $date_time_format)}</span
-                    >{/if}
-                </span>
-              </button>
-            </li>
+        {#if $daily_grouping === "project"}
+          {#each groupByTop(dayItem.entries, $records ?? {}) as group (group.id)}
+            <div class="Group" role="group" aria-label={group.name}>
+              <h4 class="GroupHeading">{group.name}</h4>
+              {@render entryList(dayItem, group.entries, true)}
+            </div>
           {/each}
-        </ul>
+        {:else}
+          {@render entryList(dayItem, dayItem.entries, false)}
+        {/if}
       </section>
     {/each}
     <button type="button" class="MoreButton" onclick={() => (past += PAST_STEP)}
@@ -172,6 +208,44 @@
   .Entry:focus-visible {
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
+  }
+  .Grouping {
+    display: inline-flex;
+    flex: 0 0 auto;
+    padding: 2px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+  }
+  .GroupingOption {
+    min-height: calc(var(--tap-min) - 6px);
+    padding: 0 var(--sp2);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: var(--font-label-sm);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .GroupingOption[aria-checked="true"] {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    font-weight: 600;
+  }
+  .GroupingOption:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .Group + .Group {
+    margin-top: var(--sp1);
+  }
+  .GroupHeading {
+    margin: 0;
+    padding: var(--sp1) var(--sp2) 0;
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    font-weight: 600;
   }
   .Days {
     flex: 1 1 auto;

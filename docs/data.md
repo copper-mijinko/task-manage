@@ -57,6 +57,8 @@
   - アーカイブ済みを表示するか
 - `show_completed_<スコープID>`
   - 完了・キャンセルしたノードを表示するか（既定は隠す。[specification.md](specification.md) § 6.14）
+- `daily.grouping`
+  - 日ごとの一覧のまとめ方（`"none"` 並べる・既定 / `"project"` プロジェクトごと）
 - `recent_places`
   - 最近の置き場所（移した・一括で置いた先のノードの id、新しい順）。`{ "<ワークスペースのパス>": ["<id>", …] }`（6 件まで）
 - `saved_searches`

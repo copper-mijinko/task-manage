@@ -32,6 +32,8 @@ export interface DailyEntry {
   status?: string;
   /** その日に載っている理由（1 つのノードが複数の理由で載ることもある）。 */
   kinds: DailyKind[];
+  /** 最上位の場所（ワークスペースの直下のノード）。「プロジェクトごと」にまとめるときに使う。 */
+  topId?: string;
   /** 完了・入れた時刻（HH:MM。日付だけの記録には無い）。 */
   time?: string;
   dueDate?: string;
@@ -45,6 +47,48 @@ export interface DailyDay {
 
 const SETTLED = new Set(["Completed", "Canceled"]);
 const KIND_ORDER: DailyKind[] = ["overdue", "today", "due", "start", "completed", "created"];
+
+/** 最初の親をたどって、ワークスペースの直下のノード（そのノード自身が直下ならそれ）。 */
+function topOf(records: Record<string, DailyRecord>, id: string, rootId?: string): string {
+  const seen = new Set<string>();
+  let current = id;
+  while (!seen.has(current)) {
+    seen.add(current);
+    const parentId = records[current]?.parents?.[0]?.id;
+    if (!parentId || parentId === rootId || !records[parentId]) return current;
+    current = parentId;
+  }
+  return current;
+}
+
+export interface DailyGroup {
+  /** 最上位の場所の id（まとめる先が分からないものは空）。 */
+  id: string;
+  name: string;
+  entries: DailyEntry[];
+}
+
+/**
+ * 1 日の項目を、最上位の場所（プロジェクト）ごとにまとめる。まとまりの順は、その日の
+ * 並び（期限切れ・今日…）で最初に出てくる順。まとまりの中の並びは変えない。
+ */
+export function groupByTop(
+  entries: DailyEntry[],
+  records: Record<string, { name?: string }>
+): DailyGroup[] {
+  const groups = new Map<string, DailyGroup>();
+  for (const entry of entries) {
+    const id = entry.topId ?? "";
+    const group = groups.get(id) ?? {
+      id,
+      name: (id === entry.id ? entry.name : records[id]?.name) || "（名前なし）",
+      entries: [],
+    };
+    group.entries.push(entry);
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
 
 const day = (value?: string) => (value ? value.slice(0, 10) : undefined);
 const time = (value?: string) => (value && value.length > 10 ? value.slice(11, 16) : undefined);
@@ -84,6 +128,7 @@ export function buildDaily(
       id: record.id,
       name: record.name || "（名前なし）",
       path: pathOf(records, record.id, rootId),
+      topId: topOf(records, record.id, rootId),
       status: record.status,
       kinds: [],
       dueDate: record.dueDate,

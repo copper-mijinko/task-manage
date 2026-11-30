@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDaily, type DailyRecord } from "@features/daily/utils/daily";
+import { buildDaily, groupByTop, type DailyRecord } from "@features/daily/utils/daily";
 
 const node = (id: string, extra: Partial<DailyRecord> = {}): DailyRecord => ({
   id,
@@ -88,5 +88,26 @@ describe("buildDaily（日ごとの一覧）", () => {
     const map = records(node("old", { createdAt: "2026-11-15T10:00:00+09:00" }));
     expect(view(map).map((day) => day.date)).toEqual([TODAY]);
     expect(view(map, { past: 21 }).map((day) => day.date)).toEqual([TODAY, "2026-11-15"]);
+  });
+});
+
+describe("groupByTop（プロジェクトごとにまとめる）", () => {
+  it("1 日の項目を最上位の場所ごとにまとめ、まとまりは最初に出てくる順、中の並びは変えない", () => {
+    const map = records(
+      node("sales", { name: "営業" }),
+      node("dev", { name: "開発" }),
+      node("a", { parents: [{ id: "sales" }], status: "Open", today: TODAY }),
+      node("b", { parents: [{ id: "a" }], status: "Open", dueDate: TODAY }),
+      node("c", { parents: [{ id: "dev" }], status: "Open", today: TODAY }),
+      node("dev2", { name: "開発2", status: "Open", today: TODAY })
+    );
+    const today = view(map).find((day) => day.relation === "today")!;
+    const groups = groupByTop(today.entries, map);
+    expect(groups.map((group) => [group.name, group.entries.map((entry) => entry.id)])).toEqual([
+      ["営業", ["a", "b"]],
+      ["開発", ["c"]],
+      // ワークスペースの直下のノード自身は、自分のまとまり。
+      ["開発2", ["dev2"]],
+    ]);
   });
 });

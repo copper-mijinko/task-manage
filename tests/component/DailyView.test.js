@@ -1,7 +1,12 @@
 import { fireEvent, screen } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import DailyView from "@features/daily/components/DailyView.svelte";
-import { daily_view, openDailyView, toggleDailyView } from "@features/daily/stores/daily";
+import {
+  daily_grouping,
+  daily_view,
+  openDailyView,
+  toggleDailyView,
+} from "@features/daily/stores/daily";
 import { openSearchView, search_view } from "@features/search/stores/search";
 import { isoDate } from "@lib/utils/datetime_shortcuts";
 import { table_selected_id } from "@stores";
@@ -61,5 +66,17 @@ describe("DailyView", () => {
     expect(get(search_view).open).toBe(false);
     toggleDailyView();
     expect(get(daily_view).open).toBe(false);
+  });
+
+  test("groups a day by project when chosen, and remembers the choice", async () => {
+    openDailyView();
+    const { backend } = await renderWithGraph(DailyView, { tree: project(isoDate(new Date())) });
+    expect(screen.getByRole("radio", { name: "並べる" })).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(screen.getByRole("radio", { name: "プロジェクトごと" }));
+    const group = screen.getByRole("group", { name: "Sample Project" });
+    expect(group).toHaveTextContent("First Task");
+    expect(get(daily_grouping)).toBe("project");
+    expect(backend.api.setMetaData).toHaveBeenCalledWith("daily.grouping", "project");
+    daily_grouping.set("none");
   });
 });
