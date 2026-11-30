@@ -23,6 +23,7 @@
  *   - 設計
  * created: 2026-08-24T10:42:05+09:00   作成の日時（以前の版は日付だけ。どちらも読む）
  * completed: 2026-08-30T17:10:00+09:00 完了にした日時（完了のときだけ）
+ * updated: 2026-09-01T09:00:00+09:00   最後に変えた日時（作ったまま変えていなければ無い）
  * today: 2026-11-30                    「今日に入れる」で入れた日（外すまで残る）
  * attachments:
  *   - name: 仕様書.pdf
@@ -64,6 +65,7 @@ const KNOWN_KEYS = new Set([
   "created",
   "createdAt",
   "completed",
+  "updated",
   "today",
   "archived",
   "archived_at",
@@ -158,6 +160,8 @@ function parseNodeFile(text, { lazy = false } = {}) {
   else node.body = parseNodeBody(body, format);
   if (status) node.status = status;
   if (completed) node.completedAt = completed;
+  const updated = normalizeTimestamp(data.updated);
+  if (updated) node.updatedAt = updated;
   if (startDate) node.startDate = startDate;
   if (dueDate) node.dueDate = dueDate;
   const today = normalizeDate(data.today);
@@ -252,6 +256,7 @@ function renderNodeFile(
   if (tags.length > 0) data.tags = tags;
   data.created = node.createdAt || today || localDate();
   if (node.status === "Completed" && node.completedAt) data.completed = node.completedAt;
+  if (node.updatedAt) data.updated = node.updatedAt;
   if (node.today) data.today = node.today;
   if (node.archived) {
     data.archived = true;
@@ -274,6 +279,7 @@ function renderNodeFile(
       "kind",
       "created",
       "completed",
+      "updated",
       "today",
       "archived_at",
     ]),

@@ -54,11 +54,12 @@
 | `--status <状態>`              | いずれかの状態（書くコマンドと同じ値）。`active`（`未完了`）は終わっていないもの全部（未着手・保留・進行中。状態なしは含めない） |
 | `--in <ノード>` / `--depth <n>` | そのノードの下に限る（複数指定はどれかの下） / その深さまで                          |
 | `--not-in <ノード>`            | そのノードと、その下を除く（ほかの親の下にもあるノードも除く）                       |
-| `--due-after` `--due-before` `--start-after` `--start-before` `--created-after` `--created-before` `--completed-after` `--completed-before` | 日付の範囲（両端を含む。その日付が無いものは除く）。`YYYY-MM-DD` のほか `today`・`yesterday`・`tomorrow`・`+7d`・`-3d` |
+| `--due-after` `--due-before` `--start-after` `--start-before` `--created-after` `--created-before` `--completed-after` `--completed-before` `--updated-after` `--updated-before` | 日付の範囲（両端を含む。その日付が無いものは除く）。`YYYY-MM-DD` のほか `today`・`yesterday`・`tomorrow`・`+7d`・`-3d` |
 | `--without due,start,status,tags` | その項目が空のものだけ                                                            |
 | `--today`                      | 「今日に入れる」で入れたものだけ                                                     |
+| `--stale`                      | 止まっているもの（進行中・保留のまま 14 日以上触れていない。画面の印と同じ）          |
 | `--archived`                   | アーカイブ済みも含める                                                               |
-| `--sort name\|created\|completed\|due` | 名前順（既定）・作成の新しい順・完了の新しい順・期限の近い順                  |
+| `--sort name\|created\|completed\|updated\|due` | 名前順（既定）・作成／完了／更新の新しい順・期限の近い順             |
 | `--limit <n>`                  | 件数の上限（既定 50）。打ち切ったときは標準エラーに `{"warning": …}`                  |
 | `--fields a,b`                 | 要約の項目を絞る                                                                     |
 
@@ -147,7 +148,7 @@ CLI からは循環を作れません（アプリのツリー・グラフのビ�
 ## 6. 出力と終了コード
 
 - 既定は JSON（1 つの値）。`--ndjson` で 1 行 1 件、`--pretty` で人が読む形。
-- 要約の項目: `id`・`name`・`path`・`file`（ワークスペースからの相対パス）・`parents`（`id`・`name`・`order`、その親の下だけのアーカイブは `archived: true`）・`children`（子の数）・`attachments`（添付の数。`show` では一覧）・`created`（作成の日時）・`completed`（完了にした日時）・`status`・`tags`・`start`・`due`・`archived`。Inbox とナレッジの置き場所には `kind`。
+- 要約の項目: `id`・`name`・`path`・`file`（ワークスペースからの相対パス）・`parents`（`id`・`name`・`order`、その親の下だけのアーカイブは `archived: true`）・`children`（子の数）・`attachments`（添付の数。`show` では一覧）・`created`（作成の日時）・`completed`（完了にした日時）・`updated`（最後に変えた日時）・`status`・`tags`・`start`・`due`・`archived`。Inbox とナレッジの置き場所には `kind`。
 - 失敗は標準エラーに `{"error": {"code", "message", ...}}`（`--pretty` では文で）。
 
 | 終了コード | 意味                                     |

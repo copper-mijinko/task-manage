@@ -54,6 +54,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
      tm tree --depth all --with tags,due,parents,body --body-max 200
                                           全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
      tm find --status active --due-before today    期限切れ など、条件で拾う
+     tm find --stale                      止まっているもの（進め方を決める・終える・片付ける）
      → move・link・unlink・order・set・tag・archive・restore
   添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
   ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
@@ -75,13 +76,16 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
       --in <ノード>         そのノードの下（複数指定はどれかの下）。--depth <n> で深さまで
       --not-in <ノード>     そのノードと、その下を除く（ほかの親の下にもあっても除く）
       --due-after / --due-before / --start-after / --start-before /
-      --created-after / --created-before / --completed-after / --completed-before <日付>
+      --created-after / --created-before / --completed-after / --completed-before /
+      --updated-after / --updated-before <日付>
                             日付の範囲（両端を含む。その日付が無いものは除く。作成・完了は
                             日時で記録していて、日付の部分で比べる）
       --without due,start,status,tags  その項目が空のものだけ
       --today               「今日に入れる」で入れたものだけ
+      --stale               止まっているもの（進行中・保留のまま 14 日以上触れていない）
       --archived            アーカイブ済みも含める
-      --sort name|created|completed|due  名前順（既定）・作成の新しい順・完了の新しい順・期限の近い順
+      --sort name|created|completed|updated|due  名前順（既定）・作成／完了／更新の新しい順・
+                            期限の近い順
       --limit <n>           件数（既定 50。打ち切ったときは標準エラーに warning）
       --body [--body-max <文字数>]  本文も返す
   show <ノード> [--body]    1 件。添付の一覧（attachments）つき
@@ -91,7 +95,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   tree [<ノード>] [--depth <n> | all] [--archived]
                             階層（既定はルートから深さ 3）。id・name・status だけ。
                             more は畳んだ子の数、cycle は循環、repeat は多親で 2 か所目（中身は最初の所）
-      --with tags,due,start,created,completed,parents,attachments,path,body  各ノードに項目を足す
+      --with tags,due,start,created,completed,updated,parents,attachments,path,body
+                            各ノードに項目を足す
       --body-max <文字数>   本文を切る
   path <ノード>             ルートからの名前の経路
   attachments <ノード>      添付（name・size・path（絶対パス）・exists）
@@ -169,6 +174,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   --fields id,name,… で項目を絞る（find・children）
   要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
   status・tags・start・due・created（作成の日時）・completed（完了にした日時）・
+  updated（最後に変えた日時）・
   today（「今日に入れる」で入れた日）・archived・
   kind（inbox / knowledge）
   書く操作: {"mode": "app" | "direct" | "dry-run" | "files", "results": [{"op","id","name",…}]}
@@ -226,6 +232,7 @@ const FLAGS = new Set([
   "last",
   "today",
   "no-today",
+  "stale",
 ]);
 /** `show --body` は値を取らない（ほかのコマンドの `--body` は本文の値）。 */
 const COMMAND_FLAGS = {
@@ -494,7 +501,7 @@ const commands = {
       throw new CliError("USAGE", "--without は due・start・status・tags の組み合わせです");
     /** @type {Record<string, { after?: string, before?: string }>} */
     const dates = {};
-    for (const field of ["due", "start", "created", "completed"])
+    for (const field of ["due", "start", "created", "completed", "updated"])
       for (const side of ["after", "before"]) {
         const value = options[`${field}-${side}`];
         if (value === undefined) continue;
@@ -513,12 +520,13 @@ const commands = {
       without,
       depth: integer(options.depth, "depth"),
       today: Boolean(options.today),
+      stale: options.stale ? dayOf("today") : undefined,
       archived: Boolean(options.archived),
       sort: options.sort,
       limit: integer(options.limit, "limit") ?? 50,
     };
-    if (filter.sort && !["name", "created", "completed", "due"].includes(filter.sort))
-      throw new CliError("USAGE", "--sort は name・created・completed・due のどれかです");
+    if (filter.sort && !["name", "created", "completed", "updated", "due"].includes(filter.sort))
+      throw new CliError("USAGE", "--sort は name・created・completed・updated・due のどれかです");
     let bodies;
     if (text.trim() && (!match.length || match.includes("body"))) {
       // 本文まで探す。名前やタグで決まらないノードだけ、本文を読む。
@@ -613,6 +621,7 @@ const commands = {
       "due",
       "created",
       "completed",
+      "updated",
       "parents",
       "attachments",
       "path",

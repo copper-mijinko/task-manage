@@ -35,6 +35,8 @@ export interface TreeNodeData {
   created?: string;
   /** 完了にした日時（完了のときだけ）。 */
   completed?: string;
+  /** 最後に変えた日時。 */
+  updated?: string;
   /** 「今日に入れる」で入れた日（YYYY-MM-DD）。 */
   today?: string;
   /**

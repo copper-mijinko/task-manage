@@ -424,7 +424,24 @@ function executeGraphCommand(input, command, origin = "graph") {
     validateGraph(graph, []);
   else validateGraph(graph);
   graph.revision = (input.revision || 0) + 1;
+  stampUpdated(input, graph);
   return { graph, selectedNodeIds, copiedFrom };
+}
+
+/**
+ * 変わったノード（もとからあって、別のものに置き換わったノード）に、更新の日時を入れる。
+ * 書き換えるノードは必ず複製しているので、同じものかどうかで変わったかが分かる。
+ * 新しく作ったノード（作成の日時がある）には入れない。元に戻すはエンジンを通らない
+ * （履歴のパッチを当てる）ので、更新の日時も前の値に戻る。
+ */
+function stampUpdated(input, graph) {
+  let now;
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    const before = input.nodes[id];
+    if (!before || before === node) continue;
+    now ??= localTimestamp();
+    graph.nodes[id] = { ...node, updatedAt: now };
+  }
 }
 
 /** 同じ親の下で衝突しない「… のコピー」を作る。 */
@@ -495,7 +512,8 @@ function validateGraph(graph, onlyIds) {
       !validDate(node.dueDate) ||
       !validDate(node.today) ||
       !validStamp(node.createdAt) ||
-      !validStamp(node.completedAt)
+      !validStamp(node.completedAt) ||
+      !validStamp(node.updatedAt)
     ) {
       throw new Error(`Invalid node date: ${recordId}`);
     }

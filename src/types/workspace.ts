@@ -67,6 +67,8 @@ export interface WorkspaceTask {
   createdAt: string;
   /** 完了にした日時（完了のときだけ。完了でなくなると消える）。 */
   completedAt?: string;
+  /** 最後に変えた日時（変えたときにエンジンが入れる。作ったまま変えていなければ無い）。 */
+  updatedAt?: string;
   /** 「今日に入れる」で入れた日（YYYY-MM-DD）。外すまで残る（次の日にも持ち越す）。 */
   today?: string;
   /**

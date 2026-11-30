@@ -158,3 +158,45 @@ describe("「今日に入れる」（today）", () => {
     expect(parseNodeFile(text).node.today).toBe("2026-11-30");
   });
 });
+
+describe("更新の日時（updated）", () => {
+  it("変えたノードにだけ入れ、作ったばかりのノードには入れない。ファイルに書いて読める", () => {
+    let result = executeGraphCommand(base(), {
+      type: "create-node",
+      parentId: "r",
+      node: { name: "x" },
+    });
+    const id = result.selectedNodeIds[0];
+    expect(result.graph.nodes[id]).not.toHaveProperty("updatedAt");
+    expect(result.graph.nodes.r).not.toHaveProperty("updatedAt");
+    result = executeGraphCommand(result.graph, {
+      type: "update-node",
+      nodeId: id,
+      changes: { name: "y" },
+    });
+    const stamp = result.graph.nodes[id].updatedAt;
+    expect(normalizeTimestamp(stamp)).toBe(stamp);
+    // 位置だけの変更（グラフビューの座標）はノードを変えない。
+    const moved = executeGraphCommand(result.graph, {
+      type: "set-position",
+      nodeId: id,
+      x: 1,
+      y: 2,
+    });
+    expect(moved.graph.nodes[id]).toBe(result.graph.nodes[id]);
+    expect(() => validateGraph(result.graph)).not.toThrow();
+
+    const text = renderNodeFile({
+      id: "a",
+      name: "A",
+      parents: [{ id: "r", order: 0 }],
+      createdAt: "2026-11-29",
+      updatedAt: "2026-11-30T10:00:00+09:00",
+      body: "",
+      format: "markdown",
+      tags: [],
+    });
+    expect(text).toContain("updated: 2026-11-30T10:00:00+09:00\n");
+    expect(parseNodeFile(text).node.updatedAt).toBe("2026-11-30T10:00:00+09:00");
+  });
+});

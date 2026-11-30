@@ -32,6 +32,8 @@
   import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
   import { formatDateTimeValue, formatDateValue } from "@lib/utils/datetime_shortcuts";
   import Backlinks from "@features/memos/components/Backlinks.svelte";
+  import { staleSince } from "@features/tasks/utils/stale";
+  import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
@@ -466,6 +468,20 @@
     };
   }
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
+  /** 進行中・保留のまま長く触れていないか（「止まっている」）。 */
+  let staleInfo = $derived(
+    node
+      ? staleSince(
+          {
+            status: node.data["status"],
+            updatedAt: node.data["updated"],
+            createdAt: node.data["created"],
+            archived: isArchived,
+          },
+          isoDate(new Date())
+        )
+      : null
+  );
   let canDropFiles = $derived(Boolean(node) && !isArchived);
   let editingName = $derived(!isArchived && (editingProperties || editingField === "name"));
   let editingTags = $derived(!isArchived && (editingProperties || editingField === "tags"));
@@ -838,14 +854,20 @@
                 </div>{/if}
             </div>
           </div>
-          {#if node.data["created"] || node.data["completed"]}
+          {#if node.data["created"] || node.data["completed"] || node.data["updated"]}
             <!-- 自動で記録される日時（入力しない）。 -->
             <p class="detail-record" aria-label="記録">
               {#if node.data["created"]}<span
                   >作成 {formatDateTimeValue(node.data["created"], $date_time_format)}</span
                 >{/if}
+              {#if node.data["updated"]}<span
+                  >更新 {formatDateTimeValue(node.data["updated"], $date_time_format)}</span
+                >{/if}
               {#if node.data["completed"]}<span
                   >完了 {formatDateTimeValue(node.data["completed"], $date_time_format)}</span
+                >{/if}
+              {#if staleInfo}<span class="detail-stale"
+                  >止まっています（{staleInfo.days} 日触れていません）</span
                 >{/if}
             </p>
           {/if}
@@ -1338,6 +1360,10 @@
     font-weight: 600;
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Primary-main) 30%, transparent);
   }
+  .detail-stale {
+    color: var(--theme-color-Warning-main);
+  }
+
   .detail-record {
     display: flex;
     flex-wrap: wrap;

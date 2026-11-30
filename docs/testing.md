@@ -31,7 +31,8 @@ Electron アプリ全体を起動して確認する。
 | `cli.test.js` | `cli/tm.js`・`core/query/`・`core/paths.js`：読むコマンド（info・find・show・children・parents・tree・path・tags）の出力、find の場所（複数・除外）・項目（--match・"…"）・日付の範囲と空の項目・`active`、`--body` と打ち切りの warning、tree の `--depth all`・`--with`、ノードの指し方（id・別名・経路）と候補が複数のときの `AMBIGUOUS`、終了コード、`--ndjson`・`--pretty`、登録済みのワークスペースだけを扱うこと、読むだけでファイルを変えないこと、設定の置き場所の順 |
 | `cli-write.test.js` | `core/ops/`・`cli/write.js`・`core/cli-endpoint.js`・`electron/cli-bridge.js`：書く操作のコマンドへの変換（既定の置き場所・別名・移動元が複数のときの候補・並び順の振り直しとアーカイブした兄弟を動かさないこと・アーカイブから戻す・添付（attach、画像として本文へ、名前の重なり、断られたら写したファイルを消す）・本文の追記・undo / redo（CLI の段だけ・--seq・画面の操作は戻さない・アプリへ頼む）・断るもの：循環・重複・最後の親・Inbox）、添付の一覧・子と親の並び順とアーカイブ・木のアーカイブの印、渡したグラフを変えないこと、エンジンの `cli` の扱い（id の指定・循環・`null` で外す）、直接書くときの履歴（誰が・なぜ）・`--dry-run`・`apply` の 1 回の元に戻す・途中で断られたら書かない・書き込み中の印、アプリが起動していればアプリへ渡すこと、通り道の合言葉・権限・起動していないときの扱い、アプリが受け取るコマンドの種類 |
 | `daily.test.ts` | `@features/daily/utils/daily`：日ごとの一覧（新しい日付が上・予定・今日（期限切れ・今日に入れたもの・今日の期限・今日完了・今日入れた）・記録、理由をまとめる、出さないもの、範囲） |
-| `time.test.js` | `core/time.js` と作成・完了の日時の記録: その場所の日付・ずれ付きの日時の書き読み、作成で日時・完了で完了の日時を入れ完了でなくなると外す、直接は変えられない、ファイルの `created`・`completed` の往復（日付だけの以前の作成日も読む）、「今日に入れる」（`today`）の書き読み |
+| `stale.test.ts` | `@features/tasks/utils/stale`：止まっている（進行中・保留のまま 14 日以上触れていない。更新の日時が無ければ作成の日時）、対象にしないもの |
+| `time.test.js` | `core/time.js` と作成・完了の日時の記録: その場所の日付・ずれ付きの日時の書き読み、作成で日時・完了で完了の日時を入れ完了でなくなると外す、直接は変えられない、ファイルの `created`・`completed` の往復（日付だけの以前の作成日も読む）、「今日に入れる」（`today`）の書き読み、更新の日時（変えたノードにだけ入れる・作っただけでは入れない・座標だけでは変えない） |
 | `workspace-graph-engine.test.js` | `core/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
 | `markdown-format.test.js` | `core/store/frontmatter.js` / `node-file.js`：frontmatter とノードのファイルの往復（親の並び順・辺のアーカイブ・本文に水平線・未知のキーの保持・誤った値の扱い） |
 | `markdown-loader.test.js` | `core/store/loader.js`：フォルダーからグラフの組み立てと読み込み時の修復（id の重複・親の欠落・到達不能・旧メモ・旧形式の各書き方） |
@@ -67,7 +68,7 @@ Electron アプリ全体を起動して確認する。
 | `graph_change.test.ts` | グラフの変更の取り込みと通知（`notice`） |
 | `node_search.test.js` | ノードの検索 |
 | `find_nodes.test.ts` | 「探す」ビューの検索（名前・タグ・本文、すべての語、所属・一致箇所、並び） |
-| `memo_links.test.ts` | 本文の `[[…]]` リンクの候補（全体から・所属・同名は `親/名前`）と行き先の決め方 |
+| `memo_links.test.ts` | 本文の `[[…]]` リンクの候補（全体から・所属・同名は `親/名前`）と行き先の決め方、リンク元（このノードを指している本文の行） |
 | `platform.test.ts` | レンダラーの IPC 境界（`platform.ts`） |
 | `status_labels.test.ts` | ステータスの選択肢と並べ替え |
 | `text_context_menu.test.js` | テキストの右クリックメニュー |

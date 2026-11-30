@@ -85,6 +85,33 @@ describe("TreeTableRow", () => {
     expect(await screen.findByLabelText("ナレッジの置き場所")).toBeInTheDocument();
   });
 
+  test("marks a row in progress that has not been touched for long (止まっている)", () => {
+    const props = createProps();
+    props.headers = [
+      { name: "name", default_ratio: 10 },
+      { name: "status", default_ratio: 3 },
+    ];
+    Object.assign(props.row.node.data, {
+      status: "In Progress",
+      updated: "2020-01-01T09:00:00+09:00",
+    });
+    renderWithApplicationStub(TreeTableRow, props);
+    expect(
+      screen.getByRole("img", { name: /止まっています（\d+ 日触れていません）/ })
+    ).toBeInTheDocument();
+  });
+
+  test("does not mark a row touched recently or not in progress", () => {
+    const props = createProps();
+    props.headers = [
+      { name: "name", default_ratio: 10 },
+      { name: "status", default_ratio: 3 },
+    ];
+    Object.assign(props.row.node.data, { status: "Open", updated: "2020-01-01T09:00:00+09:00" });
+    renderWithApplicationStub(TreeTableRow, props);
+    expect(screen.queryByRole("img", { name: /止まっています/ })).toBeNull();
+  });
+
   test("renders array-valued columns as a count badge", () => {
     renderWithApplicationStub(TreeTableRow, createProps());
 

@@ -31,6 +31,8 @@ export function projectTreeGrid(graph, rootId, bodies) {
         created: node.createdAt,
         // 完了にした日時（完了のときだけ）。
         completed: node.completedAt,
+        // 最後に変えた日時（「止まっている」の判断と、詳細の記録に使う）。
+        updated: node.updatedAt,
         // 「今日に入れる」で入れた日（外すまで残る）。
         today: node.today,
         // グラフの値をそのまま渡す（下流では書き換えない）。深く複製すると、

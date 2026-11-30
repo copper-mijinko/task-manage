@@ -595,6 +595,26 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
     expect(reload().nodes.t1.name).toBe("画面で変えた");
   });
 
+  it("変えたノードに更新の日時が入り、止まっているもの（--stale）を探せる", async () => {
+    const file = path.join(workspace, "p1", "t1", "_index.md");
+    // 進行中のまま、ずっと前に最後に変えたことにする。
+    fs.writeFileSync(
+      file,
+      fs
+        .readFileSync(file, "utf8")
+        .replace("status: Open", "status: In Progress\nupdated: 2020-01-01T09:00:00+09:00")
+    );
+    expect((await tm(["show", "t1"])).json().updated).toBe("2020-01-01T09:00:00+09:00");
+    expect((await tm(["find", "--stale"])).json().map((item) => item.id)).toEqual(["t1"]);
+    expect(
+      (await tm(["find", "--updated-before", "2020-01-01"])).json().map((item) => item.id)
+    ).toEqual(["t1"]);
+    // 触ると（タグを足すだけでも）更新の日時が今になり、止まっていなくなる。
+    expect((await tm(["tag", "t1", "+続き"])).code).toBe(EXIT.OK);
+    expect(reload().nodes.t1.updatedAt.slice(0, 4)).not.toBe("2020");
+    expect((await tm(["find", "--stale"])).json()).toEqual([]);
+  });
+
   it("set --today / --no-today と find --today", async () => {
     expect((await tm(["set", "t1", "--today"])).code).toBe(EXIT.OK);
     expect(reload().nodes.t1.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
