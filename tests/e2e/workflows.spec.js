@@ -405,3 +405,22 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer 移す�
     await expect.poll(() => childrenOf(app, "home")).toContain("Idea");
   });
 });
+
+test("the map shows the scope from left to right, opens folded branches and opens a node from its card", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await page.getByRole("radio", { name: "マップ" }).click();
+    const map = page.getByRole("tree", { name: "俯瞰マップ" });
+    await expect(map).toContainText("Work");
+    await expect(map).not.toContainText("Spec");
+    await map.getByRole("button", { name: /^Workの子 \d+ 件を開く$/ }).click();
+    await expect(map).toContainText("Spec");
+    await map.getByRole("button", { name: "Spec", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "ノード詳細" }).getByRole("heading", { level: 2 })
+    ).toHaveText("Spec");
+    // 選んだまま一覧に戻ると、ツリーにその行がある。
+    await page.getByRole("radio", { name: "一覧" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+  });
+});

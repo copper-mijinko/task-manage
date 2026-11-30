@@ -57,6 +57,8 @@
   - アーカイブ済みを表示するか
 - `show_completed_<スコープID>`
   - 完了・キャンセルしたノードを表示するか（既定は隠す。[specification.md](specification.md) § 6.14）
+- `list.view`
+  - 一覧のペインの出し方（`"tree"` 一覧・既定 / `"map"` マップ）
 - `daily.grouping`
   - 日ごとの一覧のまとめ方（`"none"` 並べる・既定 / `"project"` プロジェクトごと）
 - `recent_places`

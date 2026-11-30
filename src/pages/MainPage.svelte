@@ -31,6 +31,8 @@
   import SearchResults from "@features/search/components/SearchResults.svelte";
   import { search_view } from "@features/search/stores/search";
   import DailyView from "@features/daily/components/DailyView.svelte";
+  import OverviewMap from "@features/overview/components/OverviewMap.svelte";
+  import { list_view } from "@features/overview/stores/list_view";
   import { daily_view } from "@features/daily/stores/daily";
   import {
     convertMemoContent,
@@ -802,6 +804,17 @@
       return out;
     })()
   );
+
+  list_view.load();
+  /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
+  const LIST_VIEWS = [
+    { value: "tree", label: "一覧", title: "一覧（行で見て、編集する）" },
+    {
+      value: "map",
+      label: "マップ",
+      title: "マップ（左から右へ広げた全体。どこが進み・止まり・溜まっているかを見る）",
+    },
+  ];
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
@@ -834,15 +847,33 @@
                 {/if}
               {/each}
             </nav>
+            <!-- 一覧（ツリー）か、俯瞰マップか。範囲（パンくず）はどちらも同じ。 -->
+            <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
+              {#each LIST_VIEWS as option (option.value)}
+                <button
+                  type="button"
+                  role="radio"
+                  class="ViewOption"
+                  aria-checked={$list_view === option.value ? "true" : "false"}
+                  title={option.title}
+                  onclick={() => list_view.set(option.value)}>{option.label}</button
+                >
+              {/each}
+            </div>
           </header>
           {#if $search_view.open}
             <SearchResults />
           {:else if $daily_view.open}
             <DailyView />
+          {:else if $list_view === "map"}
+            <OverviewMap />
           {/if}
           <!-- 探しているあいだ・日ごとの一覧のあいだもツリーは残しておく（閉じたら選択と
                スクロールのまま戻る）。 -->
-          <div class="ListBody" class:ListBodyHidden={$search_view.open || $daily_view.open}>
+          <div
+            class="ListBody"
+            class:ListBodyHidden={$search_view.open || $daily_view.open || $list_view === "map"}
+          >
             <div class="TaskListToolbar">
               <!-- Keep filter search on a separate row at narrow widths. -->
               <div class="TbRow TbButtonsRow" class:TbButtonsRowCompact={isCompact}>
@@ -1514,6 +1545,34 @@
     padding: var(--sp2) var(--sp3);
     border-bottom: 1px solid var(--border-muted);
     color: var(--fg-default);
+  }
+  .ViewSwitch {
+    display: inline-flex;
+    flex: none;
+    padding: 2px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+  }
+  .ViewOption {
+    min-height: calc(var(--tap-min) - 6px);
+    padding: 0 var(--sp2);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: var(--font-label-sm);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ViewOption[aria-checked="true"] {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    font-weight: 600;
+  }
+  .ViewOption:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
   }
   .HeadingTrail {
     display: flex;
