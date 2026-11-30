@@ -31,6 +31,7 @@
   import { normalizeTagList } from "@lib/utils/tags";
   import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
   import { formatDateTimeValue, formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import Backlinks from "@features/memos/components/Backlinks.svelte";
   import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
@@ -924,6 +925,10 @@
                 />
               {/if}
             </section>
+          {/if}
+          {#if activeTab === "overview"}
+            <!-- 全ノードの本文を読むので、概要を開いているときだけ（起動・選択のたびに読まない）。 -->
+            <Backlinks nodeId={node.id} rootId={linkRootId} />
           {/if}
         </div>
       </div>

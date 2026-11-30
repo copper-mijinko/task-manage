@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
+import {
+  buildLinkTargets,
+  findBacklinks,
+  resolveLinkTarget,
+} from "@features/memos/utils/memo_links";
 
 /**
  * 本文の `[[…]]` リンクの候補と行き先（specification.md § 6.7）。
@@ -67,5 +71,31 @@ describe("resolveLinkTarget", () => {
       ab: { id: "ab", name: "A/B", parents: [{ id: "work", order: 3 }] },
     };
     expect(resolveLinkTarget(slashName, "A/B", "spec", "root")).toBe("ab");
+  });
+});
+
+describe("findBacklinks（リンク元）", () => {
+  const records = {
+    root: { id: "root", name: "WS", parents: [] },
+    a: { id: "a", name: "設計", parents: [{ id: "root", order: 0 }] },
+    b: { id: "b", name: "議事録", parents: [{ id: "root", order: 1 }] },
+    c: { id: "c", name: "メモ", parents: [{ id: "a", order: 0 }] },
+    d: { id: "d", name: "古い", parents: [{ id: "root", order: 2 }], archived: true },
+  };
+  const bodies: Record<string, string> = {
+    b: "前置き\n- 詳しくは [[設計]] を見る\n- [[設計|こちら]] も",
+    c: "[[WS/設計]] ではなく [[議事録]]",
+    d: "[[設計]]",
+  };
+
+  it("本文の [[…]] がこのノードを指すノードを、リンクを書いた行つきで返す（アーカイブ済み・自分は除く）", () => {
+    // [[WS/設計]] は「親/名前」で設計を指す。1 つのノードは 1 件（最初にリンクを書いた行）。
+    expect(findBacklinks(records, (id) => bodies[id] ?? "", "a", "root")).toEqual([
+      { id: "c", name: "メモ", path: "設計", line: "[[WS/設計]] ではなく [[議事録]]" },
+      { id: "b", name: "議事録", path: "", line: "- 詳しくは [[設計]] を見る" },
+    ]);
+    expect(findBacklinks(records, (id) => bodies[id] ?? "", "b", "root")).toEqual([
+      { id: "c", name: "メモ", path: "設計", line: "[[WS/設計]] ではなく [[議事録]]" },
+    ]);
   });
 });

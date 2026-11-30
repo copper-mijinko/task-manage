@@ -119,3 +119,59 @@ export function resolveLinkTarget(
       (a.parents?.[0]?.order ?? 0) - (b.parents?.[0]?.order ?? 0) || a.id.localeCompare(b.id)
   )[0].id;
 }
+
+export interface Backlink {
+  id: string;
+  name: string;
+  /** 所属（ルートの下から親までの名前を ` › ` でつないだもの）。 */
+  path: string;
+  /** リンクを書いた行（前後を詰めたもの）。 */
+  line: string;
+}
+
+const LINK = /\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]/g;
+
+/**
+ * `targetId` へリンクしているノード（リンク元）。本文の `[[…]]` を、リンクを押したときと
+ * 同じ決め方（`resolveLinkTarget`）で行き先にして、`targetId` に当たるものを集める。
+ *
+ * @param bodyText 本文の文字列（読んでいない本文は空）
+ */
+export function findBacklinks(
+  records: Record<string, LinkRecord>,
+  bodyText: (id: string) => string,
+  targetId: string,
+  rootId?: string
+): Backlink[] {
+  const result: Backlink[] = [];
+  for (const record of Object.values(records ?? {})) {
+    if (!record || record.id === targetId || record.archived) continue;
+    const text = bodyText(record.id);
+    if (!text || !text.includes("[[")) continue;
+    for (const match of text.matchAll(LINK)) {
+      if (resolveLinkTarget(records, match[1], record.id, rootId) !== targetId) continue;
+      const start = text.lastIndexOf("\n", match.index) + 1;
+      const end = text.indexOf("\n", match.index);
+      result.push({
+        id: record.id,
+        name: record.name || "（名前なし）",
+        path: pathOfRecord(records, record.id, rootId),
+        line: text.slice(start, end === -1 ? undefined : end).trim(),
+      });
+      break;
+    }
+  }
+  return result.sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id.localeCompare(b.id));
+}
+
+function pathOfRecord(records: Record<string, LinkRecord>, id: string, rootId?: string): string {
+  const names: string[] = [];
+  const seen = new Set([id]);
+  let parentId = records[id]?.parents?.[0]?.id;
+  while (parentId && records[parentId] && !seen.has(parentId) && parentId !== rootId) {
+    seen.add(parentId);
+    names.unshift(records[parentId].name || "（名前なし）");
+    parentId = records[parentId].parents?.[0]?.id;
+  }
+  return names.join(" › ");
+}
