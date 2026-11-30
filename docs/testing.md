@@ -30,7 +30,7 @@ Electron アプリ全体を起動して確認する。
 | `core-boundary.test.js` | `core/`・`cli/` の依存の境界：Electron やアプリ側（`electron/`・`src/`）を読み込まず、Node の標準モジュールと許可したパッケージ（`marked`）と `core/`・`cli/` の中だけを使うこと |
 | `cli.test.js` | `cli/tm.js`・`core/query/`・`core/paths.js`：読むコマンド（info・find・show・children・parents・tree・path・tags）の出力、find の場所（複数・除外）・項目（--match・"…"）・日付の範囲と空の項目・`active`、`--body` と打ち切りの warning、tree の `--depth all`・`--with`、ノードの指し方（id・別名・経路）と候補が複数のときの `AMBIGUOUS`、終了コード、`--ndjson`・`--pretty`、登録済みのワークスペースだけを扱うこと、読むだけでファイルを変えないこと、設定の置き場所の順 |
 | `cli-write.test.js` | `core/ops/`・`cli/write.js`・`core/cli-endpoint.js`・`electron/cli-bridge.js`：書く操作のコマンドへの変換（既定の置き場所・別名・移動元が複数のときの候補・並び順の振り直しとアーカイブした兄弟を動かさないこと・アーカイブから戻す・添付（attach、画像として本文へ、名前の重なり、断られたら写したファイルを消す）・本文の追記・undo / redo（CLI の段だけ・--seq・画面の操作は戻さない・アプリへ頼む）・断るもの：循環・重複・最後の親・Inbox）、添付の一覧・子と親の並び順とアーカイブ・木のアーカイブの印、渡したグラフを変えないこと、エンジンの `cli` の扱い（id の指定・循環・`null` で外す）、直接書くときの履歴（誰が・なぜ）・`--dry-run`・`apply` の 1 回の元に戻す・途中で断られたら書かない・書き込み中の印、アプリが起動していればアプリへ渡すこと、通り道の合言葉・権限・起動していないときの扱い、アプリが受け取るコマンドの種類 |
-| `overview.test.ts` | `@features/overview/utils/overview`：マップ（中心の 1 段だけ開く・子の数と子孫の状態の内訳・開いた枝だけ広げる・止まっている日数・多親の 2 か所目と循環は置いた場所を指す印・枝ごとの件数の絞り・開ける深さ・1 段開くの上限） |
+| `overview.test.ts` | `@features/overview/utils/overview`：マップ（中心の 1 段だけ開く・子の数と子孫の状態の内訳・開いた枝だけ広げる・止まっている日数・多親の 2 か所目と循環は置いた場所を指す印・枝ごとの件数の絞り・開ける深さ・1 段開くの上限・状態で絞る） |
 | `daily.test.ts` | `@features/daily/utils/daily`：日ごとの一覧（新しい日付が上・予定・今日（期限切れ・今日に入れたもの・今日の期限・今日完了・今日入れた）・記録、理由をまとめる、出さないもの、範囲）、プロジェクトごとのまとめ |
 | `recent_places.test.ts` | `@features/tasks/stores/recent_places`：最近の置き場所（新しい順・同じものは先頭へ・6 件まで・ワークスペースごと・設定から読む） |
 | `saved_searches.test.ts` | `@features/search/stores/saved_searches`：保存した検索（同じ語は 1 つ・消す・ワークスペースごと・設定から読む・形の違う値は読まない） |
@@ -87,7 +87,7 @@ Electron アプリ全体を起動して確認する。
 
 | ファイル | 対象 |
 | --- | --- |
-| `OverviewMap.test.js` | マップ：中心の 1 段・畳んだ枝を開く・すべて畳む・状態の内訳の帯・ラベルを押すとノードを開く・選んだノードに寄る・たどった道から戻る |
+| `OverviewMap.test.js` | マップ：中心の 1 段・畳んだ枝を開く・すべて畳む・状態の内訳の帯・ラベルを押すとノードを開く・選んだノードに寄る・たどった道から戻る・凡例で状態を絞る・拡大縮小 |
 | `DailyView.test.js` | 日ごとの一覧：今日に入れたものを出し、押すと開いて一覧は開いたまま、空のときの案内、「探す」と同時に開かない、まとめ方の切り替えと設定に覚えること |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
 | `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知、ナレッジにも置く・今日に入れる・一括でタグを足す外す・一括で置き場所を決める（循環は飛ばす）・ファイルから添付つきのノードを作ることも見る。`TreeTableRow.test.js` は止まっている印、`BulkActionBar.test.js` はタグと置き場所） |

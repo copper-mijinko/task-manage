@@ -128,4 +128,25 @@ describe("buildOverview（俯瞰マップ）", () => {
     const opened = buildOverview(wide, "root", all.expanded, TODAY)!;
     expect(expandLevel(opened, all.expanded)).toMatchObject({ stopped: false, added: 0 });
   });
+
+  it("状態で絞ると、一致するものと、一致に至る道だけを残す（道は薄く）", () => {
+    const tree = buildOverview(map, "root", new Set(["p", "b", "q"]), TODAY, {
+      statuses: new Set(["waiting"]),
+    })!;
+    // q の下には保留が無いので、q ごと出さない。
+    expect(tree.children.map((child) => child.id)).toEqual(["p"]);
+    expect(tree.matchCount).toBe(1);
+    const p = tree.children[0];
+    // p の下で保留に至るのは b だけ（a は完了で、その下も無い）。
+    expect(p).toMatchObject({ matched: false, matchCount: 1, childCount: 1 });
+    const b = p.children[0];
+    expect(b).toMatchObject({ id: "b", matched: false });
+    expect(b.children.map((child) => [child.id, child.matched])).toEqual([["c", true]]);
+    // 4 つとも選ぶ・何も選ばないのは、絞らないのと同じ。
+    const all = buildOverview(map, "root", new Set(), TODAY, {
+      statuses: new Set(["done", "doing", "waiting", "rest"]),
+    })!;
+    expect(all.children).toHaveLength(2);
+    expect(all.matchCount).toBeUndefined();
+  });
 });

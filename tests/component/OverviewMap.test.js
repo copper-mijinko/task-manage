@@ -67,4 +67,23 @@ describe("OverviewMap", () => {
     expect(map).toHaveTextContent("Sample Project");
     expect(screen.queryByRole("navigation", { name: "マップの中心" })).toBeNull();
   });
+
+  test("filters by status from the legend and zooms with the zoom buttons", async () => {
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const map = screen.getByRole("tree", { name: "俯瞰マップ" });
+    const done = screen.getByRole("button", { name: "完了" });
+    await fireEvent.click(done);
+    expect(done).toHaveAttribute("aria-pressed", "true");
+    // First Task（進行中）は完了の Nested Task に至る道として残り、一致の数を出す。
+    expect(map).toHaveTextContent("一致 1");
+    await fireEvent.click(screen.getByRole("button", { name: "絞り込みを外す" }));
+    expect(done).toHaveAttribute("aria-pressed", "false");
+
+    await fireEvent.click(screen.getByRole("button", { name: "縮小" }));
+    await settle();
+    expect(screen.getByRole("button", { name: /^拡大率 80%/ })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: /^拡大率 80%/ }));
+    await settle();
+    expect(screen.getByRole("button", { name: /^拡大率 100%/ })).toBeInTheDocument();
+  });
 });

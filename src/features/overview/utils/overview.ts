@@ -12,6 +12,9 @@ import { staleSince } from "@features/tasks/utils/stale";
  *   出さない小さな印にして、`targetKey`（実際に置いた場所）へ線を引く。網の目の形が見える
  * - 大きいワークスペースでも読めるように、1 つの枝に出す子の数（`limits`、残りは
  *   `hiddenCount`）と、開ける深さ（`maxDepth`。それより深い所は中心を移して見る）を絞る
+ * - 状態で絞るとき（`statuses`）は、一致するノードと、一致するものを子孫に持つノードだけを
+ *   残す（後者は `matched: false` にして薄く出す。どこを通って一致にたどり着くかが分かる）。
+ *   子孫に一致が無い枝は出さない
  */
 export interface OverviewRecord {
   id: string;
@@ -46,6 +49,10 @@ export interface OverviewNode {
   breakdown: Breakdown;
   /** 親の数（アーカイブしていないもの）。 */
   parentCount: number;
+  /** 状態で絞っているとき、このノード自身が一致するか（絞っていなければいつも true）。 */
+  matched: boolean;
+  /** 状態で絞っているとき、一致する子孫の数。 */
+  matchCount?: number;
   /** 止まっている（進行中・保留のまま 14 日以上触れていない）なら、触れていない日数。 */
   staleDays?: number;
   expanded: boolean;
@@ -70,6 +77,8 @@ export interface OverviewOptions {
   childLimit?: number;
   /** 開ける深さ（中心からの段）。 */
   maxDepth?: number;
+  /** 状態で絞る（内訳の区分）。空・無しなら絞らない。 */
+  statuses?: Set<keyof Breakdown>;
 }
 
 export const OVERVIEW_ROOT_LIMIT = 24;
@@ -92,7 +101,7 @@ function childIndex(records: Record<string, OverviewRecord>) {
   return index;
 }
 
-function bucket(status?: string): keyof Breakdown {
+export function bucket(status?: string): keyof Breakdown {
   if (status === "Completed" || status === "Canceled") return "done";
   if (status === "In Progress") return "doing";
   if (status === "Pending") return "waiting";
@@ -119,11 +128,17 @@ export function buildOverview(
     rootLimit = OVERVIEW_ROOT_LIMIT,
     childLimit = OVERVIEW_CHILD_LIMIT,
     maxDepth = OVERVIEW_MAX_DEPTH,
+    statuses,
   }: OverviewOptions = {}
 ): OverviewNode | null {
   if (!records?.[rootId]) return null;
   const index = childIndex(records);
-  const summaryCache = new Map<string, { count: number; breakdown: Breakdown }>();
+  const filtering = !!statuses?.size && statuses.size < 4;
+  const matches = (id: string) => !filtering || statuses!.has(bucket(records[id]?.status));
+  const summaryCache = new Map<
+    string,
+    { count: number; breakdown: Breakdown; matchCount: number }
+  >();
   /** 子孫の数と内訳（同じノードは 1 回。循環は 1 度だけたどる）。 */
   const summarize = (id: string) => {
     const cached = summaryCache.get(id);
@@ -132,6 +147,7 @@ export function buildOverview(
     const queue = [id];
     const breakdown: Breakdown = { done: 0, doing: 0, waiting: 0, rest: 0 };
     let count = 0;
+    let matchCount = 0;
     for (let head = 0; head < queue.length; head += 1) {
       for (const child of index.get(queue[head]) ?? []) {
         if (seen.has(child.id)) continue;
@@ -139,9 +155,10 @@ export function buildOverview(
         queue.push(child.id);
         count += 1;
         breakdown[bucket(records[child.id]?.status)] += 1;
+        if (filtering && matches(child.id)) matchCount += 1;
       }
     }
-    const value = { count, breakdown };
+    const value = { count, breakdown, matchCount };
     summaryCache.set(id, value);
     return value;
   };
@@ -158,8 +175,11 @@ export function buildOverview(
     ancestors: Map<string, string>
   ): OverviewNode => {
     const record = records[id];
-    const children = index.get(id) ?? [];
-    const { count, breakdown } = summarize(id);
+    // 絞っているときは、一致するか一致を子孫に持つ子だけ。
+    const children = (index.get(id) ?? []).filter(
+      (child) => !filtering || matches(child.id) || summarize(child.id).matchCount > 0
+    );
+    const { count, breakdown, matchCount } = summarize(id);
     const stale = staleSince(record, today);
     const base: OverviewNode = {
       id,
@@ -171,6 +191,8 @@ export function buildOverview(
       descendantCount: count,
       breakdown,
       parentCount: parentCount(record),
+      matched: matches(id),
+      ...(filtering ? { matchCount } : {}),
       ...(stale ? { staleDays: stale.days } : {}),
       expanded: false,
       children: [],

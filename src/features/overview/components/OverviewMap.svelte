@@ -44,6 +44,15 @@
       trail = [];
     }
   });
+  /** 状態で絞る（内訳の区分）。空なら絞らない。 */
+  let statuses = $state(new Set());
+  function toggleStatus(key) {
+    const next = new Set(statuses);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    statuses = next;
+  }
+  let filtering = $derived(statuses.size > 0 && statuses.size < 4);
   let today = isoDate(new Date());
   // 消えたノードは道から外す。
   let path = $derived(
@@ -51,7 +60,7 @@
   );
   let rootId = $derived(path[path.length - 1]);
   let tree = $derived(
-    rootId ? buildOverview($records ?? {}, rootId, expanded, today, { limits }) : null
+    rootId ? buildOverview($records ?? {}, rootId, expanded, today, { limits, statuses }) : null
   );
   /** 中心の、たどってきた所以外の親。 */
   let otherParents = $derived.by(() => {
@@ -162,14 +171,16 @@
   function measure() {
     if (!stage) return;
     const base = stage.getBoundingClientRect();
+    // 線の層は拡大縮小の内側にあるので、画面上の位置を拡大率で割って中の座標にする。
+    const z = zoom;
     const boxes = new Map();
     const box = (element) => {
       const rect = element.getBoundingClientRect();
       return {
-        left: rect.left - base.left,
-        right: rect.right - base.left,
-        top: rect.top - base.top,
-        bottom: rect.bottom - base.top,
+        left: (rect.left - base.left) / z,
+        right: (rect.right - base.left) / z,
+        top: (rect.top - base.top) / z,
+        bottom: (rect.bottom - base.top) / z,
       };
     };
     const elements = stage.querySelectorAll("[data-key]");
@@ -219,14 +230,95 @@
     }
     links = next;
     // 線の層を除いた、並べた中身の大きさ（scrollWidth だと前の線の層の大きさが残る）。
-    size = { width: stage.offsetWidth, height: stage.offsetHeight };
+    size = { width: base.width / z, height: base.height / z };
   }
   // 木が変わったら（開閉・名前・状態）、並べ終わってから描き直す。
   $effect(() => {
     void tree;
     void sides;
+    void zoom;
     tick().then(measure);
   });
+
+  // ── 視野の移動と拡大縮小 ────────────────────────────────────────────
+  const MIN_ZOOM = 0.3;
+  const MAX_ZOOM = 2;
+  let zoom = $state(1);
+  /** 拡大率を変える。`at`（画面上の点）の下の中身が動かないように、スクロールを合わせる。 */
+  function zoomTo(next, at) {
+    if (!canvas) return;
+    const value = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(next * 100) / 100));
+    if (value === zoom) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = at ? at.x - rect.left : rect.width / 2;
+    const py = at ? at.y - rect.top : rect.height / 2;
+    const style = getComputedStyle(canvas);
+    const padX = parseFloat(style.paddingLeft) || 0;
+    const padY = parseFloat(style.paddingTop) || 0;
+    const cx = (canvas.scrollLeft + px - padX) / zoom;
+    const cy = (canvas.scrollTop + py - padY) / zoom;
+    zoom = value;
+    tick().then(() => {
+      canvas.scrollLeft = cx * value + padX - px;
+      canvas.scrollTop = cy * value + padY - py;
+    });
+  }
+  /** 全体がペインに収まる拡大率にする（大きくはしない）。 */
+  function fit() {
+    if (!canvas || !stage) return;
+    const style = getComputedStyle(canvas);
+    const padX = (parseFloat(style.paddingLeft) || 0) * 2;
+    const padY = (parseFloat(style.paddingTop) || 0) * 2;
+    const rect = stage.getBoundingClientRect();
+    const width = rect.width / zoom;
+    const height = rect.height / zoom;
+    const value = Math.min(
+      1,
+      (canvas.clientWidth - padX) / width,
+      (canvas.clientHeight - padY) / height
+    );
+    zoom = Math.max(MIN_ZOOM, Math.floor(value * 100) / 100);
+    tick().then(() => {
+      canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
+      canvas.scrollTop = (canvas.scrollHeight - canvas.clientHeight) / 2;
+    });
+  }
+  // Ctrl（Mac は ⌘）＋ホイール、トラックパッドのピンチで拡大縮小。止めるので passive にしない。
+  $effect(() => {
+    if (!canvas) return;
+    const onWheel = (event) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      zoomTo(zoom * Math.exp(-event.deltaY * 0.002), { x: event.clientX, y: event.clientY });
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  });
+  // 何も無い所をつかんで動かす（ボタンの上では動かさない）。
+  let drag = $state(null);
+  function onPointerDown(event) {
+    if (event.button !== 0 && event.button !== 1) return;
+    if (event.button === 0 && event.target.closest?.("button, a, input")) return;
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: canvas.scrollLeft,
+      top: canvas.scrollTop,
+    };
+    canvas.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  }
+  function onPointerMove(event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    canvas.scrollLeft = drag.left - (event.clientX - drag.x);
+    canvas.scrollTop = drag.top - (event.clientY - drag.y);
+  }
+  function onPointerUp(event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    canvas.releasePointerCapture?.(event.pointerId);
+    drag = null;
+  }
   // 中心が変わったら、中心が見える位置へ。
   let canvas = $state();
   let centeredFor;
@@ -276,6 +368,7 @@
   <!-- 多親の 2 か所目・循環: 中身を出さず、実際に置いた場所へ点線を引く。 -->
   <div
     class="Node Stub"
+    class:Unmatched={!node.matched}
     data-kind={node.cycle ? "cycle" : "repeat"}
     style:--branch={color}
     data-key={node.key}
@@ -304,6 +397,7 @@
     class="Node"
     class:Top={node.depth === 1}
     class:Selected={$table_selected_id === node.id}
+    class:Unmatched={!node.matched}
     style:--branch={color}
     data-status={node.status ?? ""}
     data-key={node.key}
@@ -331,6 +425,11 @@
     {#if node.staleDays}
       <span class="Badge Warn" title={`止まっています（${node.staleDays} 日更新なし）`}
         >{node.staleDays}日</span
+      >
+    {/if}
+    {#if node.matchCount && !node.expanded}
+      <span class="Badge Match" title={`子孫に、絞り込みに一致するものが ${node.matchCount} 件`}
+        >一致 {node.matchCount}</span
       >
     {/if}
     {#if node.descendantCount > 0 && !node.expanded}
@@ -424,15 +523,53 @@
 <section class="OverviewMap" aria-label="マップ">
   <div class="MapBar">
     <span class="MapHint"
-      >枝の色は 1 段目ごと、帯は子孫の状態の内訳、点線はほかの場所・循環へのつながり</span
+      >枝の色は 1
+      段目ごと、帯は子孫の状態の内訳、点線はほかの場所・循環へのつながり。何も無い所をドラッグで移動</span
     >
-    <span class="Legend" aria-hidden="true">
+    <!-- 凡例がそのまま、状態で絞るボタン（何も押していなければ全部）。 -->
+    <div class="Legend" role="group" aria-label="状態で絞る">
       {#each SEGMENTS as segment (segment.key)}
-        <span class="LegendItem"
-          ><span class="Swatch" data-segment={segment.key}></span>{segment.label}</span
+        <button
+          type="button"
+          class="LegendItem"
+          aria-pressed={statuses.has(segment.key) ? "true" : "false"}
+          title={`${segment.label}で絞る`}
+          onclick={() => toggleStatus(segment.key)}
+          ><span class="Swatch" data-segment={segment.key}></span>{segment.label}</button
         >
       {/each}
-    </span>
+      {#if filtering}
+        <button type="button" class="ClearFilter" onclick={() => (statuses = new Set())}
+          >絞り込みを外す</button
+        >
+      {/if}
+    </div>
+    <div class="ZoomControls" role="group" aria-label="拡大縮小">
+      <button
+        type="button"
+        class="ZoomButton"
+        aria-label="縮小"
+        title="縮小（Ctrl＋ホイール）"
+        onclick={() => zoomTo(zoom / 1.25)}>−</button
+      >
+      <button
+        type="button"
+        class="ZoomButton ZoomValue"
+        aria-label={`拡大率 ${Math.round(zoom * 100)}%（押すと 100% に戻す）`}
+        title="100% に戻す"
+        onclick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button
+      >
+      <button
+        type="button"
+        class="ZoomButton"
+        aria-label="拡大"
+        title="拡大（Ctrl＋ホイール）"
+        onclick={() => zoomTo(zoom * 1.25)}>＋</button
+      >
+      <button type="button" class="ZoomButton" title="全体をペインに収める" onclick={fit}
+        >全体</button
+      >
+    </div>
     <button type="button" class="BarButton" onclick={expandVisible}>1 段開く</button>
     <button type="button" class="BarButton" onclick={collapseAll}>すべて畳む</button>
   </div>
@@ -461,63 +598,82 @@
       {/if}
     </nav>
   {/if}
-  <div class="MapCanvas" bind:this={canvas}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="MapCanvas"
+    class:Dragging={drag}
+    bind:this={canvas}
+    onpointerdown={onPointerDown}
+    onpointermove={onPointerMove}
+    onpointerup={onPointerUp}
+    onpointercancel={onPointerUp}
+  >
     {#if tree}
-      <div class="Stage" bind:this={stage} role="tree" aria-label="俯瞰マップ">
-        <svg
-          class="Links"
-          width={size.width}
-          height={size.height}
-          viewBox={`0 0 ${size.width} ${size.height}`}
-          aria-hidden="true"
-        >
-          {#each links as link (link.key)}
-            <path
-              d={link.d}
-              stroke={link.cross === "cycle" ? "var(--theme-color-Warning-main)" : link.color}
-              stroke-width={link.width}
-              class:Cross={link.cross}
-            />
-          {/each}
-        </svg>
-        <ul class="Side SideLeft" role="group" id="overview-left">
-          {#each sides.left as item (item.node.key)}
-            {@render branch(item.node, item.color, "root", "left")}
-          {/each}
-        </ul>
-        <div
-          class="RootItem"
-          role="treeitem"
-          aria-selected={$table_selected_id === tree.id}
-          aria-expanded="true"
-          aria-owns="overview-left overview-right"
-        >
-          <div
-            class="Node RootNode"
-            class:Selected={$table_selected_id === tree.id}
-            data-key="root"
+      <div class="Zoom" style:zoom>
+        <div class="Stage" bind:this={stage} role="tree" aria-label="俯瞰マップ">
+          <svg
+            class="Links"
+            width={size.width}
+            height={size.height}
+            viewBox={`0 0 ${size.width} ${size.height}`}
+            aria-hidden="true"
           >
-            <button type="button" class="NodeName" title={tree.name} onclick={() => open(tree.id)}>
-              <span class="NameText">{tree.name}</span>
-            </button>
-            {#if tree.descendantCount > 0}
-              {@render breakdownBar(tree)}
-            {/if}
-            {#if tree.hiddenCount}
+            {#each links as link (link.key)}
+              <path
+                d={link.d}
+                stroke={link.cross === "cycle" ? "var(--theme-color-Warning-main)" : link.color}
+                stroke-width={link.width}
+                class:Cross={link.cross}
+              />
+            {/each}
+          </svg>
+          <ul class="Side SideLeft" role="group" id="overview-left">
+            {#each sides.left as item (item.node.key)}
+              {@render branch(item.node, item.color, "root", "left")}
+            {/each}
+          </ul>
+          <div
+            class="RootItem"
+            role="treeitem"
+            aria-selected={$table_selected_id === tree.id}
+            aria-expanded="true"
+            aria-owns="overview-left overview-right"
+          >
+            <div
+              class="Node RootNode"
+              class:Selected={$table_selected_id === tree.id}
+              data-key="root"
+            >
               <button
                 type="button"
-                class="Toggle"
-                aria-label={`${tree.name}の残りの子 ${tree.hiddenCount} 件のうち、続きを出す`}
-                onclick={() => showMore(tree)}>ほか {tree.hiddenCount} 件</button
+                class="NodeName"
+                title={tree.name}
+                onclick={() => open(tree.id)}
               >
-            {/if}
+                <span class="NameText">{tree.name}</span>
+              </button>
+              {#if tree.descendantCount > 0}
+                {@render breakdownBar(tree)}
+              {/if}
+              {#if filtering}
+                <span class="Badge Match">一致 {tree.matchCount ?? 0} 件</span>
+              {/if}
+              {#if tree.hiddenCount}
+                <button
+                  type="button"
+                  class="Toggle"
+                  aria-label={`${tree.name}の残りの子 ${tree.hiddenCount} 件のうち、続きを出す`}
+                  onclick={() => showMore(tree)}>ほか {tree.hiddenCount} 件</button
+                >
+              {/if}
+            </div>
           </div>
+          <ul class="Side SideRight" role="group" id="overview-right">
+            {#each sides.right as item (item.node.key)}
+              {@render branch(item.node, item.color, "root", "right")}
+            {/each}
+          </ul>
         </div>
-        <ul class="Side SideRight" role="group" id="overview-right">
-          {#each sides.right as item (item.node.key)}
-            {@render branch(item.node, item.color, "root", "right")}
-          {/each}
-        </ul>
       </div>
     {/if}
   </div>
@@ -550,10 +706,75 @@
     gap: var(--sp2);
     color: var(--fg-muted);
   }
-  .LegendItem {
+  .LegendItem,
+  .ClearFilter,
+  .ZoomButton {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-height: calc(var(--tap-min) - 6px);
+    padding: 0 var(--sp1);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .LegendItem:hover,
+  .ClearFilter:hover,
+  .ZoomButton:hover {
+    background-color: var(--hover-bg);
+  }
+  .LegendItem[aria-pressed="true"] {
+    border-color: var(--border-default);
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    font-weight: 600;
+  }
+  .LegendItem:focus-visible,
+  .ClearFilter:focus-visible,
+  .ZoomButton:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .ClearFilter {
+    color: var(--theme-color-Primary-main);
+  }
+  .ZoomControls {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+  }
+  .ZoomButton {
+    border-radius: var(--shape-xs);
+    color: var(--fg-default);
+  }
+  .ZoomValue {
+    min-width: 3.5em;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .Zoom {
+    min-width: 100%;
+    min-height: 100%;
+    display: flex;
+  }
+  .MapCanvas.Dragging {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .Node.Unmatched {
+    opacity: 0.4;
+  }
+  .Node.Unmatched:hover,
+  .Node.Unmatched:focus-within {
+    opacity: 0.8;
+  }
+  .Badge.Match {
+    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 18%, transparent);
+    color: var(--theme-color-Primary-main);
   }
   .Swatch {
     width: 10px;
@@ -586,6 +807,7 @@
     min-height: 0;
     overflow: auto;
     padding: var(--sp3);
+    cursor: grab;
   }
   ul {
     margin: 0;
