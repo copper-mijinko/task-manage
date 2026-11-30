@@ -85,7 +85,7 @@ Electron アプリ全体を起動して確認する。
 | --- | --- |
 | `DailyView.test.js` | 日ごとの一覧：今日に入れたものを出し、押すと開いて一覧は開いたまま、空のときの案内、「探す」と同時に開かない |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
-| `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知も見る） |
+| `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知、ナレッジにも置く・今日に入れる・一括でタグを足す外す・一括で置き場所を決める（循環は飛ばす）・ファイルから添付つきのノードを作ることも見る。`TreeTableRow.test.js` は止まっている印、`BulkActionBar.test.js` はタグと置き場所） |
 | `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、概要のその場編集、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |

@@ -11,6 +11,9 @@
    * @property {(detail?: any) => void} [onbulksetdate]
    * @property {(detail?: any) => void} [onbulkcleardate]
    * @property {(detail?: any) => void} [onbulkcopy]
+   * @property {(detail: { add: string[], remove: string[] }) => void} [onbulktags]
+   * @property {() => void} [onbulkplace] 置き場所を選ぶ（移す・ほかの親の下にも置く）
+   * @property {string[]} [tags] タグの候補（使われているタグ）
    * @property {(detail?: any) => void} [onclearselection]
    */
 
@@ -21,8 +24,71 @@
     onbulksetdate,
     onbulkcleardate,
     onbulkcopy,
+    onbulktags,
+    onbulkplace,
+    tags = [],
     onclearselection,
   } = $props();
+
+  /**
+   * バーは画面の下に浮かべる（position: fixed）。窓の中央に置くと、一覧の右に詳細ペインが
+   * あるときに一覧からはみ出すので、一覧のペイン（.TreeAndGantt）の中央に合わせ、幅も
+   * ペインに収める（収まらなければ折り返す）。
+   */
+  let barEl = $state();
+  let barPlacement = $state("");
+  function placeBar() {
+    const area = barEl?.closest?.(".TreeAndGantt")?.getBoundingClientRect?.();
+    if (!area || !area.width) {
+      barPlacement = "";
+      return;
+    }
+    barPlacement = `left: ${area.left + area.width / 2}px; max-width: ${Math.max(0, area.width - 16)}px;`;
+  }
+  $effect(() => {
+    if (!barEl) return;
+    placeBar();
+    const area = barEl.closest(".TreeAndGantt");
+    const observer =
+      typeof ResizeObserver === "function" && area ? new ResizeObserver(placeBar) : null;
+    observer?.observe(area);
+    window.addEventListener("resize", placeBar);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", placeBar);
+    };
+  });
+
+  let tagButtonEl = $state();
+  let tagPopupEl = $state();
+  let tagOpen = $state(false);
+  let tagPopupStyle = $state("");
+  let pendingTag = $state("");
+
+  /** タグをまとめて足す・外す。値は 1 つ（先頭の # は付けなくてよい）。 */
+  async function toggleTags(e) {
+    e.stopPropagation();
+    if (tagOpen) {
+      tagOpen = false;
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    tagPopupStyle = `bottom: ${window.innerHeight - rect.top + 6}px; left: ${rect.left}px;`;
+    pendingTag = "";
+    tagOpen = true;
+    statusOpen = false;
+    dateMenuOpen = false;
+    closeDate();
+    await tick();
+    tagPopupEl?.querySelector("input")?.focus();
+  }
+
+  function applyTag(kind) {
+    const tag = pendingTag.trim().replace(/^#/, "");
+    if (!tag) return;
+    onbulktags?.(kind === "add" ? { add: [tag], remove: [] } : { add: [], remove: [tag] });
+    tagOpen = false;
+  }
 
   const STATUSES = SELECTABLE_STATUS_VALUES;
   const STATUS_COLOR = {
@@ -140,6 +206,9 @@
         dateMenuOpen = false;
       }
     }
+    if (tagOpen) {
+      if (!tagButtonEl?.contains(e.target) && !tagPopupEl?.contains(e.target)) tagOpen = false;
+    }
   }
 
   function handleKeydown(e) {
@@ -152,6 +221,9 @@
         e.stopPropagation();
       } else if (dateMenuOpen) {
         dateMenuOpen = false;
+        e.stopPropagation();
+      } else if (tagOpen) {
+        tagOpen = false;
         e.stopPropagation();
       }
     }
@@ -171,6 +243,8 @@
 
 {#if count > 1}
   <div
+    bind:this={barEl}
+    style={barPlacement}
     class="BulkBar"
     role="toolbar"
     aria-label="一括操作"
@@ -185,9 +259,11 @@
       bind:this={statusButtonEl}
       aria-haspopup="listbox"
       aria-expanded={statusOpen}
+      aria-label="ステータス変更"
       onclick={toggleStatus}
     >
-      ステータス変更
+      <!-- タグ・置き場所を足して幅が増えたので、見える文字は短く（名前は「ステータス変更」）。 -->
+      ステータス
       <svg viewBox="0 0 12 12" aria-hidden="true" class="Caret">
         <path
           d="M3 4.5L6 7.5L9 4.5"
@@ -219,6 +295,27 @@
         />
       </svg>
     </button>
+    <button
+      type="button"
+      class="TextButton"
+      bind:this={tagButtonEl}
+      aria-haspopup="dialog"
+      aria-expanded={tagOpen}
+      onclick={toggleTags}
+    >
+      タグ
+      <svg viewBox="0 0 12 12" aria-hidden="true" class="Caret">
+        <path
+          d="M3 4.5L6 7.5L9 4.5"
+          stroke="currentColor"
+          stroke-width="1.5"
+          fill="none"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
+    <button type="button" class="TextButton" onclick={() => onbulkplace?.()}>置き場所…</button>
     <span class="Divider" aria-hidden="true"></span>
     <IconButton
       variant="text"
@@ -327,7 +424,53 @@
   </div>
 {/if}
 
+{#if tagOpen}
+  <div
+    bind:this={tagPopupEl}
+    class="DatePopup"
+    role="dialog"
+    aria-label="タグの一括操作"
+    style={tagPopupStyle}
+    use:portal
+  >
+    <input
+      type="text"
+      list="bulk-tag-suggestions"
+      aria-label="タグ"
+      placeholder="タグ"
+      bind:value={pendingTag}
+      onkeydown={(e) => {
+        if (e.key === "Enter") applyTag("add");
+      }}
+    />
+    <datalist id="bulk-tag-suggestions">
+      {#each tags as tag (tag)}<option value={tag}></option>{/each}
+    </datalist>
+    <button
+      type="button"
+      class="DateApply"
+      disabled={!pendingTag.trim()}
+      onclick={() => applyTag("add")}>足す</button
+    >
+    <button
+      type="button"
+      class="DateApply"
+      disabled={!pendingTag.trim()}
+      onclick={() => applyTag("remove")}>外す</button
+    >
+  </div>
+{/if}
+
 <style>
+  .DatePopup input[type="text"] {
+    width: 10rem;
+    padding: var(--sp1) var(--sp2);
+    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 22%, transparent);
+    border-radius: var(--shape-xs);
+    background-color: var(--theme-color-Main-light);
+    color: var(--theme-color-Sub-main);
+    font: inherit;
+  }
   .DateMenu {
     position: fixed;
     z-index: 10001;
