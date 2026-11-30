@@ -89,7 +89,7 @@ src/
 │   ├── settings/                # SettingsModal
 │   ├── search/                  # PageSearchBox / 列フィルタパネル / search ストア / page_search_highlighter / 探す（SearchResults・find_nodes）/ 保存した検索（saved_searches）
 │   ├── daily/                   # 日ごとの一覧（DailyView・buildDaily・daily_view ストア）
-│   ├── overview/                # マップ（俯瞰。OverviewMap・buildOverview・expandLevel・list_view ストア）
+│   ├── overview/                # マップ（俯瞰。OverviewMap・buildOverview・expandLevel・list_view と map_filter_mode ストア）
 │   └── navigation/              # Header / MenuList
 │
 ├── pages/

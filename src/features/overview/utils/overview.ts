@@ -14,7 +14,7 @@ import { staleSince } from "@features/tasks/utils/stale";
  *   `hiddenCount`）と、開ける深さ（`maxDepth`。それより深い所は中心を移して見る）を絞る
  * - 状態で絞るとき（`statuses`）は、一致するノードと、一致するものを子孫に持つノードだけを
  *   残す（後者は `matched: false` にして薄く出す。どこを通って一致にたどり着くかが分かる）。
- *   子孫に一致が無い枝は出さない
+ *   子孫に一致が無い枝は出さない（`prune: false` なら出して薄くする）
  */
 export interface OverviewRecord {
   id: string;
@@ -79,6 +79,8 @@ export interface OverviewOptions {
   maxDepth?: number;
   /** 状態で絞る（内訳の区分）。空・無しなら絞らない。 */
   statuses?: Set<keyof Breakdown>;
+  /** 絞っているとき、子孫に一致が無い枝を出さない（既定）。false なら出す（薄くする）。 */
+  prune?: boolean;
 }
 
 export const OVERVIEW_ROOT_LIMIT = 24;
@@ -129,6 +131,7 @@ export function buildOverview(
     childLimit = OVERVIEW_CHILD_LIMIT,
     maxDepth = OVERVIEW_MAX_DEPTH,
     statuses,
+    prune = true,
   }: OverviewOptions = {}
 ): OverviewNode | null {
   if (!records?.[rootId]) return null;
@@ -177,7 +180,7 @@ export function buildOverview(
     const record = records[id];
     // 絞っているときは、一致するか一致を子孫に持つ子だけ。
     const children = (index.get(id) ?? []).filter(
-      (child) => !filtering || matches(child.id) || summarize(child.id).matchCount > 0
+      (child) => !filtering || !prune || matches(child.id) || summarize(child.id).matchCount > 0
     );
     const { count, breakdown, matchCount } = summarize(id);
     const stale = staleSince(record, today);

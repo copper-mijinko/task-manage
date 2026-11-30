@@ -76,6 +76,12 @@ describe("OverviewMap", () => {
     expect(done).toHaveAttribute("aria-pressed", "true");
     // First Task（進行中）は完了の Nested Task に至る道として残り、一致の数を出す。
     expect(map).toHaveTextContent("一致 1");
+    // 一致しない枝の出し方を選べる（既定は隠す）。
+    const dim = screen.getByRole("radio", { name: "薄くする" });
+    expect(screen.getByRole("radio", { name: "隠す" })).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(dim);
+    expect(dim).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(screen.getByRole("radio", { name: "隠す" }));
     await fireEvent.click(screen.getByRole("button", { name: "絞り込みを外す" }));
     expect(done).toHaveAttribute("aria-pressed", "false");
 

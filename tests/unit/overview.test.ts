@@ -149,4 +149,16 @@ describe("buildOverview（俯瞰マップ）", () => {
     expect(all.children).toHaveLength(2);
     expect(all.matchCount).toBeUndefined();
   });
+
+  it("prune: false なら一致の無い枝も消さずに出す（薄くするのは画面の側）", () => {
+    const tree = buildOverview(map, "root", new Set(["p", "q"]), TODAY, {
+      statuses: new Set(["waiting"]),
+      prune: false,
+    })!;
+    expect(tree.children.map((child) => [child.id, child.matched, child.matchCount])).toEqual([
+      ["p", false, 1],
+      ["q", false, 0],
+    ]);
+    expect(tree.children[0].children.map((child) => child.id)).toEqual(["a", "b"]);
+  });
 });

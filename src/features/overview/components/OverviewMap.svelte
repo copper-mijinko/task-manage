@@ -11,6 +11,7 @@
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
+  import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { table_selected_id } from "@stores";
 
   /**
@@ -53,6 +54,15 @@
     statuses = next;
   }
   let filtering = $derived(statuses.size > 0 && statuses.size < 4);
+  map_filter_mode.load();
+  const FILTER_MODES = [
+    { value: "hide", label: "隠す", title: "一致が無い枝は出さない（数が減る）" },
+    {
+      value: "dim",
+      label: "薄くする",
+      title: "何も消さずに、一致しないものを薄くする（全体の形を保つ）",
+    },
+  ];
   let today = isoDate(new Date());
   // 消えたノードは道から外す。
   let path = $derived(
@@ -60,7 +70,13 @@
   );
   let rootId = $derived(path[path.length - 1]);
   let tree = $derived(
-    rootId ? buildOverview($records ?? {}, rootId, expanded, today, { limits, statuses }) : null
+    rootId
+      ? buildOverview($records ?? {}, rootId, expanded, today, {
+          limits,
+          statuses,
+          prune: $map_filter_mode !== "dim",
+        })
+      : null
   );
   /** 中心の、たどってきた所以外の親。 */
   let otherParents = $derived.by(() => {
@@ -398,6 +414,7 @@
     class:Top={node.depth === 1}
     class:Selected={$table_selected_id === node.id}
     class:Unmatched={!node.matched}
+    class:NoMatch={!node.matched && node.matchCount === 0}
     style:--branch={color}
     data-status={node.status ?? ""}
     data-key={node.key}
@@ -539,6 +556,18 @@
         >
       {/each}
       {#if filtering}
+        <span class="FilterMode" role="radiogroup" aria-label="一致しない枝">
+          {#each FILTER_MODES as mode (mode.value)}
+            <button
+              type="button"
+              role="radio"
+              class="FilterModeOption"
+              aria-checked={$map_filter_mode === mode.value ? "true" : "false"}
+              title={mode.title}
+              onclick={() => map_filter_mode.set(mode.value)}>{mode.label}</button
+            >
+          {/each}
+        </span>
         <button type="button" class="ClearFilter" onclick={() => (statuses = new Set())}
           >絞り込みを外す</button
         >
@@ -741,6 +770,31 @@
   .ClearFilter {
     color: var(--theme-color-Primary-main);
   }
+  .FilterMode {
+    display: inline-flex;
+    padding: 1px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+  }
+  .FilterModeOption {
+    min-height: calc(var(--tap-min) - 8px);
+    padding: 0 var(--sp1);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .FilterModeOption[aria-checked="true"] {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    font-weight: 600;
+  }
+  .FilterModeOption:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
   .ZoomControls {
     display: inline-flex;
     align-items: center;
@@ -767,6 +821,10 @@
   }
   .Node.Unmatched {
     opacity: 0.4;
+  }
+  /* 子孫にも一致が無い枝（「薄くする」のとき）は、もっと薄く。 */
+  .Node.NoMatch {
+    opacity: 0.2;
   }
   .Node.Unmatched:hover,
   .Node.Unmatched:focus-within {
@@ -819,6 +877,7 @@
     position: relative;
     display: flex;
     align-items: center;
+    flex: none;
     width: max-content;
     min-width: 100%;
     min-height: 100%;

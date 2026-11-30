@@ -59,6 +59,8 @@
   - 完了・キャンセルしたノードを表示するか（既定は隠す。[specification.md](specification.md) § 6.14）
 - `list.view`
   - 一覧のペインの出し方（`"tree"` 一覧・既定 / `"map"` マップ）
+- `map.filter_mode`
+  - マップを状態で絞ったときの、一致しない枝の出し方（`"hide"` 隠す・既定 / `"dim"` 薄くする）
 - `daily.grouping`
   - 日ごとの一覧のまとめ方（`"none"` 並べる・既定 / `"project"` プロジェクトごと）
 - `recent_places`
