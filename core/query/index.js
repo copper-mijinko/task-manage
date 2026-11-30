@@ -113,6 +113,9 @@ function summarize(graph, id, { fileOf } = {}) {
     start: node.startDate || null,
     due: node.dueDate || null,
     created: node.createdAt || null,
+    completed: node.completedAt || null,
+    updated: node.updatedAt || null,
+    today: node.today || null,
     archived: Boolean(node.archived),
     ...(id === graph.inboxId ? { kind: "inbox" } : {}),
     ...(id === graph.knowledgeId ? { kind: "knowledge" } : {}),
@@ -136,7 +139,30 @@ function descendantsOf(graph, id, maxDepth = Infinity) {
 }
 
 const SETTLED = new Set(["completed", "canceled"]);
-const DATE_FIELDS = { due: "dueDate", start: "startDate", created: "createdAt" };
+const DATE_FIELDS = {
+  due: "dueDate",
+  start: "startDate",
+  created: "createdAt",
+  completed: "completedAt",
+  updated: "updatedAt",
+};
+/** 「止まっている」: 進行中・保留のまま、これだけの日数触れていない（画面と同じ）。 */
+const STALE_DAYS = 14;
+const STALE_WATCHED = new Set(["in progress", "pending"]);
+
+/** 日数の差（YYYY-MM-DD）。 */
+function daysBetween(from, to) {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
+}
+
+/** 止まっているか。最後に触った日は更新の日時、無ければ作成の日時。 */
+function isStale(node, today, days = STALE_DAYS) {
+  if (node.archived || !STALE_WATCHED.has(normalize(node.status))) return false;
+  const last = String(node.updatedAt || node.createdAt || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(last) && daysBetween(last, today) >= days;
+}
 
 /** 空白で区切る。`"…"` で空白を含む語（画面の「探す」と同じ）。 */
 function tokenize(text) {
@@ -175,12 +201,14 @@ const STATUS_ALIASES = {
  * @param {string | string[]} [filter.in] これらの id のどれかの子孫に限る
  * @param {string[]} [filter.notIn] これらの id と、その子孫を除く
  * @param {("name" | "tags" | "body")[]} [filter.match] `text` を探す項目（既定はすべて）
- * @param {Record<"due" | "start" | "created", { after?: string, before?: string }>} [filter.dates]
+ * @param {Record<"due" | "start" | "created" | "completed" | "updated", { after?: string, before?: string }>} [filter.dates]
  *   日付の範囲（両端を含む。YYYY-MM-DD）。その日付が無いノードは外す
  * @param {("due" | "start" | "status" | "tags")[]} [filter.without] その項目が空のものに限る
  * @param {number} [filter.depth] `in` からの深さの上限
+ * @param {string} [filter.stale] この日（YYYY-MM-DD）の時点で止まっているものに限る
+ * @param {boolean} [filter.today] 今日に入れたもの（today）に限る
  * @param {boolean} [filter.archived] アーカイブ済みも含める
- * @param {"name" | "created" | "due"} [filter.sort]
+ * @param {"name" | "created" | "completed" | "updated" | "due"} [filter.sort]
  * @param {number} [filter.limit]
  * @param {Record<string, string>} [bodies] id → 本文の文字列
  */
@@ -222,6 +250,8 @@ function findIds(graph, filter = {}, bodies) {
         const day = String(value).slice(0, 10);
         if ((after && day < after) || (before && day > before)) return false;
       }
+      if (filter.today && !node.today) return false;
+      if (filter.stale && !isStale(node, filter.stale)) return false;
       if (without.has("due") && node.dueDate) return false;
       if (without.has("start") && node.startDate) return false;
       if (without.has("status") && node.status) return false;
@@ -252,15 +282,18 @@ function findIds(graph, filter = {}, bodies) {
   const value = (id) => {
     const node = graph.nodes[id];
     if (sort === "created") return node.createdAt ?? "";
+    if (sort === "completed") return node.completedAt ?? "";
+    if (sort === "updated") return node.updatedAt || node.createdAt || "";
     if (sort === "due") return node.dueDate ?? "";
     return node.name ?? "";
   };
   ids.sort((a, b) => {
     const va = value(a);
     const vb = value(b);
-    // 日付の無いものは最後。作成日は新しい順、期限は近い順、名前は五十音順。
+    // 日付の無いものは最後。作成・完了は新しい順、期限は近い順、名前は五十音順。
     if (sort !== "name" && (!va || !vb)) return va ? -1 : vb ? 1 : a.localeCompare(b);
-    if (sort === "created") return vb.localeCompare(va) || a.localeCompare(b);
+    if (sort === "created" || sort === "completed" || sort === "updated")
+      return vb.localeCompare(va) || a.localeCompare(b);
     return va.localeCompare(vb) || a.localeCompare(b);
   });
   return Number.isFinite(filter.limit) ? ids.slice(0, filter.limit) : ids;
@@ -306,5 +339,7 @@ module.exports = {
   descendantsOf,
   findIds,
   tokenize,
+  isStale,
+  STALE_DAYS,
   treeOf,
 };

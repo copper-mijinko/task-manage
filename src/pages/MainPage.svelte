@@ -30,6 +30,8 @@
   import { workspaceNavigation } from "@features/workspace/application/workspace";
   import SearchResults from "@features/search/components/SearchResults.svelte";
   import { search_view } from "@features/search/stores/search";
+  import DailyView from "@features/daily/components/DailyView.svelte";
+  import { daily_view } from "@features/daily/stores/daily";
   import {
     convertMemoContent,
     isEmptyMemoContent,
@@ -835,9 +837,12 @@
           </header>
           {#if $search_view.open}
             <SearchResults />
+          {:else if $daily_view.open}
+            <DailyView />
           {/if}
-          <!-- 探しているあいだもツリーは残しておく（閉じたら選択とスクロールのまま戻る）。 -->
-          <div class="ListBody" class:ListBodyHidden={$search_view.open}>
+          <!-- 探しているあいだ・日ごとの一覧のあいだもツリーは残しておく（閉じたら選択と
+               スクロールのまま戻る）。 -->
+          <div class="ListBody" class:ListBodyHidden={$search_view.open || $daily_view.open}>
             <div class="TaskListToolbar">
               <!-- Keep filter search on a separate row at narrow widths. -->
               <div class="TbRow TbButtonsRow" class:TbButtonsRowCompact={isCompact}>

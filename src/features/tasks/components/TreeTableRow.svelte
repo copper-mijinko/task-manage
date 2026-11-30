@@ -21,6 +21,8 @@
   import { ripple } from "@lib/actions";
   import TaskName from "@features/tasks/components/TaskName.svelte";
   import StatusSelect from "@features/tasks/components/StatusSelect.svelte";
+  import { staleSince } from "@features/tasks/utils/stale";
+  import { isoDate } from "@lib/utils/datetime_shortcuts";
   import DateInput from "@lib/primitives/DateInput.svelte";
   import { dueDateUrgency } from "@lib/utils/date_urgency";
   import { active_tag } from "@features/memos/stores/tags";
@@ -385,6 +387,19 @@
   // task don't carry their own `archived` flag, so relying on node.archived
   // alone would wrongly let them be edited in the show-archived view.
   let isArchived = $derived(row.effectivelyArchived ?? !!node.archived);
+  /** 進行中・保留のまま長く触れていないか。今日の日付は行ごとに一度だけ求める。 */
+  const today = isoDate(new Date());
+  let stale = $derived(
+    staleSince(
+      {
+        status: data.status,
+        updatedAt: data.updated,
+        createdAt: data.created,
+        archived: isArchived,
+      },
+      today
+    )
+  );
   // When this row is part of an active multi-selection, the right-click menu
   // routes actions to the bulk handlers. Use bulk capability flags so the menu
   // accurately reflects what the bulk handler can actually do.
@@ -427,6 +442,8 @@
       cutTask: () => oncuttask?.({ id }),
       pasteTask: () => onpastetask?.({ id, path }),
       addToKnowledge: () => application.addToKnowledge([id]),
+      setToday: () => application.setToday([id], true),
+      unsetToday: () => application.setToday([id], false),
       setKnowledge: () => application.setKnowledge(id),
       unsetKnowledge: () => application.setKnowledge(null),
     };
@@ -685,6 +702,7 @@
           nodeId={id}
           {cellTabIndex}
           archived={isArchived}
+          quickMove={Boolean(application.isInbox?.((path ?? "").split("/").at(-2)))}
           oncommit={(e) => {
             commitData("name", e.value);
           }}
@@ -703,6 +721,26 @@
             commitData("status", e.value);
           }}
         />
+        {#if stale}
+          <!-- 進行中・保留のまま長く触れていない（「止まっている」）。 -->
+          <span
+            class="StaleMark"
+            role="img"
+            aria-label={`止まっています（${stale.days} 日触れていません）`}
+            title={`止まっています：${stale.days} 日触れていません（最後に触った日 ${stale.since}）`}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2" />
+              <path
+                d="M12 7.5V12l3 2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+        {/if}
       {:else if header.name == "start date"}
         <DateInput
           displayOnly={true}
@@ -980,6 +1018,10 @@
   .TableRow:not(:hover):not(.Selected):not(.MenuOpen):not(:focus-within)
     :global(.menu-button[data-task-menu-trigger]) {
     opacity: 0;
+  }
+  /* Inbox の行の「移す…」も、同じく行に入ったときだけ出す（場所は取らない）。 */
+  .TableRow:not(:hover):not(.Selected):not(:focus-within) :global(.quick-move-button) {
+    display: none;
   }
   .RowNumber {
     font-size: var(--font-label-sm);
@@ -1344,5 +1386,18 @@
     text-overflow: ellipsis;
     overflow: hidden;
     white-space: nowrap;
+  }
+  /* 欄の中身を幅いっぱいに伸ばす共通の指定に負けないよう、印は固定の幅にする。 */
+  .TableData > .StaleMark {
+    display: inline-flex;
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    margin-left: 2px;
+    color: var(--theme-color-Warning-main);
+  }
+  .StaleMark svg {
+    width: 100%;
+    height: 100%;
   }
 </style>

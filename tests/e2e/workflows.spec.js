@@ -344,3 +344,64 @@ test("a node can also be placed in the knowledge place in one step, and the plac
     await page.keyboard.press("Escape");
   });
 });
+
+test("putting a node into today shows it under today in the daily list, which opens it", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await rowMenu(page, "root/work/spec", "今日に入れる");
+    await expect.poll(() => graphOf(app).nodes.spec.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    await page.getByRole("button", { name: "日ごと" }).click();
+    const today = page.getByRole("region", { name: /今日$/ });
+    await expect(today).toContainText("Spec");
+    // 期限（2026-10-10）を過ぎているので、期限切れの印も付く。
+    await expect(today.getByRole("button", { name: /Spec/ })).toContainText("期限切れ");
+
+    await today.getByRole("button", { name: /Spec/ }).click();
+    await expect(
+      page.getByRole("region", { name: "ノード詳細" }).getByRole("heading", { level: 2 })
+    ).toHaveText("Spec");
+    // 日ごとの一覧は開いたまま（今日のものを順に片付けられる）。
+    await expect(page.getByRole("region", { name: "日ごと" })).toBeVisible();
+    await page.getByRole("button", { name: "一覧に戻る" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+  });
+});
+
+test("sorting the Inbox: quick capture takes #tags and today, rows offer 移す…, and recent places move in one click", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await page.keyboard.press("Control+n");
+    const capture = page.getByRole("dialog", { name: "Inboxへクイック追加" });
+    await capture.getByRole("textbox").fill("Call Bob #phone #urgent");
+    await expect(capture.locator(".TagChip")).toHaveText(["#phone", "#urgent"]);
+    await capture.getByRole("button", { name: "今日" }).click();
+    // 押したあとも入力欄に戻るので、続けて Shift+Enter で足せる。
+    await page.keyboard.press("Shift+Enter");
+    await expect(capture).toHaveCount(0);
+    await expect
+      .poll(() => nodesNamed(app, "Call Bob")[0])
+      .toMatchObject({ tags: ["phone", "urgent"], today: expect.stringMatching(/^\d{4}-/) });
+    const bobId = nodesNamed(app, "Call Bob")[0].id;
+
+    // Inbox の行には「移す…」がある（メニューを開かなくてよい）。
+    await page.getByRole("button", { name: "Inboxを開く" }).click();
+    await row(page, `inbox/${bobId}`).click();
+    await row(page, `inbox/${bobId}`).getByRole("button", { name: "移す…" }).click();
+    const dialog = page.getByRole("dialog", { name: "移動先を選ぶ" });
+    await dialog.getByRole("textbox", { name: "移動先の親" }).fill("home");
+    await dialog.getByRole("textbox", { name: "移動先の親" }).press("Enter");
+    await dialog.getByRole("button", { name: "移動", exact: true }).click();
+    await expect.poll(() => childrenOf(app, "home")).toContain("Call Bob");
+
+    // 次の項目では、いま使った置き場所が「最近の置き場所」に出て、押せばすぐ移る。
+    await row(page, "inbox/idea").click();
+    await row(page, "inbox/idea").getByRole("button", { name: "移す…" }).click();
+    await dialog
+      .getByRole("group", { name: "最近の置き場所" })
+      .getByRole("button", { name: "Home" })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => childrenOf(app, "home")).toContain("Idea");
+  });
+});

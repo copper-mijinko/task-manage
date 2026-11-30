@@ -13,6 +13,8 @@
   import TreeTableRow from "@features/tasks/components/TreeTableRow.svelte";
   import BulkActionBar from "@features/tasks/components/BulkActionBar.svelte";
   import MoveNodeDialog from "@features/tasks/components/MoveNodeDialog.svelte";
+  import BulkPlaceDialog from "@features/tasks/components/BulkPlaceDialog.svelte";
+  import { tag_index } from "@features/memos/stores/tags";
   import ArchiveScopeDialog from "@features/tasks/components/ArchiveScopeDialog.svelte";
   import Modal from "@lib/primitives/Modal.svelte";
   import Button from "@lib/primitives/Button.svelte";
@@ -1124,6 +1126,40 @@
   const handleBulkIndent = () => application.move("indent");
   const handleBulkOutdent = () => application.move("outdent");
   const handleBulkDuplicate = () => application.copy();
+  const handleBulkTags = ({ add, remove }) =>
+    application.tagMany([...selectionSet], { add, remove });
+  /** 一括の「置き場所…」。行の経路は、表示している行（多親なら操作中の行）から。 */
+  let bulkPlace = $state(null);
+  const handleBulkPlace = () => {
+    bulkPlace = [...selectionSet].map((id) => ({ id, path: rowFor(id)?.path }));
+  };
+
+  /**
+   * 一覧へファイルを落とすと、添付つきのノードを作る。行の上なら、その行の子に。
+   * 行の無いところなら、いま表示している範囲のいちばん上の子に。行の並べ替え
+   * （行のドラッグ）はファイルを運ばないので、ここでは扱わない。
+   */
+  let fileDropRow = $state(null);
+  const hasFiles = (event) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  function handleFileDragOver(event) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    fileDropRow = event.target?.closest?.("[data-row-path]")?.dataset.rowPath ?? "";
+  }
+  function handleFileDragLeave(event) {
+    if (!hasFiles(event)) return;
+    if (!table_root?.contains(event.relatedTarget)) fileDropRow = null;
+  }
+  async function handleFileDrop(event) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    const rowPath = event.target?.closest?.("[data-row-path]")?.dataset.rowPath;
+    fileDropRow = null;
+    const parentId = rowPath ? rowPath.split("/").at(-1) : $tree_data?.data?.id;
+    if (!parentId) return;
+    await application.createFromFiles(parentId, Array.from(event.dataTransfer?.files ?? []));
+  }
 
   function handleBulkDelete() {
     if (!$tree_data?.data || selectionSize === 0) return;
@@ -1495,6 +1531,10 @@
   onscroll={handleScroll}
   ondragstart={handleTableDragStart}
   ondragend={handleTableDragEnd}
+  ondragover={handleFileDragOver}
+  ondragleave={handleFileDragLeave}
+  ondrop={handleFileDrop}
+  class:FileDropActive={fileDropRow !== null}
   onclick={(event) => {
     if (event.target !== event.currentTarget) return;
     handleBackgroundClick();
@@ -1689,6 +1729,9 @@
     </div>
   </div>
 </Modal>
+{#if bulkPlace}
+  <BulkPlaceDialog items={bulkPlace} onclose={() => (bulkPlace = null)} />
+{/if}
 {#if moveDialog}
   <MoveNodeDialog nodeId={moveDialog.id} path={moveDialog.path} onclose={closeMoveDialog} />
 {/if}
@@ -1716,10 +1759,18 @@
   onbulksetdate={handleBulkSetDate}
   onbulkcleardate={handleBulkClearDate}
   onbulkcopy={handleBulkDuplicate}
+  onbulktags={handleBulkTags}
+  onbulkplace={handleBulkPlace}
+  tags={[...$tag_index.keys()].sort()}
   onclearselection={() => clearSelection()}
 />
 
 <style>
+  /* ファイルを運んでいるあいだ、一覧に落とせることを枠で示す。 */
+  .FileDropActive {
+    outline: 2px dashed var(--theme-color-Primary-main);
+    outline-offset: -2px;
+  }
   .DropChoice {
     padding: var(--sp4);
     color: var(--fg-default);

@@ -18,8 +18,10 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
+  import { daily_view, toggleDailyView } from "@features/daily/stores/daily";
   import {
     openSearchView,
+    search_view,
     PAGE_SEARCH_PIN_LIMIT,
     pageSearchCountIsPartial,
     pageSearchQuery,
@@ -381,14 +383,40 @@
   </label>
   {#if $workspaceNavigation}
     <!-- 画面の検索（色を付けるだけ）とは別に、本文も含めて探して一覧で出す。 -->
-    <button
-      type="button"
-      class="ui-action FindButton"
-      aria-label="探す（本文も含めて、結果を一覧で出す）"
-      aria-keyshortcuts="Control+K"
-      title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+K）"
-      onclick={() => openSearchView($pageSearchQuery)}>探す</button
-    >
+    <!-- 探す・日ごと・Inbox は「一覧のペインに何を出すか」の切り替え。同じ形（アイコン＋
+         短い名前）にそろえ、開いているものは同じ見た目で示す。 -->
+    <div class="HeaderTools" role="group" aria-label="一覧に出すもの">
+      <button
+        type="button"
+        class="HeaderTool"
+        aria-label="探す（本文も含めて、結果を一覧で出す）"
+        aria-keyshortcuts="Control+K"
+        class:Current={$search_view.open}
+        title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+K）"
+        onclick={() => openSearchView($pageSearchQuery)}
+      >
+        <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
+          ><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg
+        >
+        <span class="HeaderToolLabel">探す</span>
+      </button>
+      <!-- 日ごとの一覧（これからの予定・今日・これまでの記録）。もう一度押すと一覧に戻る。 -->
+      <button
+        type="button"
+        class="HeaderTool"
+        aria-pressed={$daily_view.open ? "true" : "false"}
+        title="日ごと：これからの予定・今日やるもの・これまでに完了したもの／入れたものを日付ごとに出します"
+        onclick={toggleDailyView}
+      >
+        <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
+          ><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path
+            d="M8 3.5v4M16 3.5v4M4 10h16"
+          /><path d="M8.5 14h3" /></svg
+        >
+        <span class="HeaderToolLabel">日ごと</span>
+      </button>
+      {@render inboxButton()}
+    </div>
   {/if}
 
   {#if !$workspaceNavigation}
@@ -399,7 +427,7 @@
          ボタンとして扱う。 -->
     <button
       type="button"
-      class="InboxBtn"
+      class="HeaderTool"
       class:Disabled={!$workspace_store.activeWorkspacePath}
       disabled={!$workspace_store.activeWorkspacePath}
       data-testid="open-agenda"
@@ -409,7 +437,7 @@
         ? "予定を開く（全プロジェクトの期限）"
         : "ワークスペースを設定すると予定が使えます"}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
+      <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M4 5.5h16v15H4zM8 3v4M16 3v4M4 10h16"
           stroke="currentColor"
@@ -429,50 +457,52 @@
     </button>
   {/if}
 
+  {#snippet inboxButton()}
+    <button
+      type="button"
+      class="HeaderTool InboxBtn"
+      class:Active={inboxActive}
+      class:Disabled={!$workspace_store.activeWorkspacePath}
+      disabled={!$workspace_store.activeWorkspacePath}
+      data-testid="open-inbox"
+      onclick={openInboxView}
+      aria-label="Inboxを開く"
+      aria-pressed={inboxActive}
+      title={$workspace_store.activeWorkspacePath
+        ? "Inboxを開く"
+        : "ワークスペースを設定するとInboxが使えます"}
+    >
+      <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
+        />
+        <path d="M3 12H8L9.5 14H14.5L16 12H21" />
+      </svg>
+      <span class="HeaderToolLabel">Inbox</span>
+      {#if $workspace_store.activeWorkspacePath && $inbox_count > 0}
+        <span class="InboxBtnBadge">{$inbox_count}</span>
+      {/if}
+    </button>
+  {/snippet}
+  {#if !$workspaceNavigation}
+    {@render inboxButton()}
+  {/if}
+
+  <!-- いつでも思いついたことを Inbox に入れる、ヘッダーの主な操作。塗りで目立たせる。 -->
   <button
     type="button"
-    class="InboxBtn"
-    class:Active={inboxActive}
-    class:Disabled={!$workspace_store.activeWorkspacePath}
-    disabled={!$workspace_store.activeWorkspacePath}
-    data-testid="open-inbox"
-    onclick={openInboxView}
-    aria-label="Inboxを開く"
-    aria-pressed={inboxActive}
-    title={$workspace_store.activeWorkspacePath
-      ? "Inboxを開く"
-      : "ワークスペースを設定するとInboxが使えます"}
-  >
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linejoin="round"
-        fill="none"
-      />
-      <path
-        d="M3 12H8L9.5 14H14.5L16 12H21"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        fill="none"
-      />
-    </svg>
-    {#if $workspace_store.activeWorkspacePath && $inbox_count > 0}
-      <span class="InboxBtnBadge">{$inbox_count}</span>
-    {/if}
-  </button>
-
-  <button
-    class="ui-action"
+    class="QuickAddButton"
+    aria-label="クイック追加"
     title="Inboxへクイック追加（Ctrl+N）"
     aria-keyshortcuts="Control+N"
-    style="white-space: nowrap; flex-shrink: 0;"
     disabled={!$workspace_store.activeWorkspacePath}
-    onclick={() => ($showQuickCapture = true)}>クイック追加</button
+    onclick={() => ($showQuickCapture = true)}
   >
+    <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
+      ><path d="M12 5v14M5 12h14" /></svg
+    >
+    <span class="HeaderToolLabel">追加</span>
+  </button>
   <div class="HeaderRight">
     <div
       class="SaveIndicator"
@@ -639,11 +669,6 @@
     top: 0;
     z-index: 999;
     -webkit-app-region: drag;
-  }
-  .FindButton {
-    flex-shrink: 0;
-    white-space: nowrap;
-    margin-left: var(--sp1);
   }
   .Container :global(.ui-action) {
     background-color: transparent;
@@ -843,50 +868,94 @@
     fill: none;
   }
 
-  /* Inbox quick-capture trigger sits just before the right group so it stays
-     visually close to the page-search field (both are "input affordances"). */
-  /* 件数はアイコンの横に並べる。以前はアイコンの右上に重ねていて、
-     アイコンの半分が隠れていた。 */
-  .InboxBtn {
+  /* 一覧に出すものの切り替え（探す・日ごと・Inbox）。同じ高さ・余白・アイコンの大きさで
+     並べ、ふだんは帯になじむ薄い面、ホバーで一段明るく、開いているものは明るい面と
+     帯の上の文字と同じ色の下線で示す（3 つとも同じ示し方。強調色はライトでは帯に埋もれる）。 */
+  .HeaderTools {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+    margin-left: var(--sp2);
+    padding: 2px;
+    border-radius: var(--shape-sm);
+    background-color: var(--on-theme-surface);
+  }
+  .HeaderTool,
+  .QuickAddButton {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: var(--sp1);
-    min-width: var(--tap-min);
+    gap: 6px;
     height: var(--tap-min);
-    padding: 0 var(--sp1);
+    min-width: var(--tap-min);
+    padding: 0 var(--sp2);
     box-sizing: border-box;
     flex-shrink: 0;
-    border: 1px solid transparent;
-    border-radius: var(--shape-sm);
-    background-color: var(--on-theme-surface);
-    color: var(--fg-default);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background-color: transparent;
+    color: var(--on-theme-text);
+    font: inherit;
+    font-size: var(--font-label-md);
+    font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
-    transition:
-      background-color 0.12s ease,
-      border-color 0.12s ease;
+    transition: background-color 0.12s ease;
   }
-  .InboxBtn:hover {
+  .HeaderTool:hover:not(:disabled) {
     background-color: var(--on-theme-surface-hover);
-    border-color: var(--fg-muted);
   }
-  /* 選択中はホバーより一段強い塗り + アクセント色の枠で、ホバーと区別する。
-     以前は塗り・枠・内側 shadow がすべて --hover-bg で、静止/ホバー/選択が
-     同じ見た目だった。 */
-  .InboxBtn.Active {
+  .HeaderTool[aria-pressed="true"],
+  .HeaderTool.Current,
+  .HeaderTool.Active {
     background-color: var(--on-theme-surface-active);
-    border-color: var(--accent-fg);
-    box-shadow: inset 0 0 0 1px var(--accent-fg);
+    box-shadow: inset 0 -2px 0 var(--on-theme-text);
   }
-  .InboxBtn.Disabled {
+  .HeaderTool.Disabled,
+  .QuickAddButton:disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
-  .InboxBtn svg {
-    width: 0.825rem;
-    height: 0.825rem;
+  .HeaderTool:focus-visible,
+  .QuickAddButton:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 1px;
+  }
+  .HeaderToolIcon {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
     fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* クイック追加は帯の上の主な操作。明るい面に濃い文字で、ほかのボタンと分ける。 */
+  .QuickAddButton {
+    margin-left: var(--sp2);
+    padding: 0 var(--sp3) 0 var(--sp2);
+    background-color: var(--on-theme-text);
+    color: var(--theme-color-Primary-dark, #0d2a52);
+    font-weight: 600;
+  }
+  .QuickAddButton:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--on-theme-text) 88%, var(--accent-fg));
+  }
+  .QuickAddButton .HeaderToolIcon {
+    stroke-width: 2.2;
+  }
+  /* 狭い窓では名前を隠してアイコンだけにする（名前は読み上げとツールチップに残る）。 */
+  @media (max-width: 980px) {
+    .HeaderToolLabel {
+      display: none;
+    }
+    .HeaderTool,
+    .QuickAddButton {
+      padding: 0 var(--sp1);
+    }
   }
   /* 未処理件数のバッジ。濃紺ヘッダーの上に載る明るいチップなので、文字は
      白ではなく暗色にする。白文字だと 2.65:1 しかなく AA (4.5:1) を満たせず、

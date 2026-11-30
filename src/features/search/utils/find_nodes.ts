@@ -35,7 +35,11 @@ export interface FindResult {
 
 const SNIPPET_SIDE = 36;
 
-function pathOf(records: Record<string, FindRecord>, id: string, rootId?: string): string {
+export function pathOf(
+  records: Record<string, { name?: string; parents?: { id: string }[] }>,
+  id: string,
+  rootId?: string
+): string {
   const names: string[] = [];
   const seen = new Set([id]);
   let parentId = records[id]?.parents?.[0]?.id;

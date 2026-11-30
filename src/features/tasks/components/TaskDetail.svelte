@@ -30,7 +30,10 @@
   import { nodePathLabels } from "@features/tasks/utils/node_search";
   import { normalizeTagList } from "@lib/utils/tags";
   import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
-  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import { formatDateTimeValue, formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import Backlinks from "@features/memos/components/Backlinks.svelte";
+  import { staleSince } from "@features/tasks/utils/stale";
+  import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
   import { parentIdsOf } from "@lib/utils/parent_links";
@@ -101,6 +104,8 @@
     else if (item.action === "move") moveDialogOpen = true;
     else if (item.action === "copy") openRelation("copy");
     else if (item.action === "knowledge") application.addToKnowledge([node.id]);
+    else if (item.action === "setToday") application.setToday([node.id], true);
+    else if (item.action === "unsetToday") application.setToday([node.id], false);
     else if (item.action === "window") openTaskDetailInWindow();
     else if (item.action === "format")
       requestBodyFormat(bodyFormat === "markdown" ? "quill" : "markdown");
@@ -463,6 +468,20 @@
     };
   }
   let isArchived = $derived(isNodeEffectivelyArchived($table_selected_id, $tree_data?.data));
+  /** 進行中・保留のまま長く触れていないか（「止まっている」）。 */
+  let staleInfo = $derived(
+    node
+      ? staleSince(
+          {
+            status: node.data["status"],
+            updatedAt: node.data["updated"],
+            createdAt: node.data["created"],
+            archived: isArchived,
+          },
+          isoDate(new Date())
+        )
+      : null
+  );
   let canDropFiles = $derived(Boolean(node) && !isArchived);
   let editingName = $derived(!isArchived && (editingProperties || editingField === "name"));
   let editingTags = $derived(!isArchived && (editingProperties || editingField === "tags"));
@@ -500,6 +519,16 @@
             disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
           },
           { title: "コピー先を指定", action: "copy", disabled: isArchived },
+          ...(!application.isInbox(node.id)
+            ? [
+                {
+                  title: node.data["today"] ? "今日から外す" : "今日に入れる",
+                  action: node.data["today"] ? "unsetToday" : "setToday",
+                  disabled: isArchived,
+                  disabledReason: isArchived ? "アーカイブ済みです" : "",
+                },
+              ]
+            : []),
           {
             title: "ナレッジにも置く",
             action: "knowledge",
@@ -825,6 +854,23 @@
                 </div>{/if}
             </div>
           </div>
+          {#if node.data["created"] || node.data["completed"] || node.data["updated"]}
+            <!-- 自動で記録される日時（入力しない）。 -->
+            <p class="detail-record" aria-label="記録">
+              {#if node.data["created"]}<span
+                  >作成 {formatDateTimeValue(node.data["created"], $date_time_format)}</span
+                >{/if}
+              {#if node.data["updated"]}<span
+                  >更新 {formatDateTimeValue(node.data["updated"], $date_time_format)}</span
+                >{/if}
+              {#if node.data["completed"]}<span
+                  >完了 {formatDateTimeValue(node.data["completed"], $date_time_format)}</span
+                >{/if}
+              {#if staleInfo}<span class="detail-stale"
+                  >止まっています（{staleInfo.days} 日触れていません）</span
+                >{/if}
+            </p>
+          {/if}
           {#if !isProjectRoot}
             <section class="parent-context" aria-label="所属する場所">
               <h3>所属する場所</h3>
@@ -901,6 +947,10 @@
                 />
               {/if}
             </section>
+          {/if}
+          {#if activeTab === "overview"}
+            <!-- 全ノードの本文を読むので、概要を開いているときだけ（起動・選択のたびに読まない）。 -->
+            <Backlinks nodeId={node.id} rootId={linkRootId} />
           {/if}
         </div>
       </div>
@@ -1310,6 +1360,19 @@
     font-weight: 600;
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Primary-main) 30%, transparent);
   }
+  .detail-stale {
+    color: var(--theme-color-Warning-main);
+  }
+
+  .detail-record {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 8px 0 0;
+    color: var(--theme-color-Sub-main);
+    font-size: var(--font-label-sm);
+  }
+
   .overview-actions {
     display: flex;
     justify-content: flex-end;

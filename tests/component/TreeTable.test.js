@@ -799,3 +799,86 @@ describe("TreeTable: also placing a node in the knowledge place", () => {
     expect(get(app.knowledgeId)).toBeUndefined();
   });
 });
+
+describe("TreeTable: putting nodes into today", () => {
+  afterEach(() => dismissNotice());
+
+  // 「今日に入れる」は入れた日を記録し、外すまで残る。通知から元に戻せる。
+  test("records the day a node was put into today, and takes it out again", async () => {
+    await renderTree(createProjectData());
+    await app.setToday(["task-1"], true);
+    await settle();
+    expect(backend.node("task-1").today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(get(notice)?.message).toBe("「Parent Task」を今日に入れました");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+    expect(app.isToday("task-1")).toBe(true);
+
+    await app.setToday(["task-1"], false);
+    await settle();
+    expect(backend.node("task-1").today).toBeUndefined();
+    expect(get(notice)?.message).toBe("「Parent Task」を今日から外しました");
+  });
+});
+
+describe("TreeTable: adding structure to several nodes at once", () => {
+  afterEach(() => dismissNotice());
+
+  test("adds and removes a tag on all selected nodes in one step", async () => {
+    await renderTree(createProjectData());
+    await app.tagMany(["task-1", "task-1-1"], { add: ["急ぎ"] });
+    await settle();
+    expect(backend.node("task-1").tags).toContain("急ぎ");
+    expect(backend.node("task-1-1").tags).toContain("急ぎ");
+    expect(get(notice)?.message).toBe("2 件にタグ「急ぎ」を足しました");
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+
+    await app.tagMany(["task-1", "task-1-1"], { remove: ["急ぎ"] });
+    await settle();
+    expect(backend.node("task-1").tags ?? []).not.toContain("急ぎ");
+    // 変わらないなら何もしない。
+    expect(await app.tagMany(["task-1"], { remove: ["無いタグ"] })).toBeUndefined();
+  });
+
+  test("moves or also places the selected nodes, skipping what would make a loop", async () => {
+    await renderTree(createProjectData());
+    await app.placeMany([{ id: "task-1-1", path: "x/task-1/task-1-1" }], "project-1", "link");
+    await settle();
+    expect(backend.node("task-1-1").parents.map((p) => p.id)).toEqual(["task-1", "project-1"]);
+    expect(get(notice)?.message).toBe("1 件を「Sample Project」にも置きました");
+
+    const rootId = backend.graph().rootId;
+    await app.placeMany([{ id: "task-1-1", path: "x/task-1/task-1-1" }], rootId, "move");
+    await settle();
+    expect(backend.node("task-1-1").parents.map((p) => p.id)).toEqual(["project-1", rootId]);
+
+    // 自分の子孫の下へは置けない（循環）。
+    expect(
+      await app.placeMany([{ id: "project-1", path: "root/project-1" }], "task-1", "move")
+    ).toBeUndefined();
+    expect(get(notice)?.message).toMatch(/置けるノードがありません/);
+  });
+
+  test("creates a node with the file attached for each dropped file", async () => {
+    await renderTree(createProjectData());
+    await app.createFromFiles("task-1", [
+      new File(["x"], "議事録.txt"),
+      new File(["y"], "図.v2.png"),
+    ]);
+    await settle();
+    const made = Object.values(backend.graph().nodes).filter(
+      (node) => node.parents?.some((parent) => parent.id === "task-1") && node.id !== "task-1-1"
+    );
+    expect(made.map((node) => node.name).sort()).toEqual(["議事録", "図.v2"].sort());
+    expect(made.find((node) => node.name === "議事録").attachments).toEqual([
+      expect.objectContaining({
+        name: "議事録.txt",
+        relativePath: "./attachments/議事録.txt",
+        size: 1,
+      }),
+    ]);
+    expect(backend.api.wsSaveGraphAsset).toHaveBeenCalledTimes(2);
+    expect(get(notice)?.message).toBe(
+      "2 件のファイルからノードを作りました（「Parent Task」の下）"
+    );
+  });
+});

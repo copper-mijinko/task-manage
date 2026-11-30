@@ -127,8 +127,11 @@ describe("lazy bodies", () => {
         // 比べる相手: 全文を読んだグラフで同じ操作をしたときのファイル。
         const { renderNodeFile } = await import("../../core/store/node-file.js");
         const { extraBlocksOf } = await import("../../core/store/node-file.js");
+        // 変えたノードには更新の日時が入る（エンジンが入れる。値は書いたものを使う）。
+        const updatedAt = /^updated: (.+)$/m.exec(read(t1()))?.[1];
+        expect(updatedAt).toBeTruthy();
         const expected = renderNodeFile(
-          { ...eager.nodes.t1, name: "Renamed" },
+          { ...eager.nodes.t1, name: "Renamed", updatedAt },
           {
             keepAttachments: false,
             extraBlocks: extraBlocksOf(read(path.join(eagerRoot, "alpha", "t1", "_index.md"))),

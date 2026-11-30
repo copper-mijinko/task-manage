@@ -5,6 +5,9 @@ import { search_view, openSearchView } from "@features/search/stores/search";
 import { table_selected_id } from "@stores";
 import { clearSelection } from "@stores/ui";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
+import { resetSavedSearches, saved_searches } from "@features/search/stores/saved_searches";
+import { workspace_store } from "@features/workspace/stores/workspace";
+import { TEST_WORKSPACE } from "../helpers/graph_backend.js";
 
 /** 「探す」ビュー：本文も含めて探し、結果を押すとそのノードを開く。 */
 function project() {
@@ -64,5 +67,16 @@ describe("SearchResults", () => {
       key: "Escape",
     });
     expect(get(search_view).open).toBe(false);
+  });
+
+  test("saves the words so they can be found again from the sidebar", async () => {
+    resetSavedSearches();
+    workspace_store.set({ workspaces: [], activeWorkspacePath: TEST_WORKSPACE });
+    openSearchView("山田");
+    await renderWithGraph(SearchResults, { tree: project() });
+    await fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(get(saved_searches)).toEqual([{ name: "山田", query: "山田" }]);
+    expect(screen.getByRole("button", { name: "保存済み" })).toBeDisabled();
+    workspace_store.set({ workspaces: [], activeWorkspacePath: null });
   });
 });

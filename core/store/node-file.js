@@ -21,7 +21,10 @@
  *     archived_at: 2026-09-20T01:00:00.000Z
  * tags:
  *   - 設計
- * created: 2026-08-24
+ * created: 2026-08-24T10:42:05+09:00   作成の日時（以前の版は日付だけ。どちらも読む）
+ * completed: 2026-08-30T17:10:00+09:00 完了にした日時（完了のときだけ）
+ * updated: 2026-09-01T09:00:00+09:00   最後に変えた日時（作ったまま変えていなければ無い）
+ * today: 2026-11-30                    「今日に入れる」で入れた日（外すまで残る）
  * attachments:
  *   - name: 仕様書.pdf
  *     path: ./attachments/仕様書.pdf
@@ -43,6 +46,7 @@ const {
   parseOrderValue,
 } = require("../workspace");
 const { parseFrontmatterDetailed, stringifyFrontmatter } = require("./frontmatter");
+const { localDate, normalizeTimestamp } = require("../time");
 
 const STATUSES = ["Undefined", "Open", "Pending", "In Progress", "Completed", "Canceled"];
 
@@ -60,6 +64,9 @@ const KNOWN_KEYS = new Set([
   "tags",
   "created",
   "createdAt",
+  "completed",
+  "updated",
+  "today",
   "archived",
   "archived_at",
   "attachments",
@@ -136,7 +143,9 @@ function parseNodeFile(text, { lazy = false } = {}) {
     warnings.push("開始日が期限日より後です。開始日を無視しました");
     startDate = undefined;
   }
-  const created = normalizeDate(data.created ?? data.createdAt);
+  const created = normalizeTimestamp(data.created ?? data.createdAt);
+  const completed = status === "Completed" ? normalizeTimestamp(data.completed) : undefined;
+  if (data.created != null && !created) warnings.push(`作成日を読めませんでした: ${data.created}`);
 
   /** @type {any} */
   const node = {
@@ -150,8 +159,15 @@ function parseNodeFile(text, { lazy = false } = {}) {
   if (lazy) node.bodyLoaded = false;
   else node.body = parseNodeBody(body, format);
   if (status) node.status = status;
+  if (completed) node.completedAt = completed;
+  const updated = normalizeTimestamp(data.updated);
+  if (updated) node.updatedAt = updated;
   if (startDate) node.startDate = startDate;
   if (dueDate) node.dueDate = dueDate;
+  const today = normalizeDate(data.today);
+  if (data.today != null && !today)
+    warnings.push(`「今日」の日付を読めませんでした: ${data.today}`);
+  if (today) node.today = today;
   if (parseArchivedValue(data.archived)) {
     node.archived = true;
     if (data.archived_at) node.archivedAt = String(data.archived_at);
@@ -238,7 +254,10 @@ function renderNodeFile(
   if (normalizeMemoFormat(node.format, "markdown") === "quill") data.format = "quill";
   const tags = normalizeTaskTags(node.tags);
   if (tags.length > 0) data.tags = tags;
-  data.created = node.createdAt || today || new Date().toISOString().slice(0, 10);
+  data.created = node.createdAt || today || localDate();
+  if (node.status === "Completed" && node.completedAt) data.completed = node.completedAt;
+  if (node.updatedAt) data.updated = node.updatedAt;
+  if (node.today) data.today = node.today;
   if (node.archived) {
     data.archived = true;
     if (node.archivedAt) data.archived_at = node.archivedAt;
@@ -252,7 +271,18 @@ function renderNodeFile(
     }));
   }
   return stringifyFrontmatter(data, serializeNodeBody(node), {
-    rawKeys: new Set(["id", "status", "start", "due", "kind", "created", "archived_at"]),
+    rawKeys: new Set([
+      "id",
+      "status",
+      "start",
+      "due",
+      "kind",
+      "created",
+      "completed",
+      "updated",
+      "today",
+      "archived_at",
+    ]),
     extraBlocks,
   });
 }

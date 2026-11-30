@@ -4,6 +4,7 @@
   import Modal from "@lib/primitives/Modal.svelte";
   import NodePicker from "./NodePicker.svelte";
   import { descendantIds, nodePathLabels } from "@features/tasks/utils/node_search";
+  import { loadRecentPlaces, recent_places } from "@features/tasks/stores/recent_places";
 
   /**
    * ノードを別の親の下へ移すダイアログ（行メニューの「移動…」と、詳細ペインの
@@ -42,6 +43,14 @@
       .filter((record) => !excluded.has(record.id) && !record.archived)
       .map((record) => ({ id: record.id, name: record.name, path: paths[record.id] ?? "" }));
   });
+  loadRecentPlaces();
+  /** 最近の置き場所のうち、いま移せるもの（押すとすぐ移す）。 */
+  let recent = $derived(
+    $recent_places
+      .map((id) => candidates.find((candidate) => candidate.id === id))
+      .filter(Boolean)
+      .slice(0, 5)
+  );
   let canDetach = $derived((node?.parents?.length ?? 0) > 1 && Boolean(currentParentId));
 
   async function run(operation) {
@@ -53,6 +62,7 @@
     }
   }
   const move = () => run(() => application.moveTo(nodeId, path, target));
+  const moveToRecent = (id) => run(() => application.moveTo(nodeId, path, id));
   const detach = () => run(() => application.detach(nodeId, path));
 
   error.set("");
@@ -63,6 +73,20 @@
     <h2>「{node?.name ?? ""}」を移動</h2>
     <p class="From">いまの親: {$records?.[currentParentId]?.name ?? "なし"}</p>
     {#if $error}<p role="alert">{$error}</p>{/if}
+    {#if recent.length}
+      <div class="Recent" role="group" aria-label="最近の置き場所">
+        <span class="RecentLabel">最近の置き場所</span>
+        {#each recent as place (place.id)}
+          <button
+            type="button"
+            class="RecentPlace"
+            disabled={busy}
+            title={place.path ? `${place.path} / ${place.name}` : place.name}
+            onclick={() => moveToRecent(place.id)}>{place.name}</button
+          >
+        {/each}
+      </div>
+    {/if}
     <NodePicker
       {candidates}
       value={target}
@@ -99,6 +123,23 @@
     margin: 0;
     font-size: var(--font-label-md);
     color: color-mix(in srgb, var(--theme-color-Sub-main) 75%, transparent);
+  }
+  .Recent {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp1);
+  }
+  .RecentLabel {
+    margin-right: var(--sp1);
+    font-size: var(--font-label-md);
+    color: color-mix(in srgb, var(--theme-color-Sub-main) 75%, transparent);
+  }
+  button.RecentPlace {
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .Actions {
     display: flex;

@@ -82,6 +82,14 @@
   import { ripple, tooltip } from "@lib/actions";
   import { selected_type, selected_id, sidebarCollapsed } from "@stores";
   import { workspace_store } from "@features/workspace/stores/workspace";
+  import {
+    loadSavedSearches,
+    removeSavedSearch,
+    saved_searches,
+  } from "@features/search/stores/saved_searches";
+  import { openSearchView } from "@features/search/stores/search";
+
+  loadSavedSearches();
   import { pending_rename_id, showWorkspaceSetup } from "@stores/ui";
   import { markJustCreated } from "@features/workspace/application/treegrid";
 
@@ -499,6 +507,40 @@
       </button>
     </div>
   {/if}
+  {#if $saved_searches.length > 0}
+    <!-- 保存した検索（「探す」で保存した語）。押すと、その語で探す。 -->
+    <div class="SavedSearches" role="group" aria-label="保存した検索">
+      <div class="SavedSearchesHeading">保存した検索</div>
+      {#each $saved_searches as item (item.query)}
+        <div class="MenuRow SavedSearchRow">
+          <button
+            type="button"
+            class="ItemButton"
+            title={`「${item.query}」で探す`}
+            onclick={() => openSearchView(item.query)}
+          >
+            <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
+              <path
+                d="M16 16L20 20"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span class="ItemText TextOverFlow">{item.name}</span>
+          </button>
+          <button
+            type="button"
+            class="SavedSearchRemove"
+            aria-label={`保存した検索「${item.name}」を消す`}
+            title="保存した検索を消す（ノードは消えません）"
+            onclick={() => removeSavedSearch(item.query)}>×</button
+          >
+        </div>
+      {/each}
+    </div>
+  {/if}
   {#if workspace_open_error}
     <div class="WorkspaceOpenError" role="alert">{workspace_open_error}</div>
   {/if}
@@ -826,6 +868,35 @@
     width: var(--menu-icon);
     height: var(--menu-icon);
     color: var(--accent-fg);
+  }
+  .SavedSearches {
+    display: flex;
+    flex-direction: column;
+    margin-top: var(--sp1);
+  }
+  .SavedSearchesHeading {
+    padding: var(--sp1) var(--sp1) 0 var(--menu-text-x);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+  }
+  .SavedSearchRemove {
+    flex: 0 0 auto;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+    border: 0;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+    opacity: 0;
+  }
+  .SavedSearchRow:hover .SavedSearchRemove,
+  .SavedSearchRemove:focus-visible {
+    opacity: 1;
+  }
+  .SavedSearchRemove:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
   }
   .InboxCount {
     margin-left: auto;

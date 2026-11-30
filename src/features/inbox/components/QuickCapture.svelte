@@ -6,6 +6,23 @@
     workspaceNavigation,
   } from "@features/workspace/application/workspace";
   import { modalLayer } from "@lib/actions/modal_layer";
+  import { isoDate } from "@lib/utils/datetime_shortcuts";
+
+  /**
+   * 名前の中の `#タグ`（空白の後か先頭の # から次の空白まで）をタグにし、名前からは外す。
+   * 押さなくても書くだけで付けられる。
+   */
+  function splitTags(text) {
+    const tags = [];
+    const name = text
+      .replace(/(^|\s)#([^\s#]+)/g, (_, space, tag) => {
+        if (!tags.includes(tag)) tags.push(tag);
+        return space;
+      })
+      .replace(/\s+/g, " ")
+      .trim();
+    return { name, tags };
+  }
 
   /**
    * @typedef {Object} Props
@@ -23,11 +40,15 @@ primitive (no Card chrome, no padding-aware layout).
   let recentAdds = $state([]);
   let busy = $state(false);
   let errorMessage = $state("");
+  /** 「今日」を押しておくと、足したものを今日に入れる（日ごとの「今日」に出る）。 */
+  let forToday = $state(false);
+  let parsed = $derived(splitTags(value));
 
   async function opened() {
     value = "";
     recentAdds = [];
     errorMessage = "";
+    forToday = false;
     await tick();
     inputEl?.focus();
   }
@@ -37,7 +58,7 @@ primitive (no Card chrome, no padding-aware layout).
   }
 
   async function handleAdd(closeAfter) {
-    const name = value.trim();
+    const { name, tags } = splitTags(value);
     if (!name || busy) return;
     if (!workspaceReady) {
       errorMessage = "ワークスペースを設定してください";
@@ -45,7 +66,10 @@ primitive (no Card chrome, no padding-aware layout).
     }
     busy = true;
     errorMessage = "";
-    const result = await workspaceApplication.capture($workspace_store.activeWorkspacePath, name);
+    const result = await workspaceApplication.capture($workspace_store.activeWorkspacePath, name, {
+      tags,
+      today: forToday ? isoDate(new Date()) : undefined,
+    });
     busy = false;
     if (!result.success) {
       errorMessage = result.error || "追加に失敗しました";
@@ -138,18 +162,33 @@ primitive (no Card chrome, no padding-aware layout).
         disabled={!workspaceReady}
       />
 
+      <div class="CaptureExtras">
+        <button
+          type="button"
+          class="ui-action TodayToggle"
+          aria-pressed={forToday ? "true" : "false"}
+          title="押しておくと、足したものを今日に入れます（日ごとの「今日」に出ます）"
+          onclick={() => {
+            forToday = !forToday;
+            // 続けて Enter で足せるよう、入力欄に戻す。
+            inputEl?.focus();
+          }}>今日</button
+        >
+        {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
+        <span class="ExtrasHint">名前に #タグ と書くとタグになります</span>
+      </div>
       <div class="capture-actions">
         <!-- 繰り返し使う「追加」(Enter) が主ボタン。「追加して閉じる」
              (Shift+Enter) は副次。以前は逆で、たまにしか使わないほうが
              青い主ボタンだった。 -->
         <button
           class="ui-action primary"
-          disabled={busy || !workspaceReady || !value.trim()}
+          disabled={busy || !workspaceReady || !parsed.name}
           onclick={() => handleAdd(false)}>追加</button
         >
         <button
           class="ui-action"
-          disabled={busy || !workspaceReady || !value.trim()}
+          disabled={busy || !workspaceReady || !parsed.name}
           onclick={() => handleAdd(true)}>追加して閉じる</button
         >
       </div>
@@ -192,6 +231,28 @@ primitive (no Card chrome, no padding-aware layout).
     padding-top: 18vh;
     z-index: 99999;
     backdrop-filter: blur(2px);
+  }
+  .CaptureExtras {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp2);
+    margin-top: var(--sp2);
+  }
+  .TodayToggle[aria-pressed="true"] {
+    border-color: var(--theme-color-Primary-main);
+    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 18%, transparent);
+  }
+  .TagChip {
+    padding: 0 var(--sp2);
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 14%, transparent);
+    color: var(--theme-color-Sub-light);
+    font-size: var(--font-label-sm);
+  }
+  .ExtrasHint {
+    color: var(--theme-color-Sub-dark);
+    font-size: var(--font-label-sm);
   }
   .QuickCaptureCard {
     width: min(640px, 92vw);

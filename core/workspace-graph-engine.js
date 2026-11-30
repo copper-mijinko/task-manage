@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { localTimestamp, normalizeTimestamp } = require("./time");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -193,6 +194,7 @@ function executeGraphCommand(input, command, origin = "graph") {
       "createdAt",
       "archived",
       "archivedAt",
+      "today",
     ];
     const supplied = Object.fromEntries(
       allowed
@@ -211,7 +213,9 @@ function executeGraphCommand(input, command, origin = "graph") {
             : nextOrder(graph, command.parentId),
         },
       ],
-      createdAt: supplied.createdAt || new Date().toISOString().slice(0, 10),
+      // 作成の日時（その場所の時刻とずれ）。完了で作ったなら完了の日時も。
+      createdAt: supplied.createdAt || localTimestamp(),
+      ...(supplied.status === "Completed" ? { completedAt: localTimestamp() } : {}),
     };
     selectedNodeIds.push(id);
   } else if (command.type === "set-knowledge") {
@@ -251,13 +255,20 @@ function executeGraphCommand(input, command, origin = "graph") {
       "attachments",
       "archived",
       "archivedAt",
+      "today",
     ]);
     if (Object.keys(command.changes).some((key) => !allowed.has(key))) {
       throw new Error("Structural fields require a graph command");
     }
     const updated = { ...node, ...clone(command.changes), id: command.nodeId };
+    // 完了の日時: 完了になったときに記録し、完了でなくなったら外す（元に戻すと戻る）。
+    if ("status" in command.changes) {
+      if (updated.status === "Completed" && node.status !== "Completed")
+        updated.completedAt = localTimestamp();
+      else if (updated.status !== "Completed") delete updated.completedAt;
+    }
     // `null` は値を外す（JSON で送る CLI は `undefined` を送れない）。
-    for (const key of ["status", "startDate", "dueDate", "archivedAt"])
+    for (const key of ["status", "startDate", "dueDate", "archivedAt", "today"])
       if (updated[key] === null) delete updated[key];
     // 本文を渡したなら、そのノードは本文を持っている（読み込みで付く `bodyLoaded: false` の
     // 印が残ると、書くときにディスクの本文で上書きされてしまう）。
@@ -413,7 +424,24 @@ function executeGraphCommand(input, command, origin = "graph") {
     validateGraph(graph, []);
   else validateGraph(graph);
   graph.revision = (input.revision || 0) + 1;
+  stampUpdated(input, graph);
   return { graph, selectedNodeIds, copiedFrom };
+}
+
+/**
+ * 変わったノード（もとからあって、別のものに置き換わったノード）に、更新の日時を入れる。
+ * 書き換えるノードは必ず複製しているので、同じものかどうかで変わったかが分かる。
+ * 新しく作ったノード（作成の日時がある）には入れない。元に戻すはエンジンを通らない
+ * （履歴のパッチを当てる）ので、更新の日時も前の値に戻る。
+ */
+function stampUpdated(input, graph) {
+  let now;
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    const before = input.nodes[id];
+    if (!before || before === node) continue;
+    now ??= localTimestamp();
+    graph.nodes[id] = { ...node, updatedAt: now };
+  }
 }
 
 /** 同じ親の下で衝突しない「… のコピー」を作る。 */
@@ -478,7 +506,15 @@ function validateGraph(graph, onlyIds) {
       throw new Error(`Invalid node record: ${recordId}`);
     }
     if (!statuses.has(node.status)) throw new Error(`Invalid node status: ${node.status}`);
-    if (!validDate(node.startDate) || !validDate(node.dueDate) || !validDate(node.createdAt)) {
+    const validStamp = (value) => value === undefined || normalizeTimestamp(value) === value;
+    if (
+      !validDate(node.startDate) ||
+      !validDate(node.dueDate) ||
+      !validDate(node.today) ||
+      !validStamp(node.createdAt) ||
+      !validStamp(node.completedAt) ||
+      !validStamp(node.updatedAt)
+    ) {
       throw new Error(`Invalid node date: ${recordId}`);
     }
     if (node.startDate && node.dueDate && node.startDate > node.dueDate)

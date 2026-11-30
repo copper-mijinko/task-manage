@@ -25,7 +25,10 @@ export function graphFromTree(project, { rootId = "workspace-root", inboxId } = 
       id: item.id,
       name: String(data.name ?? ""),
       parents: [{ id: parentId, order }],
-      createdAt: "2026-01-01",
+      createdAt: data.created ?? "2026-01-01",
+      ...(data.completed ? { completedAt: data.completed } : {}),
+      ...(data.updated ? { updatedAt: data.updated } : {}),
+      ...(data.today ? { today: data.today } : {}),
       tags: [...(data.tags ?? [])],
       attachments: structuredClone(data.attachments ?? []),
     };

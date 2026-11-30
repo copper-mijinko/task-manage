@@ -33,6 +33,9 @@ import { tick } from "svelte";
 import { selected_id } from "@stores/ui";
 import { navigation_history } from "@stores/navigation_history";
 import { showNotice } from "@stores/notice";
+import { isoDate } from "@lib/utils/datetime_shortcuts";
+import { descendantIds } from "@features/tasks/utils/node_search";
+import { rememberPlace } from "@features/tasks/stores/recent_places";
 
 export const TREEGRID_APPLICATION = "task-manage:treegrid-application";
 
@@ -629,6 +632,166 @@ export function createTreeGridApplication(workspacePath) {
         occurrencePath: path,
       }),
     /** ノードごとアーカイブ（そのノードの行がすべて片付く）。 */
+    /**
+     * 「今日に入れる」（期限を書かずに、今日やるものを選ぶ）。入れた日を記録し、外すまで
+     * 残る（次の日にも持ち越す）。`on` が false なら外す。
+     */
+    setToday: async (targets = ids(), on = true) => {
+      const names = targets.map((id) => graphNow()?.nodes?.[id]?.name || "（名前なし）");
+      const result = await updateMany({ today: on ? isoDate(new Date()) : undefined }, targets);
+      notifyUndoable(
+        result,
+        `${targets.length === 1 ? `「${names[0]}」` : `${targets.length} 件`}を${on ? "今日に入れました" : "今日から外しました"}`
+      );
+      return result;
+    },
+    isToday: (id) => Boolean(graphNow()?.nodes?.[id]?.today),
+    /**
+     * 選んだノードにタグをまとめて足す・外す（1 回の「元に戻す」で戻る）。変わらない
+     * ノードには何もしない。
+     */
+    tagMany: async (targets = ids(), { add = [], remove = [] } = {}) => {
+      const graph = graphNow();
+      const key = (tag) => tag.toLocaleLowerCase();
+      const removing = new Set(remove.map(key));
+      const commands = [];
+      for (const id of targets) {
+        const node = graph?.nodes?.[id];
+        if (!node || id === graph.rootId) continue;
+        const before = node.tags ?? [];
+        const kept = before.filter((tag) => !removing.has(key(tag)));
+        const tags = [...kept];
+        for (const tag of add)
+          if (!tags.some((existing) => key(existing) === key(tag))) tags.push(tag);
+        if (tags.length !== before.length || tags.some((tag, i) => tag !== before[i]))
+          commands.push({ type: "update-node", nodeId: id, changes: { tags } });
+      }
+      if (!commands.length) return undefined;
+      const result = await dispatch(commands);
+      const what = [
+        add.length ? `タグ「${add.join("・")}」を足しました` : "",
+        remove.length ? `タグ「${remove.join("・")}」を外しました` : "",
+      ]
+        .filter(Boolean)
+        .join("、");
+      notifyUndoable(result, `${commands.length} 件に${what}`);
+      return result;
+    },
+    /**
+     * 選んだノードをまとめて置く。`move` はいまの親（表示している行の親）から移し、
+     * `link` はいまの場所はそのままに、ほかの親の下にも置く（多親）。置けないもの
+     * （置き場所そのもの・その祖先・すでにその下にあるもの）は飛ばして知らせる。
+     *
+     * @param {{ id: string, path?: string }[]} items
+     * @param {string} targetId
+     * @param {"move" | "link"} mode
+     */
+    placeMany: async (items, targetId, mode = "move") => {
+      const graph = graphNow();
+      if (!graph?.nodes?.[targetId]) return undefined;
+      const records = graph.nodes;
+      const commands = [];
+      let skipped = 0;
+      for (const { id, path } of items) {
+        const node = records[id];
+        const underTarget = node?.parents?.some((parent) => parent.id === targetId);
+        // 置き場所がこのノード自身か、その子孫なら、循環になるので置かない。
+        const loops = id === targetId || descendantIds(records, id).has(targetId);
+        if (!node || id === graph.rootId || underTarget || loops) {
+          skipped += 1;
+          continue;
+        }
+        if (mode === "link") {
+          commands.push({ type: "link", childId: id, parentId: targetId });
+          continue;
+        }
+        const fromParentId = (path || "").split("/").at(-2) ?? node.parents?.[0]?.id;
+        if (!node.parents?.some((parent) => parent.id === fromParentId)) {
+          skipped += 1;
+          continue;
+        }
+        commands.push({ type: "move", childId: id, fromParentId, toParentId: targetId });
+      }
+      if (!commands.length) {
+        showNotice("置けるノードがありません（すでにその下にあるか、循環になります）");
+        return undefined;
+      }
+      const result = await dispatch(commands);
+      if (result) rememberPlace(targetId);
+      const place = records[targetId].name || "（名前なし）";
+      notifyUndoable(
+        result,
+        `${commands.length} 件を「${place}」${mode === "link" ? "にも置きました" : "へ移しました"}` +
+          (skipped ? `（${skipped} 件は置けないので飛ばしました）` : "")
+      );
+      return result;
+    },
+    /**
+     * ファイルから、添付つきのノードを作る（1 ファイル 1 ノード。名前は拡張子を除いた
+     * ファイル名）。ノードは 1 回の「元に戻す」で消える（ファイルの写しは、画面で添付した
+     * ときと同じく残る）。
+     *
+     * @param {string} parentId
+     * @param {File[]} files
+     */
+    createFromFiles: async (parentId, files) => {
+      const list = Array.from(files ?? []).filter((file) => file && file.name);
+      if (!list.length || !graphNow()?.nodes?.[parentId]) return undefined;
+      const made = list.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        relativePath: `./attachments/${safeAttachmentName(file.name)}`,
+      }));
+      const result = await dispatch(
+        made.map(({ id, file, relativePath }) => ({
+          type: "create-node",
+          parentId,
+          id,
+          node: {
+            name: file.name.replace(/\.[^.]+$/, "") || file.name,
+            attachments: [{ id: relativePath, name: file.name, relativePath, size: file.size }],
+          },
+        }))
+      );
+      if (!result) return undefined;
+      try {
+        for (const item of made) {
+          const saved = await platform.wsSaveGraphAsset(
+            workspacePath,
+            item.id,
+            item.file.name,
+            new Uint8Array(await item.file.arrayBuffer()),
+            "attachment"
+          );
+          // 置いた名前が違えば（重なり・使えない文字）、一覧の参照を合わせる。
+          if (saved.relativePath !== item.relativePath)
+            await dispatch({
+              type: "update-node",
+              nodeId: item.id,
+              changes: {
+                attachments: [
+                  {
+                    id: saved.relativePath,
+                    name: item.file.name,
+                    relativePath: saved.relativePath,
+                    size: item.file.size,
+                  },
+                ],
+              },
+            });
+        }
+      } catch (e) {
+        error.set(e.message);
+      }
+      const parent = graphNow()?.nodes?.[parentId]?.name || "（名前なし）";
+      notifyUndoable(
+        result,
+        list.length === 1
+          ? `「${list[0].name}」からノードを作りました（「${parent}」の下）`
+          : `${list.length} 件のファイルからノードを作りました（「${parent}」の下）`
+      );
+      return result;
+    },
     archive: (targets = ids(), archived = true) => updateMany({ archived }, targets),
     /**
      * アーカイブして、取り消せる通知を出す。アーカイブは元に戻せるので確認
@@ -768,8 +931,8 @@ export function createTreeGridApplication(workspacePath) {
     },
     copyTo: (nodeId, targetParentId, mode) =>
       dispatch({ type: "copy", nodeId, targetParentId, mode }),
-    moveTo: (nodeId, path, toParentId) =>
-      dispatchMove(
+    moveTo: async (nodeId, path, toParentId) => {
+      const result = await dispatchMove(
         {
           type: "move",
           childId: nodeId,
@@ -778,7 +941,11 @@ export function createTreeGridApplication(workspacePath) {
         },
         nodeId,
         occurrenceOf(toParentId)
-      ),
+      );
+      // 次に移すときに「最近の置き場所」から選べるように。
+      if (result) rememberPlace(toParentId);
+      return result;
+    },
     detach: (nodeId, path) =>
       dispatch({ type: "detach", childId: nodeId, parentId: context(nodeId, path).parentId }),
     parents: (nodeId, parentIds) => {
@@ -893,4 +1060,17 @@ export function createTreeGridApplication(workspacePath) {
       return result;
     },
   };
+}
+
+/** 保存するファイル名（core/store/files.js の safeFileName と同じ規則）。 */
+function safeAttachmentName(fileName) {
+  const base = String(fileName || "attachment")
+    .replace(/\\/g, "/")
+    .split("/")
+    .at(-1)
+    // eslint-disable-next-line no-control-regex -- Windows では制御文字をファイル名に使えない
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "")
+    .trim()
+    .replace(/[. ]+$/, "");
+  return !base || base === "." || base === ".." ? "attachment" : base;
 }

@@ -157,6 +157,34 @@ describe("TaskDetail", () => {
     expect(backend.node("task-1").dueDate).toBe("2026-12-01");
   });
 
+  test("shows the recorded creation and completion times in the overview", async () => {
+    Object.assign(project.data.children[0].data, {
+      status: "Completed",
+      created: "2026-11-29T08:05:00+09:00",
+      completed: "2026-11-30T17:10:00+09:00",
+    });
+    table_selected_id.set("task-1");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
+    const record = screen.getByLabelText("記録");
+    expect(record.textContent).toContain("作成 2026/11/29 08:05");
+    expect(record.textContent).toContain("完了 2026/11/30 17:10");
+  });
+
+  test("shows the last update and marks a node in progress that has not been touched for long", async () => {
+    Object.assign(project.data.children[0].data, {
+      status: "In Progress",
+      created: "2026-01-01",
+      updated: "2026-01-05T09:00:00+09:00",
+    });
+    table_selected_id.set("task-1");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
+    const record = screen.getByLabelText("記録");
+    expect(record.textContent).toContain("更新 2026/01/05 09:00");
+    expect(record.textContent).toMatch(/止まっています（\d+ 日触れていません）/);
+  });
+
   test("opens the selected task detail from the card header action", async () => {
     table_selected_id.set("task-2");
     await renderDetail();
