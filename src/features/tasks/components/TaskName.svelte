@@ -34,6 +34,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
    * @property {(detail?: any) => void} [oncommit]
    * @property {(detail?: any) => void} [onmenuvisibilitychange]
    * @property {(detail?: any) => void} [onaction]
+   * @property {boolean} [quickMove] Inbox の行。メニューを開かずに「移す…」を押せるようにする
    */
 
   /** @type {Props} */
@@ -56,6 +57,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
     oncommit,
     onmenuvisibilitychange,
     onaction,
+    quickMove = false,
   } = $props();
   let countPrefix = $derived(selectionCount > 1 ? `${selectionCount}件 ` : "");
   // 編集中の下書き。編集していないあいだは下の effect で text に追随させる。
@@ -628,6 +630,16 @@ delete (= archive) ではなく restore / permanently delete を出す。
     use:tooltip={params}
   />
 
+  {#if quickMove && !archived}
+    <!-- Inbox から本来の場所へ移す近道（メニューの「移動…」と同じ）。 -->
+    <button
+      type="button"
+      class="quick-move-button"
+      tabindex={cellTabIndex}
+      title="本来の置き場所へ移す（最近の置き場所から選べます）"
+      onclick={() => onaction?.({ action: "moveTo" })}>移す…</button
+    >
+  {/if}
   <button
     class="menu-button"
     tabindex={cellTabIndex}
@@ -751,6 +763,27 @@ delete (= archive) ではなく restore / permanently delete を出す。
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  .quick-move-button {
+    flex: none;
+    min-width: max-content;
+    min-height: var(--tap-min);
+    padding: 0 var(--sp2);
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--theme-color-Primary-main);
+    font: inherit;
+    font-size: var(--font-label-sm);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .quick-move-button:hover {
+    background-color: var(--hover-bg);
+  }
+  .quick-move-button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
   }
   .menu-button svg {
     width: 0.9375rem;

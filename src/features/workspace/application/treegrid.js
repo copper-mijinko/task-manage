@@ -35,6 +35,7 @@ import { navigation_history } from "@stores/navigation_history";
 import { showNotice } from "@stores/notice";
 import { isoDate } from "@lib/utils/datetime_shortcuts";
 import { descendantIds } from "@features/tasks/utils/node_search";
+import { rememberPlace } from "@features/tasks/stores/recent_places";
 
 export const TREEGRID_APPLICATION = "task-manage:treegrid-application";
 
@@ -716,6 +717,7 @@ export function createTreeGridApplication(workspacePath) {
         return undefined;
       }
       const result = await dispatch(commands);
+      if (result) rememberPlace(targetId);
       const place = records[targetId].name || "（名前なし）";
       notifyUndoable(
         result,
@@ -929,8 +931,8 @@ export function createTreeGridApplication(workspacePath) {
     },
     copyTo: (nodeId, targetParentId, mode) =>
       dispatch({ type: "copy", nodeId, targetParentId, mode }),
-    moveTo: (nodeId, path, toParentId) =>
-      dispatchMove(
+    moveTo: async (nodeId, path, toParentId) => {
+      const result = await dispatchMove(
         {
           type: "move",
           childId: nodeId,
@@ -939,7 +941,11 @@ export function createTreeGridApplication(workspacePath) {
         },
         nodeId,
         occurrenceOf(toParentId)
-      ),
+      );
+      // 次に移すときに「最近の置き場所」から選べるように。
+      if (result) rememberPlace(toParentId);
+      return result;
+    },
     detach: (nodeId, path) =>
       dispatch({ type: "detach", childId: nodeId, parentId: context(nodeId, path).parentId }),
     parents: (nodeId, parentIds) => {

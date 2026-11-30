@@ -702,6 +702,7 @@
           nodeId={id}
           {cellTabIndex}
           archived={isArchived}
+          quickMove={Boolean(application.isInbox?.((path ?? "").split("/").at(-2)))}
           oncommit={(e) => {
             commitData("name", e.value);
           }}
@@ -1017,6 +1018,10 @@
   .TableRow:not(:hover):not(.Selected):not(.MenuOpen):not(:focus-within)
     :global(.menu-button[data-task-menu-trigger]) {
     opacity: 0;
+  }
+  /* Inbox の行の「移す…」も、同じく行に入ったときだけ出す（場所は取らない）。 */
+  .TableRow:not(:hover):not(.Selected):not(:focus-within) :global(.quick-move-button) {
+    display: none;
   }
   .RowNumber {
     font-size: var(--font-label-sm);

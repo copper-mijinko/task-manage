@@ -30,7 +30,14 @@ export const workspaceNavigation = derived(
 let loading;
 let loadingPath;
 export const workspaceApplication = {
-  async capture(path, name) {
+  /**
+   * Inbox に足す（クイック追加）。`tags`・`today` は足すときに付けられる（付けなくてよい）。
+   *
+   * @param {string} path
+   * @param {string} name
+   * @param {{ tags?: string[], today?: string }} [extra]
+   */
+  async capture(path, name, { tags = [], today } = {}) {
     try {
       const graph = await this.load(path);
       let inboxId = graph.inboxId;
@@ -47,7 +54,11 @@ export const workspaceApplication = {
         inboxId = created.selectedNodeIds[0];
       }
       await workspace_graph_store.execute(
-        { type: "create-node", parentId: inboxId, node: { name } },
+        {
+          type: "create-node",
+          parentId: inboxId,
+          node: { name, ...(tags.length ? { tags } : {}), ...(today ? { today } : {}) },
+        },
         "tree",
         path
       );
