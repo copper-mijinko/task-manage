@@ -23,7 +23,7 @@
    * - ノードは 1 回だけ置く。多親の 2 か所目と循環は小さな印にして、実際に置いた場所へ
    *   点線を引く（網の目の形が見える）。印を押すとその場所へ移る
    * - 大きいワークスペースでも読めるように、枝ごとに出す子の数と開ける深さを絞る。深い所は
-   *   「寄る」で中心を移して見る（横に伸び続けない）。たどった道とほかの親から戻れる
+   *   そのノードを中心にして描き直す（ダブルクリック・「中心に」。横に伸び続けない）。たどった道とほかの親から戻れる
    */
   const application = getContext(TREEGRID_APPLICATION);
   const records = application.records;
@@ -79,6 +79,13 @@
         })
       : null
   );
+  /** マップに出ている、選んだノード（中心以外）。 */
+  let selectedInMap = $derived.by(() => {
+    const id = $table_selected_id;
+    if (!id || id === rootId || !tree) return null;
+    const find = (node) => node.id === id || node.children.some(find);
+    return find(tree) ? id : null;
+  });
   /** 中心の、たどってきた所以外の親。 */
   let otherParents = $derived.by(() => {
     if (path.length < 2) return [];
@@ -139,9 +146,13 @@
     const result = expandLevel(tree, expanded);
     expanded = result.expanded;
     if (result.stopped)
-      showNotice("多いので、ここまで開きました。深い所は「寄る」で中心を移して見てください");
+      showNotice(
+        "多いので、ここまで開きました。深い所は、ダブルクリックでそのノードを中心にして見てください"
+      );
     else if (!result.added)
-      showNotice("ここで開けるのはここまでです。先は「寄る」で中心を移して見てください");
+      showNotice(
+        "ここで開けるのはここまでです。先は、ダブルクリックでそのノードを中心にして見てください"
+      );
   }
   function showMore(node) {
     const base = node.depth === 0 ? OVERVIEW_ROOT_LIMIT : OVERVIEW_CHILD_LIMIT;
@@ -609,8 +620,15 @@
     <button
       type="button"
       class="NodeName"
-      title={[node.name, node.status ? statusLabel(node.status) : ""].filter(Boolean).join("\n")}
+      title={[
+        node.name,
+        node.status ? statusLabel(node.status) : "",
+        "押すと開く・ダブルクリックで中心に",
+      ]
+        .filter(Boolean)
+        .join("\n")}
       onclick={() => open(node.id)}
+      ondblclick={() => focus(node.id)}
     >
       <span class="StatusDot" aria-hidden="true"></span>
       <span class="NameText">{node.name}</span>
@@ -636,22 +654,13 @@
     {#if node.descendantCount > 0 && !node.expanded}
       {@render breakdownBar(node)}
     {/if}
-    {#if $table_selected_id === node.id && node.childCount && !node.deep}
-      <button
-        type="button"
-        class="Toggle Focus"
-        aria-label={`${node.name}に寄る（中心にする）`}
-        title="中心にして、その先を見る"
-        onclick={() => focus(node.id)}>寄る</button
-      >
-    {/if}
     {#if node.childCount && node.deep}
       <button
         type="button"
         class="Toggle Focus"
-        aria-label={`${node.name}に寄る（子 ${node.childCount} 件。中心にする）`}
-        title="中心にして、その先を見る"
-        onclick={() => focus(node.id)}>寄る +{node.childCount}</button
+        aria-label={`${node.name}を中心にする（子 ${node.childCount} 件）`}
+        title="このノードを中心にして、その先を描き直す"
+        onclick={() => focus(node.id)}>中心に +{node.childCount}</button
       >
     {:else if node.childCount}
       <button
@@ -686,8 +695,8 @@
           <button
             type="button"
             class="Toggle Focus"
-            aria-label={`${node.name}に寄る（中心にする）`}
-            onclick={() => focus(node.id)}>寄る</button
+            aria-label={`${node.name}を中心にする`}
+            onclick={() => focus(node.id)}>中心に</button
           >
         {/if}
       </div>
@@ -724,8 +733,7 @@
 <section class="OverviewMap" aria-label="マップ">
   <div class="MapBar">
     <span class="MapHint"
-      >枝の色は 1
-      段目ごと、帯は子孫の状態の内訳、点線はほかの場所・循環へのつながり。何も無い所をドラッグで移動</span
+      >ダブルクリックでそのノードを中心に・何も無い所をドラッグで移動・点線はほかの場所や循環へのつながり</span
     >
     <!-- 凡例がそのまま、状態で絞るボタン（何も押していなければ全部）。 -->
     <div class="Legend" role="group" aria-label="状態で絞る">
@@ -785,6 +793,16 @@
     </div>
     <button type="button" class="BarButton" onclick={expandVisible}>1 段開く</button>
     <button type="button" class="BarButton" onclick={collapseAll}>すべて畳む</button>
+    <!-- 選んだノードを中心に（ラベルの中に出すと、選んだときに左側のラベルがずれてダブルクリックが外れる）。 -->
+    {#if selectedInMap}
+      <button
+        type="button"
+        class="BarButton CenterButton"
+        aria-label={`${nameOf(selectedInMap)}を中心にする`}
+        title="選んだノードを中心にして描き直す（ラベルのダブルクリックでも）"
+        onclick={() => focus(selectedInMap)}>「{nameOf(selectedInMap)}」を中心に</button
+      >
+    {/if}
   </div>
   {#if path.length > 1 || otherParents.length}
     <nav class="Trail" aria-label="マップの中心">
@@ -803,7 +821,7 @@
             <button
               type="button"
               class="TrailItem"
-              aria-label={`ほかの親 ${parent.name || "（名前なし）"}に寄る`}
+              aria-label={`ほかの親 ${parent.name || "（名前なし）"}を中心にする`}
               onclick={() => focus(parent.id)}>{parent.name || "（名前なし）"}</button
             >
           {/each}
@@ -1151,6 +1169,12 @@
     color: var(--fg-default);
     font: inherit;
     cursor: pointer;
+  }
+  .CenterButton {
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .BarButton:hover,
   .NodeName:hover,

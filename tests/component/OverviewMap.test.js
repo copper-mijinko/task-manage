@@ -5,7 +5,7 @@ import { table_selected_id } from "@stores";
 import { clearSelection } from "@stores/ui";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 
-/** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノードに寄る。 */
+/** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノード・ダブルクリックで中心にする。 */
 function project() {
   return {
     data: {
@@ -53,10 +53,10 @@ describe("OverviewMap", () => {
   test("focuses a selected node, shows the trail and returns to the scope root", async () => {
     await renderWithGraph(OverviewMap, { tree: project() });
     const map = screen.getByRole("tree", { name: "俯瞰マップ" });
-    // 選んだノードに「寄る」が出て、押すとそこが中心になる。
+    // 選んだノードに「中心に」が出て、押すとそこを中心に描き直す。
     await fireEvent.click(screen.getByRole("button", { name: "First Task" }));
     await settle();
-    await fireEvent.click(screen.getByRole("button", { name: "First Taskに寄る（中心にする）" }));
+    await fireEvent.click(screen.getByRole("button", { name: "First Taskを中心にする" }));
     await settle();
     expect(map).toHaveTextContent("Nested Task");
     expect(map).not.toHaveTextContent("Sample Project");
@@ -91,5 +91,16 @@ describe("OverviewMap", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^拡大率 80%/ }));
     await settle();
     expect(screen.getByRole("button", { name: /^拡大率 100%/ })).toBeInTheDocument();
+  });
+
+  test("double-clicking a label re-centers the map on that node", async () => {
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const map = screen.getByRole("tree", { name: "俯瞰マップ" });
+    await fireEvent.dblClick(screen.getByRole("button", { name: "First Task" }));
+    await settle();
+    expect(map).toHaveTextContent("Nested Task");
+    expect(screen.getByRole("navigation", { name: "マップの中心" })).toHaveTextContent(
+      "Sample Project"
+    );
   });
 });
