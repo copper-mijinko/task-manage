@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildOverview,
   expandLevel,
+  isAncestor,
   visibleCount,
   type OverviewRecord,
 } from "@features/overview/utils/overview";
@@ -160,5 +161,15 @@ describe("buildOverview（俯瞰マップ）", () => {
       ["q", false, 0],
     ]);
     expect(tree.children[0].children.map((child) => child.id)).toEqual(["a", "b"]);
+  });
+
+  it("isAncestor: 親をたどって祖先か調べる（線をつなぐと輪になるかの判断）", () => {
+    expect(isAncestor(map, "p", "c")).toBe(true);
+    expect(isAncestor(map, "q", "d")).toBe(true);
+    expect(isAncestor(map, "c", "p")).toBe(false);
+    expect(isAncestor(map, "a", "a")).toBe(true);
+    const loop = records(node("x", ["root", "z"]), node("y", ["x"]), node("z", ["y"]));
+    expect(isAncestor(loop, "y", "x")).toBe(true);
+    expect(isAncestor(loop, "missing", "x")).toBe(false);
   });
 });

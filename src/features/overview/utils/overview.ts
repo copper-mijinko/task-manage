@@ -271,3 +271,26 @@ export function expandLevel(
   }
   return { expanded: next, stopped, added: next.size - expanded.size };
 }
+
+/**
+ * `ancestorId` が `id` の祖先（または同じノード）か。親をたどって調べる（アーカイブした辺は
+ * たどらない）。`id` の子に `ancestorId` をつなぐと輪になるかの判断に使う。
+ */
+export function isAncestor(
+  records: Record<string, OverviewRecord>,
+  ancestorId: string,
+  id: string
+): boolean {
+  const seen = new Set<string>();
+  const queue = [id];
+  for (let head = 0; head < queue.length; head += 1) {
+    const current = queue[head];
+    if (current === ancestorId) return true;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const parent of records[current]?.parents ?? []) {
+      if (!parent.archived && records[parent.id]) queue.push(parent.id);
+    }
+  }
+  return false;
+}

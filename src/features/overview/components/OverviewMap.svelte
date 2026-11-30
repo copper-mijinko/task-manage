@@ -4,6 +4,7 @@
   import {
     buildOverview,
     expandLevel,
+    isAncestor,
     visibleCount,
     OVERVIEW_CHILD_LIMIT,
     OVERVIEW_ROOT_LIMIT,
@@ -235,8 +236,13 @@
         const sameColumn = Math.abs(ex - sx) < 48;
         const c1 = sameColumn ? sx + 64 * (side === "left" ? -1 : 1) : sx + bulge;
         const c2 = sameColumn ? ex + 64 * (side === "left" ? -1 : 1) : ex - bulge;
+        // 同じ高さどうしは、上へ弧にして枝の線と重ならないように。
+        const flat = Math.abs(ey - sy) < 16;
+        const lift = Math.min(sy, ey) - 36;
         next.push({
-          d: `M${sx},${sy} C${c1},${sy} ${c2},${ey} ${ex},${ey}`,
+          d: flat
+            ? `M${sx},${sy} C${sx},${lift} ${ex},${lift} ${ex},${ey}`
+            : `M${sx},${sy} C${c1},${sy} ${c2},${ey} ${ex},${ey}`,
           color,
           width: 1.5,
           key: `${key}->${targetKey}`,
@@ -314,7 +320,7 @@
   let drag = $state(null);
   function onPointerDown(event) {
     if (event.button !== 0 && event.button !== 1) return;
-    if (event.button === 0 && event.target.closest?.("button, a, input")) return;
+    if (event.button === 0 && event.target.closest?.("button, a, input, .Port")) return;
     drag = {
       id: event.pointerId,
       x: event.clientX,
@@ -326,15 +332,172 @@
     event.preventDefault();
   }
   function onPointerMove(event) {
+    if (connect && event.pointerId === connect.pointerId) {
+      moveConnect(event);
+      return;
+    }
     if (!drag || event.pointerId !== drag.id) return;
     canvas.scrollLeft = drag.left - (event.clientX - drag.x);
     canvas.scrollTop = drag.top - (event.clientY - drag.y);
   }
   function onPointerUp(event) {
+    if (connect && event.pointerId === connect.pointerId) {
+      void endConnect(event);
+      return;
+    }
     if (!drag || event.pointerId !== drag.id) return;
     canvas.releasePointerCapture?.(event.pointerId);
     drag = null;
   }
+  // ── 線をつなぐ・付け替える・外す ──────────────────────────────────
+  /**
+   * - `link`: ノードの線の出口（外側の端）からドラッグして、落とした先をそのノードの子にする
+   * - `move`: 線の入口（子の側の端）をドラッグして、落とした先へ親を付け替える。何も無い所に
+   *   落とすと、その親から外す（確かめてから）
+   * 輪になるときは確かめる。どれも「元に戻す」で戻せる。
+   */
+  let connect = $state(null);
+  /** 落としたあとの確かめ（輪になる・外す）。 */
+  let confirmation = $state(null);
+  const point = (event) => {
+    const base = stage.getBoundingClientRect();
+    return { x: (event.clientX - base.left) / zoom, y: (event.clientY - base.top) / zoom };
+  };
+  function startConnect(event, mode, nodeId, parentKey) {
+    if (event.button !== 0 || !stage) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const port = event.currentTarget.getBoundingClientRect();
+    const base = stage.getBoundingClientRect();
+    const from = {
+      x: (port.left + port.width / 2 - base.left) / zoom,
+      y: (port.top + port.height / 2 - base.top) / zoom,
+    };
+    const parentId = parentKey
+      ? stage.querySelector(`[data-key="${parentKey}"]`)?.dataset.nodeId
+      : null;
+    confirmation = null;
+    connect = {
+      mode,
+      nodeId,
+      parentId,
+      from,
+      to: from,
+      targetId: null,
+      pointerId: event.pointerId,
+    };
+    canvas.setPointerCapture?.(event.pointerId);
+  }
+  function moveConnect(event) {
+    const target = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest?.(".Stage [data-node-id]");
+    const targetId = target?.dataset.nodeId ?? null;
+    connect = {
+      ...connect,
+      to: point(event),
+      targetId: targetId === connect.nodeId ? null : targetId,
+    };
+  }
+  const connectPath = ({ from, to }) => {
+    const mid = (from.x + to.x) / 2;
+    return `M${from.x},${from.y} C${mid},${from.y} ${mid},${to.y} ${to.x},${to.y}`;
+  };
+  const parentIds = (id) =>
+    ($records?.[id]?.parents ?? []).filter((parent) => !parent.archived).map((parent) => parent.id);
+  async function endConnect(event) {
+    const current = connect;
+    connect = null;
+    canvas.releasePointerCapture?.(event.pointerId);
+    if (!current) return;
+    const { mode, nodeId, parentId, targetId } = current;
+    // 確かめの吹き出しは落とした所に出す（窓からはみ出さないように寄せる。下の端なら上に出す）。
+    const at = {
+      x: Math.min(Math.max(event.clientX, 190), window.innerWidth - 190),
+      y: event.clientY,
+      above: event.clientY > window.innerHeight - 160,
+    };
+    if (mode === "link") {
+      // nodeId の子に targetId をつなぐ。
+      if (!targetId || targetId === nodeId) return;
+      if (parentIds(targetId).includes(nodeId)) {
+        showNotice(`「${nameOf(targetId)}」は、もう「${nameOf(nodeId)}」の子です`);
+        return;
+      }
+      const run = () =>
+        application.connect(
+          { childId: targetId, addParentId: nodeId },
+          `「${nameOf(targetId)}」を「${nameOf(nodeId)}」の子にもしました`
+        );
+      if (isAncestor($records ?? {}, targetId, nodeId))
+        confirmation = {
+          at,
+          message: `「${nameOf(targetId)}」は「${nameOf(nodeId)}」の祖先なので、輪（循環）になります`,
+          label: "それでもつなぐ",
+          run,
+        };
+      else await run();
+      return;
+    }
+    // move: nodeId の親を parentId から targetId へ。
+    if (!parentId) return;
+    if (!targetId) {
+      if (parentIds(nodeId).length < 2) {
+        showNotice(
+          `親が 1 つだけなので外せません（ほかの親へ付け替えるか、アーカイブしてください）`
+        );
+        return;
+      }
+      confirmation = {
+        at,
+        message: `「${nameOf(nodeId)}」を「${nameOf(parentId)}」から外します（ほかの親の下には残ります）`,
+        label: "外す",
+        run: () =>
+          application.connect(
+            { childId: nodeId, removeParentId: parentId },
+            `「${nameOf(nodeId)}」を「${nameOf(parentId)}」から外しました`
+          ),
+      };
+      return;
+    }
+    if (targetId === parentId) return;
+    if (parentIds(nodeId).includes(targetId)) {
+      showNotice(`「${nameOf(nodeId)}」は、もう「${nameOf(targetId)}」の子です`);
+      return;
+    }
+    const run = () =>
+      application.connect(
+        { childId: nodeId, addParentId: targetId, removeParentId: parentId },
+        `「${nameOf(nodeId)}」を「${nameOf(parentId)}」から「${nameOf(targetId)}」へ移しました`
+      );
+    if (isAncestor($records ?? {}, nodeId, targetId))
+      confirmation = {
+        at,
+        message: `「${nameOf(targetId)}」は「${nameOf(nodeId)}」の子孫なので、輪（循環）になります`,
+        label: "それでも移す",
+        run,
+      };
+    else await run();
+  }
+  async function confirmConnect() {
+    const current = confirmation;
+    confirmation = null;
+    await current?.run();
+  }
+  let confirmButton = $state();
+  // 出したら、すぐキーボードで選べるように。
+  $effect(() => {
+    if (confirmation && confirmButton) confirmButton.focus();
+  });
+  $effect(() => {
+    if (!confirmation) return;
+    const onKey = (event) => {
+      if (event.key === "Escape") confirmation = null;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   // 中心が変わったら、中心が見える位置へ。
   let canvas = $state();
   let centeredFor;
@@ -387,12 +550,19 @@
     class:Unmatched={!node.matched}
     data-kind={node.cycle ? "cycle" : "repeat"}
     style:--branch={color}
+    data-node-id={node.id}
     data-key={node.key}
     data-parent-key={parentKey}
     data-target-key={node.targetKey}
     data-side={side}
     data-color={color}
   >
+    <span
+      class="Port In"
+      aria-hidden="true"
+      title="線の端をドラッグして、ほかの親へ付け替える（何も無い所に落とすと外す）"
+      onpointerdown={(event) => startConnect(event, "move", node.id, parentKey)}
+    ></span>
     <button
       type="button"
       class="NodeName"
@@ -415,13 +585,27 @@
     class:Selected={$table_selected_id === node.id}
     class:Unmatched={!node.matched}
     class:NoMatch={!node.matched && node.matchCount === 0}
+    class:DropTarget={connect?.targetId === node.id}
     style:--branch={color}
     data-status={node.status ?? ""}
+    data-node-id={node.id}
     data-key={node.key}
     data-parent-key={parentKey}
     data-side={side}
     data-color={color}
   >
+    <span
+      class="Port In"
+      aria-hidden="true"
+      title="線の端をドラッグして、ほかの親へ付け替える（何も無い所に落とすと外す）"
+      onpointerdown={(event) => startConnect(event, "move", node.id, parentKey)}
+    ></span>
+    <span
+      class="Port Out"
+      aria-hidden="true"
+      title="ドラッグして、落とした先をこの子にする"
+      onpointerdown={(event) => startConnect(event, "link", node.id, null)}
+    ></span>
     <button
       type="button"
       class="NodeName"
@@ -631,6 +815,7 @@
   <div
     class="MapCanvas"
     class:Dragging={drag}
+    class:Connecting={connect}
     bind:this={canvas}
     onpointerdown={onPointerDown}
     onpointermove={onPointerMove}
@@ -647,6 +832,9 @@
             viewBox={`0 0 ${size.width} ${size.height}`}
             aria-hidden="true"
           >
+            {#if connect}
+              <path class="Rubber" d={connectPath(connect)} />
+            {/if}
             {#each links as link (link.key)}
               <path
                 d={link.d}
@@ -671,8 +859,23 @@
             <div
               class="Node RootNode"
               class:Selected={$table_selected_id === tree.id}
+              class:DropTarget={connect?.targetId === tree.id}
+              data-node-id={tree.id}
               data-key="root"
             >
+              <!-- 線の出口（左右）。ここからドラッグして、落とした先を子にする。 -->
+              <span
+                class="Port Out RootPort PortLeft"
+                aria-hidden="true"
+                title="ドラッグして、落とした先をこの子にする"
+                onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
+              ></span>
+              <span
+                class="Port Out RootPort PortRight"
+                aria-hidden="true"
+                title="ドラッグして、落とした先をこの子にする"
+                onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
+              ></span>
               <button
                 type="button"
                 class="NodeName"
@@ -706,6 +909,25 @@
       </div>
     {/if}
   </div>
+  {#if confirmation}
+    <div
+      class="Confirm"
+      role="alertdialog"
+      aria-label="線の変更の確かめ"
+      class:Above={confirmation.at.above}
+      style:left={`${confirmation.at.x}px`}
+      style:top={`${confirmation.at.y}px`}
+    >
+      <p>{confirmation.message}</p>
+      <div class="ConfirmActions">
+        <button type="button" class="BarButton" bind:this={confirmButton} onclick={confirmConnect}
+          >{confirmation.label}</button
+        >
+        <button type="button" class="BarButton" onclick={() => (confirmation = null)}>やめる</button
+        >
+      </div>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -818,6 +1040,87 @@
   .MapCanvas.Dragging {
     cursor: grabbing;
     user-select: none;
+  }
+  /* 線の出口（外側の端）と入口（子の側の端）。ラベルに乗ったとき・つないでいるときに出す。 */
+  .Port {
+    position: absolute;
+    z-index: 1;
+    bottom: -6px;
+    width: 11px;
+    height: 11px;
+    border: 2px solid var(--branch, var(--border-default));
+    border-radius: 50%;
+    background-color: var(--canvas-default, var(--bg-default, #1e1e1e));
+    cursor: crosshair;
+    opacity: 0;
+    transition: opacity 0.12s;
+    touch-action: none;
+  }
+  .MapCanvas:not(.Connecting) .Node:hover > .Port,
+  .MapCanvas:not(.Connecting) .Node:focus-within > .Port {
+    opacity: 1;
+  }
+  .Port.Out {
+    right: -6px;
+  }
+  .Port.In {
+    left: -6px;
+  }
+  [data-side="left"] > .Port.Out {
+    right: auto;
+    left: -6px;
+  }
+  [data-side="left"] > .Port.In {
+    left: auto;
+    right: -6px;
+  }
+  .RootPort {
+    top: calc(50% - 6px);
+    bottom: auto;
+    border-color: var(--border-default);
+  }
+  .RootPort.PortLeft {
+    right: auto;
+    left: -7px;
+  }
+  .RootPort.PortRight {
+    right: -7px;
+  }
+  .Links path.Rubber {
+    fill: none;
+    stroke: var(--theme-color-Primary-main);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+  .Node.DropTarget {
+    outline: 2px solid var(--theme-color-Primary-main);
+    outline-offset: 2px;
+  }
+  .MapCanvas.Connecting {
+    cursor: crosshair;
+  }
+  .Confirm {
+    position: fixed;
+    z-index: 20;
+    max-width: 22rem;
+    padding: var(--sp2) var(--sp3);
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+    background-color: var(--canvas-overlay, var(--canvas-subtle));
+    box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+    font-size: var(--font-label-md);
+    transform: translate(-50%, 8px);
+  }
+  .Confirm.Above {
+    transform: translate(-50%, calc(-100% - 8px));
+  }
+  .Confirm p {
+    margin: 0 0 var(--sp2);
+  }
+  .ConfirmActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--sp2);
   }
   .Node.Unmatched {
     opacity: 0.4;

@@ -424,3 +424,38 @@ test("the map shows the scope from left to right, opens folded branches and open
     await expect(row(page, "root/work/spec")).toBeVisible();
   });
 });
+
+test("the map links and re-parents nodes by dragging from the line ends, with undo", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await page.getByRole("radio", { name: "マップ" }).click();
+    const map = page.getByRole("tree", { name: "俯瞰マップ" });
+    await map.getByRole("button", { name: /^Workの子 \d+ 件を開く$/ }).click();
+    const label = (name) =>
+      map.locator(".Node", { has: page.getByRole("button", { name, exact: true }) }).first();
+    /** ラベルの線の端（出口・入口）から、別のラベルへドラッグする。 */
+    async function dragFrom(from, kind, to) {
+      await label(from).hover();
+      const port = await label(from).locator(`.Port.${kind}`).boundingBox();
+      const target = await label(to).getByRole("button", { name: to, exact: true }).boundingBox();
+      await page.mouse.move(port.x + port.width / 2, port.y + port.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, {
+        steps: 8,
+      });
+      await page.mouse.up();
+    }
+
+    // Home の出口から Spec へ: Spec が Home の子にもなる（Work の下にも残る）。
+    await dragFrom("Home", "Out", "Spec");
+    await expect.poll(() => childrenOf(app, "home")).toContain("Spec");
+    expect(childrenOf(app, "work")).toContain("Spec");
+    await page.getByRole("button", { name: "元に戻す" }).click();
+    await expect.poll(() => childrenOf(app, "home")).not.toContain("Spec");
+
+    // Spec の入口（Work からの線の端）を Home へ: 親を付け替える。
+    await dragFrom("Spec", "In", "Home");
+    await expect.poll(() => childrenOf(app, "home")).toContain("Spec");
+    expect(childrenOf(app, "work")).not.toContain("Spec");
+  });
+});

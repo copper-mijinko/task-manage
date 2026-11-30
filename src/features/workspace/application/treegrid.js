@@ -948,6 +948,25 @@ export function createTreeGridApplication(workspacePath) {
     },
     detach: (nodeId, path) =>
       dispatch({ type: "detach", childId: nodeId, parentId: context(nodeId, path).parentId }),
+    /**
+     * マップで線をつなぐ・付け替える・外す。`addParentId` を親に足し、`removeParentId` から
+     * 外す（両方なら付け替え）。1 つの段として元に戻せる。循環は作れる（マップは点線で見せる）。
+     */
+    connect: async ({ childId, addParentId, removeParentId }, message) => {
+      const commands = [
+        ...(addParentId ? [{ type: "link", childId, parentId: addParentId }] : []),
+        ...(removeParentId ? [{ type: "detach", childId, parentId: removeParentId }] : []),
+      ];
+      const result = await dispatch(commands);
+      if (result) {
+        if (addParentId) rememberPlace(addParentId);
+        notifyUndoable(result, message);
+      } else {
+        const failure = get(error);
+        if (failure) showNotice(failure);
+      }
+      return result;
+    },
     parents: (nodeId, parentIds) => {
       const previous = graphNow().nodes[nodeId].parents.map((p) => p.id);
       return dispatch([
