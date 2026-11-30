@@ -7,6 +7,11 @@
   import { formatDateValue } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
+  import {
+    loadSavedSearches,
+    saveSearch,
+    saved_searches,
+  } from "@features/search/stores/saved_searches";
 
   /**
    * 「探す」ビュー。一覧のペインで、ツリーの代わりに検索結果を出す。
@@ -51,6 +56,13 @@
   let rootId = $derived(Object.values($records ?? {}).find((r) => !r.parents?.length)?.id);
   let results = $derived(findNodes($records ?? {}, bodies, query, { rootId }));
 
+  loadSavedSearches();
+  let alreadySaved = $derived($saved_searches.some((item) => item.query === query.trim()));
+  function save() {
+    if (saveSearch(query))
+      showNotice(`「${query.trim()}」を保存しました（サイドバーの「保存した検索」）`);
+  }
+
   async function open(result) {
     const outcome = await application.navigateToNode(result.id, { clearFilters: true });
     if (outcome?.error) {
@@ -80,6 +92,15 @@
         }
       }}
     />
+    <button
+      type="button"
+      class="CloseButton"
+      disabled={!query.trim() || alreadySaved}
+      title={alreadySaved
+        ? "この語は保存してあります（サイドバーの「保存した検索」）"
+        : "この語を保存して、サイドバーからすぐ探せるようにします"}
+      onclick={save}>{alreadySaved ? "保存済み" : "保存"}</button
+    >
     <button type="button" class="CloseButton" onclick={closeSearchView}>一覧に戻る</button>
   </div>
   <p class="Summary" role="status">
@@ -165,8 +186,12 @@
     font-size: var(--font-label-md);
     cursor: pointer;
   }
-  .CloseButton:hover {
+  .CloseButton:hover:not(:disabled) {
     background-color: var(--hover-bg);
+  }
+  .CloseButton:disabled {
+    color: var(--fg-muted);
+    cursor: default;
   }
   .Summary {
     margin: 0;
