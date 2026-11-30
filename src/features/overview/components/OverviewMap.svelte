@@ -1,36 +1,66 @@
 <script>
   import { getContext, onDestroy, tick } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
-  import { buildOverview } from "@features/overview/utils/overview";
+  import {
+    buildOverview,
+    expandLevel,
+    visibleCount,
+    OVERVIEW_CHILD_LIMIT,
+    OVERVIEW_ROOT_LIMIT,
+  } from "@features/overview/utils/overview";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
   import { table_selected_id } from "@stores";
 
   /**
-   * 俯瞰マップ（マインドマップ風）。いまの範囲を中央の根に置き、1 段目の枝を左右に
-   * 振り分けて広げる。枝は曲線でつなぎ、1 段目ごとの色を子孫が受け継ぐ（どの枝の話かが
-   * 一目で分かる）。ノードは枠ではなく、枝の色の線の上の文字。既定は根の 1 段だけを開き、
-   * 畳んだ枝には子の数と子孫の状態の内訳（細い帯）を出す。押すとそのノードを開く。
+   * 俯瞰マップ（マインドマップ）。中心のノードを真ん中に置き、1 段目の枝を左右に振り分けて
+   * 広げる。枝は曲線でつなぎ、1 段目ごとの色を子孫が受け継ぐ。
+   *
+   * 一覧（ツリー）と違うところ:
+   * - ノードは 1 回だけ置く。多親の 2 か所目と循環は小さな印にして、実際に置いた場所へ
+   *   点線を引く（網の目の形が見える）。印を押すとその場所へ移る
+   * - 大きいワークスペースでも読めるように、枝ごとに出す子の数と開ける深さを絞る。深い所は
+   *   「寄る」で中心を移して見る（横に伸び続けない）。たどった道とほかの親から戻れる
    */
   const application = getContext(TREEGRID_APPLICATION);
   const records = application.records;
   const scope = application.scope;
 
   let expanded = $state(new Set());
+  /** ノードごとの、出す子の数（「ほか N 件」で増やす）。 */
+  let limits = $state(new Map());
+  /** たどった道（最後が中心）。範囲を変えたら範囲の根だけに戻す。 */
+  let trail = $state([]);
   let lastScope = $state(undefined);
-  // 範囲を変えたら、開いた枝は閉じる（根の 1 段から見直す）。
+  let scopeRoot = $derived(
+    $scope || Object.values($records ?? {}).find((record) => !record.parents?.length)?.id
+  );
   $effect(() => {
     if ($scope !== lastScope) {
       lastScope = $scope;
       expanded = new Set();
+      limits = new Map();
+      trail = [];
     }
   });
   let today = isoDate(new Date());
-  let rootId = $derived(
-    $scope || Object.values($records ?? {}).find((record) => !record.parents?.length)?.id
+  // 消えたノードは道から外す。
+  let path = $derived(
+    [scopeRoot, ...trail].filter((id, index) => id && (index === 0 || $records?.[id]))
   );
-  let tree = $derived(rootId ? buildOverview($records ?? {}, rootId, expanded, today) : null);
+  let rootId = $derived(path[path.length - 1]);
+  let tree = $derived(
+    rootId ? buildOverview($records ?? {}, rootId, expanded, today, { limits }) : null
+  );
+  /** 中心の、たどってきた所以外の親。 */
+  let otherParents = $derived.by(() => {
+    if (path.length < 2) return [];
+    const previous = path[path.length - 2];
+    return ($records?.[rootId]?.parents ?? [])
+      .filter((parent) => !parent.archived && parent.id !== previous && $records?.[parent.id])
+      .map((parent) => $records[parent.id]);
+  });
 
   /** 枝の色（1 段目ごと。子孫は受け継ぐ）。ダーク・ライトのどちらでも線として見える色。 */
   const PALETTE = [
@@ -44,9 +74,6 @@
     "#84cc16",
   ];
 
-  /** 見えているノードの数（左右の釣り合いを取るため）。 */
-  const visibleCount = (node) =>
-    1 + node.children.reduce((sum, child) => sum + visibleCount(child), 0);
   /**
    * 1 段目を左右に振り分ける。並びはそのままに、見えている数が釣り合うように前から順に
    * 右・左へ置く（同じなら右）。
@@ -57,7 +84,7 @@
     let rightWeight = 0;
     let leftWeight = 0;
     (tree?.children ?? []).forEach((child, index) => {
-      const item = { node: child, color: PALETTE[index % PALETTE.length], key: `${index}` };
+      const item = { node: child, color: PALETTE[index % PALETTE.length] };
       const weight = visibleCount(child);
       if (rightWeight <= leftWeight) {
         right.push(item);
@@ -76,23 +103,43 @@
     else next.add(id);
     expanded = next;
   }
-  /** 開いている枝をすべて閉じる / 見えている枝を 1 段ずつ開く。 */
+  /** 開いている枝をすべて閉じる / 見えている枝を 1 段ずつ開く（多すぎるときは途中まで）。 */
   function collapseAll() {
     expanded = new Set();
+    limits = new Map();
   }
   function expandVisible() {
-    const next = new Set(expanded);
-    const walk = (node) => {
-      if (node.childCount && !node.repeat && !node.cycle) next.add(node.id);
-      node.children.forEach(walk);
-    };
-    if (tree) walk(tree);
-    expanded = next;
+    if (!tree) return;
+    const result = expandLevel(tree, expanded);
+    expanded = result.expanded;
+    if (result.stopped)
+      showNotice("多いので、ここまで開きました。深い所は「寄る」で中心を移して見てください");
+    else if (!result.added)
+      showNotice("ここで開けるのはここまでです。先は「寄る」で中心を移して見てください");
+  }
+  function showMore(node) {
+    const base = node.depth === 0 ? OVERVIEW_ROOT_LIMIT : OVERVIEW_CHILD_LIMIT;
+    limits = new Map(limits).set(node.id, (limits.get(node.id) ?? base) + base);
+  }
+  /** そのノードを中心にする。道にあればそこまで戻る。 */
+  function focus(id) {
+    const at = path.indexOf(id);
+    trail = at >= 0 ? path.slice(1, at + 1) : [...path.slice(1), id];
   }
 
   async function open(id) {
     const outcome = await application.navigateToNode(id, { clearFilters: true });
     if (outcome?.error) showNotice(outcome.error);
+  }
+  /** 印から、実際に置いた場所へ移る（見える位置へ寄せて、少し光らせる）。 */
+  function reveal(targetKey) {
+    const element = stage?.querySelector(`[data-key="${targetKey}"]`);
+    if (!element) return;
+    element.scrollIntoView?.({ block: "center", inline: "center", behavior: "smooth" });
+    element.querySelector(".NodeName")?.focus({ preventScroll: true });
+    element.classList.remove("Flash");
+    void element.offsetWidth;
+    element.classList.add("Flash");
   }
 
   const total = (b) => b.done + b.doing + b.waiting + b.rest;
@@ -106,14 +153,16 @@
     SEGMENTS.filter((segment) => b[segment.key])
       .map((segment) => `${segment.label} ${b[segment.key]}`)
       .join("・");
+  const nameOf = (id) => $records?.[id]?.name || "（名前なし）";
 
-  // ── 枝の曲線（並べたあとの位置から描く） ──────────────────────────────
+  // ── 線（並べたあとの位置から描く） ──────────────────────────────────
   let stage = $state();
   let links = $state([]);
   let size = $state({ width: 0, height: 0 });
   function measure() {
     if (!stage) return;
     const base = stage.getBoundingClientRect();
+    const boxes = new Map();
     const box = (element) => {
       const rect = element.getBoundingClientRect();
       return {
@@ -123,29 +172,54 @@
         bottom: rect.bottom - base.top,
       };
     };
+    const elements = stage.querySelectorAll("[data-key]");
+    for (const element of elements) boxes.set(element.dataset.key, box(element));
     const next = [];
-    for (const element of stage.querySelectorAll("[data-parent-key]")) {
-      const parent = stage.querySelector(`[data-key="${element.dataset.parentKey}"]`);
-      if (!parent) continue;
-      const a = box(parent);
-      const b = box(element);
-      const leftSide = element.dataset.side === "left";
-      const fromRoot = parent.dataset.key === "root";
-      // 根は真ん中から、ほかは線（下の縁）から出す。
-      const sy = fromRoot ? (a.top + a.bottom) / 2 : a.bottom - 1;
-      const sx = leftSide ? a.left : a.right;
-      const ex = leftSide ? b.right : b.left;
-      const ey = b.bottom - 1;
-      const mid = (sx + ex) / 2;
-      next.push({
-        d: `M${sx},${sy} C${mid},${sy} ${mid},${ey} ${ex},${ey}`,
-        color: element.dataset.color,
-        width: fromRoot ? 3 : 1.75,
-        key: element.dataset.key,
-      });
+    for (const element of elements) {
+      const { key, parentKey, targetKey, side, color, kind } = element.dataset;
+      const b = boxes.get(key);
+      const a = parentKey ? boxes.get(parentKey) : null;
+      if (a) {
+        const leftSide = side === "left";
+        const fromRoot = parentKey === "root";
+        // 中心は真ん中から、ほかは線（下の縁）から出す。
+        const sy = fromRoot ? (a.top + a.bottom) / 2 : a.bottom - 1;
+        const sx = leftSide ? a.left : a.right;
+        const ex = leftSide ? b.right : b.left;
+        const ey = b.bottom - 1;
+        const mid = (sx + ex) / 2;
+        next.push({
+          d: `M${sx},${sy} C${mid},${sy} ${mid},${ey} ${ex},${ey}`,
+          color,
+          width: fromRoot ? 3 : 1.75,
+          key,
+        });
+      }
+      // 印から、実際に置いた場所へ（点線）。
+      const t = targetKey ? boxes.get(targetKey) : null;
+      if (t) {
+        const sy = (b.top + b.bottom) / 2;
+        const ey = (t.top + t.bottom) / 2;
+        const toLeft = (t.left + t.right) / 2 < (b.left + b.right) / 2;
+        const sx = toLeft ? b.left : b.right;
+        const ex = toLeft ? t.right : t.left;
+        // 同じ列どうしは、外へふくらませる。
+        const bulge = Math.max(48, Math.abs(ex - sx) / 2) * (toLeft ? -1 : 1);
+        const sameColumn = Math.abs(ex - sx) < 48;
+        const c1 = sameColumn ? sx + 64 * (side === "left" ? -1 : 1) : sx + bulge;
+        const c2 = sameColumn ? ex + 64 * (side === "left" ? -1 : 1) : ex - bulge;
+        next.push({
+          d: `M${sx},${sy} C${c1},${sy} ${c2},${ey} ${ex},${ey}`,
+          color,
+          width: 1.5,
+          key: `${key}->${targetKey}`,
+          cross: kind,
+        });
+      }
     }
     links = next;
-    size = { width: stage.scrollWidth, height: stage.scrollHeight };
+    // 線の層を除いた、並べた中身の大きさ（scrollWidth だと前の線の層の大きさが残る）。
+    size = { width: stage.offsetWidth, height: stage.offsetHeight };
   }
   // 木が変わったら（開閉・名前・状態）、並べ終わってから描き直す。
   $effect(() => {
@@ -153,7 +227,7 @@
     void sides;
     tick().then(measure);
   });
-  // 範囲が変わったら、根（真ん中）が見える位置へ。
+  // 中心が変わったら、中心が見える位置へ。
   let canvas = $state();
   let centeredFor;
   $effect(() => {
@@ -179,15 +253,60 @@
   onDestroy(() => observer?.disconnect());
 </script>
 
-{#snippet label(node, color, depth, key, parentKey, side)}
+{#snippet breakdownBar(node)}
+  <span
+    class="Breakdown"
+    role="img"
+    aria-label={`子孫 ${node.descendantCount} 件の状態：${breakdownText(node.breakdown)}`}
+    title={`子孫 ${node.descendantCount} 件：${breakdownText(node.breakdown)}`}
+  >
+    {#each SEGMENTS as segment (segment.key)}
+      {#if node.breakdown[segment.key]}
+        <span
+          class="Segment"
+          data-segment={segment.key}
+          style:flex-grow={node.breakdown[segment.key] / total(node.breakdown)}
+        ></span>
+      {/if}
+    {/each}
+  </span>
+{/snippet}
+
+{#snippet stub(node, color, parentKey, side)}
+  <!-- 多親の 2 か所目・循環: 中身を出さず、実際に置いた場所へ点線を引く。 -->
+  <div
+    class="Node Stub"
+    data-kind={node.cycle ? "cycle" : "repeat"}
+    style:--branch={color}
+    data-key={node.key}
+    data-parent-key={parentKey}
+    data-target-key={node.targetKey}
+    data-side={side}
+    data-color={color}
+  >
+    <button
+      type="button"
+      class="NodeName"
+      title={node.cycle
+        ? `${node.name}\n祖先に戻る循環です（点線の先）。押すとそこへ移ります`
+        : `${node.name}\nほかの場所にも置いています（点線の先）。押すとそこへ移ります`}
+      aria-label={`${node.name}（${node.cycle ? "循環。祖先" : "ほかの場所"}へ移る）`}
+      onclick={() => reveal(node.targetKey)}
+    >
+      <span class="StubMark" aria-hidden="true">{node.cycle ? "↻" : "⤳"}</span>
+      <span class="NameText">{node.name}</span>
+    </button>
+  </div>
+{/snippet}
+
+{#snippet label(node, color, parentKey, side)}
   <div
     class="Node"
-    class:Top={depth === 1}
+    class:Top={node.depth === 1}
     class:Selected={$table_selected_id === node.id}
-    class:Repeat={node.repeat}
     style:--branch={color}
     data-status={node.status ?? ""}
-    data-key={key}
+    data-key={node.key}
     data-parent-key={parentKey}
     data-side={side}
     data-color={color}
@@ -195,18 +314,15 @@
     <button
       type="button"
       class="NodeName"
-      title={[
-        node.name,
-        node.status ? statusLabel(node.status) : "",
-        node.repeat ? "ほかの場所にもある（中身は先に出した所）" : "",
-      ]
-        .filter(Boolean)
-        .join("\n")}
+      title={[node.name, node.status ? statusLabel(node.status) : ""].filter(Boolean).join("\n")}
       onclick={() => open(node.id)}
     >
       <span class="StatusDot" aria-hidden="true"></span>
       <span class="NameText">{node.name}</span>
     </button>
+    {#if node.parentCount > 1}
+      <span class="Badge" title={`親が ${node.parentCount} つあります`}>親 {node.parentCount}</span>
+    {/if}
     {#if application.isInbox?.(node.id) && node.childCount}
       <span class="Badge Warn" title={`未仕分け ${node.childCount} 件`}
         >未仕分け {node.childCount}</span
@@ -217,27 +333,27 @@
         >{node.staleDays}日</span
       >
     {/if}
-    {#if node.cycle}<span class="Badge" title="循環しているので、ここで打ち切っています">↻</span
-      >{/if}
-    {#if node.descendantCount > 0 && !node.cycle && !node.expanded}
-      <span
-        class="Breakdown"
-        role="img"
-        aria-label={`子孫 ${node.descendantCount} 件の状態：${breakdownText(node.breakdown)}`}
-        title={`子孫 ${node.descendantCount} 件：${breakdownText(node.breakdown)}`}
-      >
-        {#each SEGMENTS as segment (segment.key)}
-          {#if node.breakdown[segment.key]}
-            <span
-              class="Segment"
-              data-segment={segment.key}
-              style:flex-grow={node.breakdown[segment.key] / total(node.breakdown)}
-            ></span>
-          {/if}
-        {/each}
-      </span>
+    {#if node.descendantCount > 0 && !node.expanded}
+      {@render breakdownBar(node)}
     {/if}
-    {#if node.childCount && !node.repeat && !node.cycle}
+    {#if $table_selected_id === node.id && node.childCount && !node.deep}
+      <button
+        type="button"
+        class="Toggle Focus"
+        aria-label={`${node.name}に寄る（中心にする）`}
+        title="中心にして、その先を見る"
+        onclick={() => focus(node.id)}>寄る</button
+      >
+    {/if}
+    {#if node.childCount && node.deep}
+      <button
+        type="button"
+        class="Toggle Focus"
+        aria-label={`${node.name}に寄る（子 ${node.childCount} 件。中心にする）`}
+        title="中心にして、その先を見る"
+        onclick={() => focus(node.id)}>寄る +{node.childCount}</button
+      >
+    {:else if node.childCount}
       <button
         type="button"
         class="Toggle"
@@ -249,28 +365,67 @@
   </div>
 {/snippet}
 
-{#snippet branch(node, color, depth, key, parentKey, side)}
-  <li
-    class="Branch"
-    class:LeftBranch={side === "left"}
-    role="treeitem"
-    aria-selected={$table_selected_id === node.id}
-    aria-expanded={node.childCount ? node.expanded : undefined}
-  >
-    {@render label(node, color, depth, key, parentKey, side)}
-    {#if node.expanded && node.children.length}
-      <ul class="Kids" role="group">
-        {#each node.children as child, index (child.id + ":" + index)}
-          {@render branch(child, color, depth + 1, `${key}/${index}`, key, side)}
-        {/each}
-      </ul>
-    {/if}
-  </li>
+{#snippet more(node, color, side)}
+  {#if node.hiddenCount}
+    <li class="Branch" class:LeftBranch={side === "left"} role="none">
+      <div
+        class="Node More"
+        style:--branch={color}
+        data-key={`${node.key}/more`}
+        data-parent-key={node.key}
+        data-side={side}
+        data-color={color}
+      >
+        <button
+          type="button"
+          class="NodeName"
+          aria-label={`${node.name}の残りの子 ${node.hiddenCount} 件のうち、続きを出す`}
+          onclick={() => showMore(node)}>ほか {node.hiddenCount} 件</button
+        >
+        {#if node.depth > 0}
+          <button
+            type="button"
+            class="Toggle Focus"
+            aria-label={`${node.name}に寄る（中心にする）`}
+            onclick={() => focus(node.id)}>寄る</button
+          >
+        {/if}
+      </div>
+    </li>
+  {/if}
+{/snippet}
+
+{#snippet branch(node, color, parentKey, side)}
+  {#if node.repeat || node.cycle}
+    <li class="Branch" class:LeftBranch={side === "left"} role="treeitem" aria-selected="false">
+      {@render stub(node, color, parentKey, side)}
+    </li>
+  {:else}
+    <li
+      class="Branch"
+      class:LeftBranch={side === "left"}
+      role="treeitem"
+      aria-selected={$table_selected_id === node.id}
+      aria-expanded={node.childCount && !node.deep ? node.expanded : undefined}
+    >
+      {@render label(node, color, parentKey, side)}
+      {#if node.expanded && node.children.length}
+        <ul class="Kids" role="group">
+          {#each node.children as child (child.key)}
+            {@render branch(child, color, node.key, side)}
+          {/each}
+          {@render more(node, color, side)}
+        </ul>
+      {/if}
+    </li>
+  {/if}
 {/snippet}
 
 <section class="OverviewMap" aria-label="マップ">
   <div class="MapBar">
-    <span class="MapHint">中央がいまの範囲。枝の色は 1 段目ごと、帯は子孫の状態の内訳</span>
+    <span class="MapHint"
+      >枝の色は 1 段目ごと、帯は子孫の状態の内訳、点線はほかの場所・循環へのつながり</span
+    >
     <span class="Legend" aria-hidden="true">
       {#each SEGMENTS as segment (segment.key)}
         <span class="LegendItem"
@@ -281,6 +436,31 @@
     <button type="button" class="BarButton" onclick={expandVisible}>1 段開く</button>
     <button type="button" class="BarButton" onclick={collapseAll}>すべて畳む</button>
   </div>
+  {#if path.length > 1 || otherParents.length}
+    <nav class="Trail" aria-label="マップの中心">
+      {#each path as id, index (id + ":" + index)}
+        {#if index > 0}<span class="TrailSep" aria-hidden="true">›</span>{/if}
+        {#if index === path.length - 1}
+          <strong class="TrailHere" aria-current="location">{nameOf(id)}</strong>
+        {:else}
+          <button type="button" class="TrailItem" onclick={() => focus(id)}>{nameOf(id)}</button>
+        {/if}
+      {/each}
+      {#if otherParents.length}
+        <span class="OtherParents">
+          <span class="OtherLabel">ほかの親:</span>
+          {#each otherParents as parent (parent.id)}
+            <button
+              type="button"
+              class="TrailItem"
+              aria-label={`ほかの親 ${parent.name || "（名前なし）"}に寄る`}
+              onclick={() => focus(parent.id)}>{parent.name || "（名前なし）"}</button
+            >
+          {/each}
+        </span>
+      {/if}
+    </nav>
+  {/if}
   <div class="MapCanvas" bind:this={canvas}>
     {#if tree}
       <div class="Stage" bind:this={stage} role="tree" aria-label="俯瞰マップ">
@@ -292,12 +472,17 @@
           aria-hidden="true"
         >
           {#each links as link (link.key)}
-            <path d={link.d} stroke={link.color} stroke-width={link.width} />
+            <path
+              d={link.d}
+              stroke={link.cross === "cycle" ? "var(--theme-color-Warning-main)" : link.color}
+              stroke-width={link.width}
+              class:Cross={link.cross}
+            />
           {/each}
         </svg>
         <ul class="Side SideLeft" role="group" id="overview-left">
-          {#each sides.left as item (item.key)}
-            {@render branch(item.node, item.color, 1, item.key, "root", "left")}
+          {#each sides.left as item (item.node.key)}
+            {@render branch(item.node, item.color, "root", "left")}
           {/each}
         </ul>
         <div
@@ -316,28 +501,21 @@
               <span class="NameText">{tree.name}</span>
             </button>
             {#if tree.descendantCount > 0}
-              <span
-                class="Breakdown"
-                role="img"
-                aria-label={`子孫 ${tree.descendantCount} 件の状態：${breakdownText(tree.breakdown)}`}
-                title={`子孫 ${tree.descendantCount} 件：${breakdownText(tree.breakdown)}`}
+              {@render breakdownBar(tree)}
+            {/if}
+            {#if tree.hiddenCount}
+              <button
+                type="button"
+                class="Toggle"
+                aria-label={`${tree.name}の残りの子 ${tree.hiddenCount} 件のうち、続きを出す`}
+                onclick={() => showMore(tree)}>ほか {tree.hiddenCount} 件</button
               >
-                {#each SEGMENTS as segment (segment.key)}
-                  {#if tree.breakdown[segment.key]}
-                    <span
-                      class="Segment"
-                      data-segment={segment.key}
-                      style:flex-grow={tree.breakdown[segment.key] / total(tree.breakdown)}
-                    ></span>
-                  {/if}
-                {/each}
-              </span>
             {/if}
           </div>
         </div>
         <ul class="Side SideRight" role="group" id="overview-right">
-          {#each sides.right as item (item.key)}
-            {@render branch(item.node, item.color, 1, item.key, "root", "right")}
+          {#each sides.right as item (item.node.key)}
+            {@render branch(item.node, item.color, "root", "right")}
           {/each}
         </ul>
       </div>
@@ -474,7 +652,6 @@
     align-items: center;
     gap: 4px;
     flex: none;
-    max-width: 13rem;
     padding: 0 2px;
     border-bottom: 2px solid var(--branch, var(--border-default));
     border-radius: var(--shape-xs) var(--shape-xs) 0 0;
@@ -483,8 +660,81 @@
     border-bottom-width: 3px;
     font-weight: 600;
   }
-  .Node.Repeat {
+  /* 多親の 2 か所目・循環の印。小さく、点線の下線。 */
+  .Node.Stub {
     border-bottom-style: dashed;
+    border-bottom-width: 1px;
+    opacity: 0.85;
+  }
+  .Node.Stub .NodeName {
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+  }
+  .Node.Stub[data-kind="cycle"] {
+    border-bottom-color: var(--theme-color-Warning-main);
+  }
+  .StubMark {
+    flex: none;
+  }
+  .Node.More {
+    border-bottom: 1px dotted var(--branch, var(--border-default));
+  }
+  .Node.More .NodeName {
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+  }
+  .Links path.Cross {
+    stroke-dasharray: 4 4;
+    opacity: 0.7;
+  }
+  .Node:global(.Flash) {
+    animation: overview-flash 1.2s ease-out;
+  }
+  @keyframes overview-flash {
+    0%,
+    40% {
+      background-color: color-mix(in srgb, var(--theme-color-Warning-main) 45%, transparent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+  .Trail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--sp1);
+    padding: var(--sp1) var(--sp3);
+    border-bottom: 1px solid var(--border-muted);
+    font-size: var(--font-label-md);
+  }
+  .TrailSep,
+  .OtherLabel {
+    color: var(--fg-muted);
+  }
+  .OtherParents {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp1);
+    margin-left: var(--sp3);
+  }
+  .TrailItem {
+    min-height: calc(var(--tap-min) - 6px);
+    padding: 0 var(--sp1);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--theme-color-Primary-main);
+    font: inherit;
+    cursor: pointer;
+  }
+  .TrailItem:hover {
+    background-color: var(--hover-bg);
+  }
+  .TrailItem:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
   }
   .Node.Selected {
     background-color: color-mix(
@@ -526,6 +776,7 @@
     font-size: var(--font-body-md);
   }
   .NameText {
+    max-width: 12rem;
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;

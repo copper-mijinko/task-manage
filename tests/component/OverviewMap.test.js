@@ -5,7 +5,7 @@ import { table_selected_id } from "@stores";
 import { clearSelection } from "@stores/ui";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 
-/** 俯瞰マップ：畳んだ枝を開き、カードを押すとそのノードを開く。 */
+/** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノードに寄る。 */
 function project() {
   return {
     data: {
@@ -48,5 +48,23 @@ describe("OverviewMap", () => {
     await fireEvent.click(screen.getByRole("button", { name: "First Task" }));
     await settle();
     expect(get(table_selected_id)).toBe("task-1");
+  });
+
+  test("focuses a selected node, shows the trail and returns to the scope root", async () => {
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const map = screen.getByRole("tree", { name: "俯瞰マップ" });
+    // 選んだノードに「寄る」が出て、押すとそこが中心になる。
+    await fireEvent.click(screen.getByRole("button", { name: "First Task" }));
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: "First Taskに寄る（中心にする）" }));
+    await settle();
+    expect(map).toHaveTextContent("Nested Task");
+    expect(map).not.toHaveTextContent("Sample Project");
+    const trail = screen.getByRole("navigation", { name: "マップの中心" });
+    expect(trail).toHaveTextContent("Sample Project");
+    await fireEvent.click(screen.getByRole("button", { name: "Sample Project" }));
+    await settle();
+    expect(map).toHaveTextContent("Sample Project");
+    expect(screen.queryByRole("navigation", { name: "マップの中心" })).toBeNull();
   });
 });

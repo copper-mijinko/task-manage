@@ -1,12 +1,17 @@
 import { staleSince } from "@features/tasks/utils/stale";
 
 /**
- * 俯瞰マップ（左から右へ広げる木）の形。
+ * 俯瞰マップ（マインドマップ）の形。
  *
- * 範囲（どこを根にするか）から、開いている枝だけを広げる。畳んだ枝には、子の数と、
- * 子孫の状態の内訳（完了・進行中・保留・未着手やなし）を添える。複数の親を持つノードは
- * 最初に出てきた場所だけで中身を出し、ほかの場所では `repeat` にする（中身を繰り返さない）。
- * 循環は印（`cycle`）を付けて打ち切る。アーカイブ済み（ノードごと・その親の下だけ）は出さない。
+ * 範囲（どこを中心にするか）から、開いている枝だけを広げる。畳んだ枝には、子の数と、
+ * 子孫の状態の内訳（完了・進行中・保留・未着手やなし）を添える。アーカイブ済み（ノードごと・
+ * その親の下だけ）は出さない。
+ *
+ * 一覧（ツリー）と違い、ノードはマップに 1 回だけ置く。
+ * - 複数の親を持つノードの 2 か所目（`repeat`）と、祖先に戻る循環（`cycle`）は、中身を
+ *   出さない小さな印にして、`targetKey`（実際に置いた場所）へ線を引く。網の目の形が見える
+ * - 大きいワークスペースでも読めるように、1 つの枝に出す子の数（`limits`、残りは
+ *   `hiddenCount`）と、開ける深さ（`maxDepth`。それより深い所は中心を移して見る）を絞る
  */
 export interface OverviewRecord {
   id: string;
@@ -27,6 +32,10 @@ export interface Breakdown {
 
 export interface OverviewNode {
   id: string;
+  /** マップの中の置き場所（根は `root`、1 段目は `0`・`1`…、その下は `0/2` のように続く）。 */
+  key: string;
+  /** 中心からの段（中心は 0）。 */
+  depth: number;
   name: string;
   status?: string;
   /** 子の数（アーカイブしていないもの）。 */
@@ -35,13 +44,37 @@ export interface OverviewNode {
   descendantCount: number;
   /** 子孫の状態の内訳。 */
   breakdown: Breakdown;
+  /** 親の数（アーカイブしていないもの）。 */
+  parentCount: number;
   /** 止まっている（進行中・保留のまま 14 日以上触れていない）なら、触れていない日数。 */
   staleDays?: number;
   expanded: boolean;
+  /** これ以上は開けない深さ（開く代わりに中心を移す）。 */
+  deep?: true;
+  /** 開いているのに、数を絞って出していない子の数。 */
+  hiddenCount?: number;
+  /** ほかの場所に置いたノード（`targetKey` がその場所）。 */
   repeat?: true;
+  /** 祖先に戻る循環（`targetKey` がその祖先）。 */
   cycle?: true;
+  targetKey?: string;
   children: OverviewNode[];
 }
+
+export interface OverviewOptions {
+  /** ノードごとの、出す子の数（無ければ既定）。 */
+  limits?: Map<string, number>;
+  /** 中心の子の既定の数。 */
+  rootLimit?: number;
+  /** 中心以外の子の既定の数。 */
+  childLimit?: number;
+  /** 開ける深さ（中心からの段）。 */
+  maxDepth?: number;
+}
+
+export const OVERVIEW_ROOT_LIMIT = 24;
+export const OVERVIEW_CHILD_LIMIT = 12;
+export const OVERVIEW_MAX_DEPTH = 3;
 
 function childIndex(records: Record<string, OverviewRecord>) {
   const index = new Map<string, { id: string; order: number }[]>();
@@ -66,17 +99,27 @@ function bucket(status?: string): keyof Breakdown {
   return "rest";
 }
 
+/** 中心の 1 段目の置き場所は `0`・`1`…、その下は親の置き場所に続ける。 */
+const childKey = (parentKey: string, index: number) =>
+  parentKey === "root" ? `${index}` : `${parentKey}/${index}`;
+
 /**
  * @param records ノード（`id` → ノード）
- * @param rootId 根にするノード（いまの範囲）
- * @param expanded 開いている枝（ノードの id）。根はいつも開く
+ * @param rootId 中心にするノード
+ * @param expanded 開いている枝（ノードの id）。中心はいつも開く
  * @param today 今日（YYYY-MM-DD）。止まっているかの判断に使う
  */
 export function buildOverview(
   records: Record<string, OverviewRecord>,
   rootId: string,
   expanded: Set<string>,
-  today: string
+  today: string,
+  {
+    limits = new Map(),
+    rootLimit = OVERVIEW_ROOT_LIMIT,
+    childLimit = OVERVIEW_CHILD_LIMIT,
+    maxDepth = OVERVIEW_MAX_DEPTH,
+  }: OverviewOptions = {}
 ): OverviewNode | null {
   if (!records?.[rootId]) return null;
   const index = childIndex(records);
@@ -102,34 +145,104 @@ export function buildOverview(
     summaryCache.set(id, value);
     return value;
   };
-  const shown = new Set<string>();
-  const visit = (id: string, ancestors: Set<string>, isRoot: boolean): OverviewNode => {
+  const parentCount = (record?: OverviewRecord) =>
+    (record?.parents ?? []).filter(
+      (parent) => !parent.archived && records[parent.id] && !records[parent.id].archived
+    ).length;
+  /** 置いたノード → 置き場所。 */
+  const placed = new Map<string, string>();
+  const visit = (
+    id: string,
+    key: string,
+    depth: number,
+    ancestors: Map<string, string>
+  ): OverviewNode => {
     const record = records[id];
     const children = index.get(id) ?? [];
     const { count, breakdown } = summarize(id);
     const stale = staleSince(record, today);
     const base: OverviewNode = {
       id,
+      key,
+      depth,
       name: record?.name || "（名前なし）",
       status: record?.status,
       childCount: children.length,
       descendantCount: count,
       breakdown,
+      parentCount: parentCount(record),
       ...(stale ? { staleDays: stale.days } : {}),
       expanded: false,
       children: [],
     };
-    if (ancestors.has(id)) return { ...base, cycle: true };
-    if (shown.has(id) && children.length) return { ...base, repeat: true };
-    shown.add(id);
-    const open = isRoot || expanded.has(id);
-    if (!open || !children.length) return base;
-    const next = new Set(ancestors).add(id);
+    const ancestor = ancestors.get(id);
+    if (ancestor !== undefined) return { ...base, cycle: true, targetKey: ancestor };
+    const elsewhere = placed.get(id);
+    if (elsewhere !== undefined) return { ...base, repeat: true, targetKey: elsewhere };
+    placed.set(id, key);
+    const deep = depth >= maxDepth;
+    const open = depth === 0 || (!deep && expanded.has(id));
+    if (!open || !children.length) return deep && children.length ? { ...base, deep } : base;
+    const limit = limits.get(id) ?? (depth === 0 ? rootLimit : childLimit);
+    const shownChildren = children.slice(0, limit);
+    const next = new Map(ancestors).set(id, key);
     return {
       ...base,
       expanded: true,
-      children: children.map((child) => visit(child.id, next, false)),
+      ...(children.length > shownChildren.length
+        ? { hiddenCount: children.length - shownChildren.length }
+        : {}),
+      children: shownChildren.map((child, position) =>
+        visit(child.id, childKey(key, position), depth + 1, next)
+      ),
     };
   };
-  return visit(rootId, new Set(), true);
+  return visit(rootId, "root", 0, new Map());
+}
+
+/** 見えているノードの数（印を含む）。 */
+export function visibleCount(node: OverviewNode): number {
+  return 1 + node.children.reduce((sum, child) => sum + visibleCount(child), 0);
+}
+
+/**
+ * 見えている枝を 1 段ずつ開く。見えるノードが `budget` を超えそうなら、そこで止める
+ * （大きいワークスペースで一度に数千件を描かない）。
+ *
+ * @returns 開く枝の集まりと、途中で止めたか
+ */
+export function expandLevel(
+  tree: OverviewNode,
+  expanded: Set<string>,
+  { budget = 200, childLimit = OVERVIEW_CHILD_LIMIT, maxDepth = OVERVIEW_MAX_DEPTH } = {}
+): { expanded: Set<string>; stopped: boolean; added: number } {
+  const next = new Set(expanded);
+  let count = visibleCount(tree);
+  let stopped = false;
+  const candidates: OverviewNode[] = [];
+  const walk = (node: OverviewNode) => {
+    if (
+      !node.expanded &&
+      node.childCount &&
+      !node.repeat &&
+      !node.cycle &&
+      node.depth > 0 &&
+      node.depth < maxDepth
+    )
+      candidates.push(node);
+    node.children.forEach(walk);
+  };
+  walk(tree);
+  // 浅い枝から。
+  candidates.sort((a, b) => a.depth - b.depth);
+  for (const node of candidates) {
+    const adds = Math.min(node.childCount, childLimit);
+    if (count + adds > budget) {
+      stopped = true;
+      break;
+    }
+    count += adds;
+    next.add(node.id);
+  }
+  return { expanded: next, stopped, added: next.size - expanded.size };
 }

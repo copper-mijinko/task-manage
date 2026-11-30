@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildOverview, type OverviewRecord } from "@features/overview/utils/overview";
+import {
+  buildOverview,
+  expandLevel,
+  visibleCount,
+  type OverviewRecord,
+} from "@features/overview/utils/overview";
 
 const node = (
   id: string,
@@ -40,21 +45,28 @@ describe("buildOverview（俯瞰マップ）", () => {
     expect(p.breakdown).toEqual({ done: 1, doing: 1, waiting: 1, rest: 1 });
   });
 
-  it("開いた枝だけを広げ、止まっているものに日数、多親の 2 か所目は repeat", () => {
+  it("開いた枝だけを広げ、止まっているものに日数、多親の 2 か所目は印（置いた場所を指す）", () => {
     const tree = buildOverview(map, "root", new Set(["p", "b", "q"]), TODAY)!;
     const b = tree.children[0].children.find((child) => child.id === "b")!;
     expect(b.staleDays).toBe(29);
     expect(b.children.map((child) => child.id)).toEqual(["c", "d"]);
-    // d は b の下で先に出したので、q の下では中身を繰り返さない（子が無いノードはそのまま）。
+    // d は b の下に置いたので、q の下は印にして、置いた場所（p の下の b の下）を指す。
     const dUnderQ = tree.children[1].children[0];
-    expect(dUnderQ.id).toBe("d");
+    expect(dUnderQ).toMatchObject({ id: "d", key: "1/0", repeat: true, targetKey: "0/1/1" });
+    expect(b.children[1]).toMatchObject({ key: "0/1/1", parentCount: 2 });
   });
 
   it("循環は印を付けて打ち切り、範囲（根）を変えられる", () => {
     const loop = records(node("x", ["root", "z"]), node("y", ["x"]), node("z", ["y"]));
     const tree = buildOverview(loop, "x", new Set(["y", "z"]), TODAY)!;
     const z = tree.children[0].children[0];
-    expect(z.children[0]).toMatchObject({ id: "x", cycle: true, children: [] });
+    // 循環は、戻り先の祖先（中心）を指す印。
+    expect(z.children[0]).toMatchObject({
+      id: "x",
+      cycle: true,
+      targetKey: "root",
+      children: [],
+    });
     expect(buildOverview(loop, "missing", new Set(), TODAY)).toBeNull();
   });
 
@@ -68,5 +80,52 @@ describe("buildOverview（俯瞰マップ）", () => {
     const tree = buildOverview(shared, "root", new Set(["s", "t", "m"]), TODAY)!;
     expect(tree.children[0].children[0]).toMatchObject({ id: "m", expanded: true });
     expect(tree.children[1].children[0]).toMatchObject({ id: "m", repeat: true, children: [] });
+  });
+
+  it("枝ごとに出す子の数を絞り、残りの数を出す。絞りはノードごとに増やせる", () => {
+    const many = records(
+      node("big", ["root"]),
+      ...Array.from({ length: 30 }, (_, i) => node(`k${i}`, ["big"]))
+    );
+    const tree = buildOverview(many, "root", new Set(["big"]), TODAY)!;
+    expect(tree.children[0].children).toHaveLength(12);
+    expect(tree.children[0].hiddenCount).toBe(18);
+    const more = buildOverview(many, "root", new Set(["big"]), TODAY, {
+      limits: new Map([["big", 24]]),
+    })!;
+    expect(more.children[0].hiddenCount).toBe(6);
+    // 中心の子は既定で 24 件まで。
+    expect(buildOverview(many, "big", new Set(), TODAY)!.hiddenCount).toBe(6);
+  });
+
+  it("開ける深さを超えた枝は開かず deep にする（中心を移して見る）", () => {
+    const deep = records(
+      node("l1", ["root"]),
+      node("l2", ["l1"]),
+      node("l3", ["l2"]),
+      node("l4", ["l3"])
+    );
+    const tree = buildOverview(deep, "root", new Set(["l1", "l2", "l3"]), TODAY)!;
+    const l3 = tree.children[0].children[0].children[0];
+    expect(l3).toMatchObject({ id: "l3", depth: 3, deep: true, expanded: false });
+    // l3 を中心にすれば、その先が見える。
+    expect(buildOverview(deep, "l3", new Set(), TODAY)!.children[0].id).toBe("l4");
+  });
+
+  it("1 段開くは、見えるノードが上限を超えそうなら途中で止める", () => {
+    const wide = records(
+      ...Array.from({ length: 10 }, (_, i) => node(`p${i}`, ["root"])),
+      ...Array.from({ length: 100 }, (_, i) => node(`c${i}`, [`p${i % 10}`]))
+    );
+    const tree = buildOverview(wide, "root", new Set(), TODAY)!;
+    expect(visibleCount(tree)).toBe(11);
+    const all = expandLevel(tree, new Set());
+    expect(all).toMatchObject({ stopped: false, added: 10 });
+    const limited = expandLevel(tree, new Set(), { budget: 40 });
+    // 11 + 10 件ずつ: 2 つ開くと 31、3 つ目で 41 になるので止める。
+    expect(limited).toMatchObject({ stopped: true, added: 2 });
+    // もう開ける枝が無ければ、何も足さない。
+    const opened = buildOverview(wide, "root", all.expanded, TODAY)!;
+    expect(expandLevel(opened, all.expanded)).toMatchObject({ stopped: false, added: 0 });
   });
 });
