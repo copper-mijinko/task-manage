@@ -101,6 +101,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   path <ノード>             ルートからの名前の経路
   attachments <ノード>      添付（name・size・path（絶対パス）・exists）
   tags                      使われているタグと件数
+  stats                     ワークスペースの形の数（名前は出さない）: 件数・状態の内訳・多親・
+                            子の数・深さ・循環・タグ・日付。共有して相談するとき用
   log [--limit <n>]         最近の変更（新しい順。seq・いつ・誰が（origin が cli 以外は画面の操作）・
                             なぜ・何件）。いちばん上が、次に undo で戻る変更
 
@@ -579,6 +581,10 @@ const commands = {
         )
       );
     return items;
+  },
+
+  async stats(_args, _options, ctx) {
+    return query.statsOf(ctx.graph, dayOf("today"));
   },
 
   async tags(_args, options, ctx) {

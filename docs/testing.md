@@ -33,6 +33,7 @@ Electron アプリ全体を起動して確認する。
 | `daily.test.ts` | `@features/daily/utils/daily`：日ごとの一覧（新しい日付が上・予定・今日（期限切れ・今日に入れたもの・今日の期限・今日完了・今日入れた）・記録、理由をまとめる、出さないもの、範囲）、プロジェクトごとのまとめ |
 | `recent_places.test.ts` | `@features/tasks/stores/recent_places`：最近の置き場所（新しい順・同じものは先頭へ・6 件まで・ワークスペースごと・設定から読む） |
 | `saved_searches.test.ts` | `@features/search/stores/saved_searches`：保存した検索（同じ語は 1 つ・消す・ワークスペースごと・設定から読む・形の違う値は読まない） |
+| `stats.test.js` | `core/query` の `statsOf`（`tm stats`）：件数・状態・多親・子・深さ・タグ・日付の数、循環とルートから辿れないノード、名前を出さないこと |
 | `stale.test.ts` | `@features/tasks/utils/stale`：止まっている（進行中・保留のまま 14 日以上触れていない。更新の日時が無ければ作成の日時）、対象にしないもの |
 | `time.test.js` | `core/time.js` と作成・完了の日時の記録: その場所の日付・ずれ付きの日時の書き読み、作成で日時・完了で完了の日時を入れ完了でなくなると外す、直接は変えられない、ファイルの `created`・`completed` の往復（日付だけの以前の作成日も読む）、「今日に入れる」（`today`）の書き読み、更新の日時（変えたノードにだけ入れる・作っただけでは入れない・座標だけでは変えない） |
 | `workspace-graph-engine.test.js` | `core/workspace-graph-engine.js`：各コマンドの適用と逆パッチ、循環・保護ノードの拒否 |
