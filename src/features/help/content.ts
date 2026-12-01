@@ -1,0 +1,402 @@
+/**
+ * アプリの使い方（ヘルプ）の中身。操作の説明は、ここ 1 か所に書く。
+ *
+ * - ヘルプ（サイドバーの「ヘルプ」・F1）は、ここの章をそのまま出す
+ * - 各ペインのタイトルの横の「?」の吹き出しは、ここの章の一部（`brief`）を出し、
+ *   「ヘルプで詳しく」でその章を開く
+ * - 「ショートカットキー」の章は、各章のキーのある項目を集めて作る（別に書かない）
+ *
+ * 画面の動きを変えたら、ここも直す（`docs/specification.md` は作る側の仕様、ここは使う人向け）。
+ */
+
+/** 1 つの操作。キー（`keys`）かマウスなどの操作（`how`）の少なくとも一方を持つ。 */
+export interface HelpItem {
+  /** キーの組み合わせ。いくつかあれば別の押し方（例: `[["Ctrl", "Y"], ["Ctrl", "Shift", "Z"]]`）。 */
+  keys?: string[][];
+  /** マウスなど、キー以外の操作（例: 「ダブルクリック」）。 */
+  how?: string;
+  /** 何が起きるか。 */
+  does: string;
+  /** 「?」の吹き出しにも出す（章の要点）。 */
+  brief?: true;
+}
+
+export interface HelpGroup {
+  title?: string;
+  items: HelpItem[];
+}
+
+export interface HelpSection {
+  id: HelpSectionId;
+  title: string;
+  /** 章の頭の短い説明（段落ごと）。 */
+  intro?: string[];
+  groups: HelpGroup[];
+  /** ショートカットキーの章で使う見出し（無ければ `title`）。 */
+  shortcutTitle?: string;
+}
+
+export type HelpSectionId =
+  | "start"
+  | "tree"
+  | "map"
+  | "daily"
+  | "search"
+  | "capture"
+  | "detail"
+  | "window"
+  | "shortcuts"
+  | "cli";
+
+export const HELP_SECTIONS: HelpSection[] = [
+  {
+    id: "start",
+    title: "はじめに",
+    intro: [
+      "ワークスペースはフォルダー 1 つ。その中のノード（1 つが Markdown のファイル 1 つ）を、親子の木として扱います。ワークスペースのすぐ下のノードがプロジェクトです。",
+      "ノードは親を複数持てます（たとえば、仕事のノードを「ナレッジ」にも置く）。一覧では親ごとに行が出て、マップでは 1 回だけ置いてほかの場所へ点線を引きます。",
+      "思いついたことはまず Inbox へ入れ（クイック追加）、あとで置き場所へ移します。",
+      "消すとまずアーカイブになり、元に戻せます。ほとんどの変更は「元に戻す」で戻せ、アプリを起動し直しても履歴は残ります。",
+    ],
+    groups: [
+      {
+        items: [
+          { how: "サイドバー", does: "ワークスペース・Inbox・保存した検索・プロジェクトを選ぶ" },
+          {
+            how: "一覧のタイトル（パンくず）",
+            does: "いまの範囲。先祖を押すとその範囲を開く。「一覧／マップ」で出し方を切り替える",
+          },
+          {
+            how: "ヘッダーの「探す」「日ごと」「Inbox」「＋ 追加」",
+            does: "一覧のペインの中身を切り替える・Inbox に足す",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "tree",
+    title: "一覧（ツリー）",
+    groups: [
+      {
+        title: "選ぶ・動く",
+        items: [
+          { how: "行を押す", does: "そのノードを選び、詳細を出す" },
+          { keys: [["↑"], ["↓"]], does: "前・次の行へ" },
+          { keys: [["→"]], does: "閉じている行を開く（開いていれば最初の子へ）" },
+          { keys: [["←"]], does: "開いている行を閉じる（閉じていればその行の親へ）" },
+          { keys: [["Home"], ["End"]], does: "先頭・末尾の行へ" },
+          {
+            keys: [
+              ["Shift", "↑"],
+              ["Shift", "↓"],
+            ],
+            does: "選ぶ範囲を伸ばす",
+          },
+          { keys: [["Space"]], does: "その行を選ぶ" },
+          { keys: [["Ctrl", "A"]], does: "表示中のノードをすべて選ぶ" },
+          { keys: [["Esc"]], does: "選択を外す" },
+          { keys: [["F6"]], does: "一覧と詳細を行き来する" },
+        ],
+      },
+      {
+        title: "足す・直す",
+        items: [
+          {
+            keys: [["Enter"]],
+            does: "下にノードを足す（名前を入れて Enter のあと、もう一度 Enter で続けて足す）",
+          },
+          { keys: [["Ctrl", "Enter"]], does: "子ノードを足す" },
+          { keys: [["F2"]], does: "名前を変える" },
+          { keys: [["Tab"], ["Shift", "Tab"]], does: "一段下げる・上げる" },
+          {
+            keys: [
+              ["Alt", "↑"],
+              ["Alt", "↓"],
+            ],
+            does: "兄弟の中で上・下へ",
+          },
+          { keys: [["Delete"]], does: "アーカイブする（アーカイブ済みは完全に消す。確かめる）" },
+        ],
+      },
+      {
+        title: "移す・写す",
+        items: [
+          { keys: [["Ctrl", "X"]], does: "切り取る（続けて Ctrl+V で、選んだ行の子へ移す）" },
+          { keys: [["Ctrl", "C"]], does: "写す" },
+          { keys: [["Ctrl", "V"]], does: "選んだ行の子として貼り付ける" },
+          {
+            how: "行をドラッグ",
+            does: "落とした行の上 1/3 で前、真ん中で子、下 1/3 で後ろへ移す（いま表示している親から）",
+          },
+          { how: "行の「…」→「移動…」", does: "移す先を名前や経路で選ぶ（最近の置き場所も出る）" },
+          {
+            how: "行の「…」→「ナレッジにも置く」",
+            does: "いまの場所はそのままに、ナレッジにも置く",
+          },
+          {
+            how: "2 件以上を選ぶ",
+            does: "下に出るバーで、状態・日付・タグ・置き場所をまとめて変える",
+          },
+          {
+            how: "ファイルを一覧へ落とす",
+            does: "1 ファイル 1 ノードを作り、そのファイルを添付する",
+          },
+        ],
+      },
+      {
+        title: "元に戻す",
+        items: [
+          { keys: [["Ctrl", "Z"]], does: "元に戻す" },
+          {
+            keys: [
+              ["Ctrl", "Y"],
+              ["Ctrl", "Shift", "Z"],
+            ],
+            does: "やり直す",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "map",
+    title: "マップ",
+    intro: [
+      "一覧のタイトルの右の「一覧／マップ」で切り替えます。いまの範囲を真ん中に置き、枝を左右に広げます。枝の色は 1 段目ごと、畳んだ枝の細い帯は子孫の状態の内訳、点線はほかの場所に置いたノードや循環へのつながりです。",
+    ],
+    groups: [
+      {
+        title: "見る",
+        items: [
+          { how: "押す", does: "開く（詳細を出す）", brief: true },
+          {
+            how: "ダブルクリック",
+            does: "そのノードを中心に描き直す（上にたどった道が出る）",
+            brief: true,
+          },
+          { how: "「+N」「−」", does: "枝を開く・畳む" },
+          {
+            how: "凡例（完了・進行中・保留・未着手）を押す",
+            does: "状態で絞る。一致しない枝は「隠す／薄くする」を選べる",
+          },
+          { how: "印「⤳」「↻」を押す", does: "点線の先（実際に置いた場所・戻り先の祖先）へ移る" },
+        ],
+      },
+      {
+        title: "視野",
+        items: [
+          { how: "何も無い所をドラッグ（中ボタンはどこでも）", does: "視野を動かす", brief: true },
+          { how: "ホイール／Shift＋ホイール", does: "上下・左右に動かす" },
+          { how: "Ctrl（⌘）＋ホイール・ピンチ", does: "指している所を中心に拡大縮小", brief: true },
+          { keys: [["+"], ["-"], ["0"]], does: "拡大・縮小・100%（マップの中で）", brief: true },
+          { how: "何も無い所をダブルクリック", does: "全体を収める ⇄ 100%", brief: true },
+        ],
+      },
+      {
+        title: "つなぐ",
+        items: [
+          {
+            how: "ラベルの外側の端の丸をドラッグ",
+            does: "落とした先を、そのノードの子にもする（親が増える）",
+            brief: true,
+          },
+          {
+            how: "ラベルの内側の端の丸をドラッグ",
+            does: "親を付け替える。何も無い所に落とすと、確かめてからその親から外す",
+            brief: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "daily",
+    title: "日ごと",
+    intro: [
+      "ヘッダーの「日ごと」で、ノードを日付ごとに出します。上がこれから（明日〜1 週間）の予定、「今日」の線より下がこれまでの記録（完了した・入れた）です。",
+    ],
+    groups: [
+      {
+        items: [
+          {
+            how: "押す",
+            does: "そのノードを開く（日ごとはそのまま。今日のものを順に片付けられる）",
+            brief: true,
+          },
+          { how: "まとめ方", does: "そのまま並べるか、プロジェクトごとにまとめるか", brief: true },
+          {
+            how: "行の「…」→「今日に入れる」",
+            does: "今日やるものに選ぶ（日ごとの「今日」に出る）",
+            brief: true,
+          },
+          { how: "「さらに前の 7 日」", does: "記録をさかのぼる" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "search",
+    title: "探す・画面を検索",
+    groups: [
+      {
+        title: "探す（一覧で出す）",
+        items: [
+          {
+            keys: [["Ctrl", "K"]],
+            does: "名前・タグ・本文から探して、結果を一覧で出す（本文の編集中も）",
+          },
+          { how: '空白で区切る／"…"', does: "すべての語を含むもの／空白を含む語" },
+          { how: "結果を押す（Enter は先頭）", does: "そのノードを開いて一覧に戻る" },
+          { how: "「保存」", does: "いまの語をサイドバーの「保存した検索」に残す" },
+        ],
+      },
+      {
+        title: "画面を検索（目印を付ける）",
+        items: [
+          {
+            keys: [["Ctrl", "F"]],
+            does: "画面の文字を探して目印を付ける（本文の編集中は本文を探す）",
+          },
+          { keys: [["F3"], ["Ctrl", "G"]], does: "次の一致へ（Shift+F3 で前へ）" },
+        ],
+      },
+      {
+        title: "一覧を絞る",
+        items: [
+          {
+            how: "一覧の上の絞り込み欄・列の見出し",
+            does: "名前・状態・日付・件数などで、一覧の行を絞る",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "capture",
+    title: "クイック追加",
+    intro: [
+      "どの画面からでも、思いついたことを Inbox へ入れます。あとで一覧やマップで置き場所へ移します。",
+    ],
+    groups: [
+      {
+        items: [
+          { keys: [["Ctrl", "N"]], does: "クイック追加を開く（どこからでも。編集中も）" },
+          { how: "名前に #タグ", does: "タグになる", brief: true },
+          {
+            how: "「今日」を押しておく",
+            does: "足したものを今日に入れる（日ごとの「今日」に出る）",
+            brief: true,
+          },
+          { keys: [["Enter"]], does: "追加して、続けて入力", brief: true },
+          { keys: [["Shift", "Enter"]], does: "追加して閉じる", brief: true },
+          { keys: [["Esc"]], does: "閉じる", brief: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: "detail",
+    title: "詳細・本文",
+    groups: [
+      {
+        title: "詳細",
+        items: [
+          { how: "概要の欄を押す", does: "その欄だけその場で直す（名前・タグ・状態・日付）" },
+          { how: "「親」の欄", does: "親を足す・外す（唯一の親は外せない）" },
+          { how: "詳細へファイルを落とす", does: "添付する" },
+          { how: "リンク元", does: "このノードを本文で指しているノード" },
+        ],
+      },
+      {
+        title: "本文（Markdown）",
+        items: [
+          { how: "ダブルクリック／Enter", does: "プレビューから編集に入る" },
+          { keys: [["Ctrl", "Enter"], ["Esc"]], does: "編集を終える" },
+          { keys: [["Ctrl", "S"]], does: "すぐ保存する（ふだんは自動で保存）" },
+          { keys: [["Ctrl", "B"]], does: "太字" },
+          { keys: [["Ctrl", "I"]], does: "斜体" },
+          { keys: [["Ctrl", "Shift", "K"]], does: "ほかのノードへのリンク（[[名前]]）を入れる" },
+          { how: "画像を貼り付ける", does: "ノードのフォルダーに保存して、本文に画像として入れる" },
+        ],
+      },
+      {
+        title: "テキストの入力中",
+        items: [
+          { keys: [["Ctrl", ";"]], does: "今日の日付を入れる（書式は設定で選ぶ）" },
+          { keys: [["Ctrl", ":"]], does: "いまの時刻を入れる" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "window",
+    title: "画面・ウィンドウ",
+    groups: [
+      {
+        items: [
+          { keys: [["Alt", "←"]], does: "前のページへ戻る" },
+          { keys: [["Alt", "→"]], does: "次のページへ進む" },
+          {
+            keys: [["Ctrl", "+"]],
+            does: "画面全体を拡大（Ctrl＋ホイールも。マップの上ではマップの拡大縮小）",
+          },
+          { keys: [["Ctrl", "-"]], does: "画面全体を縮小" },
+          { keys: [["Ctrl", "0"]], does: "画面全体を 100% に戻す" },
+          { keys: [["F1"]], does: "ヘルプを開く" },
+          { how: "ペインの境目をドラッグ", does: "幅を変える（端まで寄せると畳む）" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "shortcuts",
+    title: "ショートカットキー",
+    intro: ["テキストの入力中は、入力欄向けのキー以外は入力が優先されます。"],
+    groups: [],
+  },
+  {
+    id: "cli",
+    title: "CLI（tm）",
+    intro: [
+      "生成 AI などから、同じワークスペースを読み書きするためのコマンドです。アプリの実行ファイルに --cli を付けて使います（Windows では tm.cmd）。アプリが起動していれば、変更はアプリに渡り、画面にもすぐ出て「元に戻す」で戻せます。",
+      "使い方の全体は tm help で出ます。",
+    ],
+    groups: [
+      {
+        items: [
+          { how: "tm find／tm show／tm tree", does: "探す・ノードの中身を見る・木を見る" },
+          {
+            how: "tm add／tm move／tm link／tm tag／tm done",
+            does: "足す・移す・親を足す・タグ・完了",
+          },
+          { how: "tm apply", does: "いくつかの変更をまとめて行う（1 回の「元に戻す」で戻る）" },
+          { how: "tm undo／tm redo", does: "CLI で行った変更を戻す・やり直す" },
+          { how: "tm stats", does: "ワークスペースの形を数える（名前は出さない）" },
+        ],
+      },
+    ],
+  },
+];
+
+/** 章を id で引く。 */
+export function helpSection(id: HelpSectionId): HelpSection {
+  const section = HELP_SECTIONS.find((candidate) => candidate.id === id);
+  if (!section) throw new Error(`Unknown help section: ${id}`);
+  return section;
+}
+
+/** 「?」の吹き出しに出す、章の要点。 */
+export function briefItems(id: HelpSectionId): HelpItem[] {
+  return helpSection(id).groups.flatMap((group) => group.items.filter((item) => item.brief));
+}
+
+/** ショートカットキーの章: 各章のキーのある項目を、章ごとに集める。 */
+export function shortcutGroups(): HelpGroup[] {
+  return HELP_SECTIONS.filter((section) => section.id !== "shortcuts" && section.id !== "cli")
+    .map((section) => ({
+      title: section.shortcutTitle ?? section.title,
+      items: section.groups.flatMap((group) => group.items.filter((item) => item.keys?.length)),
+    }))
+    .filter((group) => group.items.length > 0);
+}

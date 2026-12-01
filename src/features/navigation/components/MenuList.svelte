@@ -81,6 +81,7 @@
   import WorkspaceSetup from "@features/workspace/components/WorkspaceSetup.svelte";
   import { ripple, tooltip } from "@lib/actions";
   import { selected_type, selected_id, sidebarCollapsed } from "@stores";
+  import { openHelp } from "@features/help/stores/help";
   import { workspace_store } from "@features/workspace/stores/workspace";
   import {
     loadSavedSearches,
@@ -681,6 +682,25 @@
       </div>
     {/if}
   </div>
+  <!-- いちばん下に「ヘルプ」（使い方・ショートカットキー）。ワークスペースを開く前も出す。 -->
+  <div class="Footer">
+    <div class="MenuRow HelpRow">
+      <button type="button" class="ItemButton" onclick={() => openHelp()} title="ヘルプ（F1）">
+        <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+          <path
+            d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="ItemText TextOverFlow">ヘルプ</span>
+      </button>
+    </div>
+  </div>
 </div>
 <Dialog
   show={show_workspace_delete}
@@ -706,6 +726,11 @@
 />
 
 <style>
+  .Footer {
+    margin-top: auto;
+    padding: var(--sp1) 0;
+    border-top: 1px solid var(--border-muted);
+  }
   .Container {
     /* 見出しのアイコンの左端と、見出し・項目の文字の始まり。 */
     --menu-pad-x: var(--sp2);

@@ -1,18 +1,31 @@
 <script>
   import { tooltip } from "@lib/actions";
+  import HelpItems from "@features/help/components/HelpItems.svelte";
+  import { briefItems } from "@features/help/content";
+  import { openHelp } from "@features/help/stores/help";
 
   /**
    * ペインのタイトルの横に置く「?」。押すと、そのペインの使い方を小さな吹き出しで出す。
    * 画面に説明の文を常に出しておく代わりに使う（読みたいときだけ開く）。
    * 吹き出しの外を押す・Esc・もう一度押すで閉じる。
    *
+   * 中身はヘルプの章（`section`）の要点で、「ヘルプで詳しく」でその章を開く（説明は
+   * `@features/help/content` の 1 か所に書く）。
+   *
    * @typedef {Object} Props
    * @property {string} label 読み上げとツールチップの名前（例:「マップの操作」）
+   * @property {import("@features/help/content").HelpSectionId} section ヘルプの章
    * @property {"start" | "end"} [align] 吹き出しをボタンのどちら側にそろえるか
-   * @property {import('svelte').Snippet} children 説明の中身
    */
   /** @type {Props} */
-  let { label, align = "start", children } = $props();
+  let { label, section, align = "start" } = $props();
+  let items = $derived(briefItems(section));
+  function more() {
+    open = false;
+    // ヘルプを閉じたら「?」に戻る（ダイアログの中の「?」なら、そのダイアログの操作を続けられる）。
+    root?.querySelector("button")?.focus();
+    openHelp(section);
+  }
 
   const id = `help-${Math.random().toString(36).slice(2, 10)}`;
   let open = $state(false);
@@ -23,17 +36,20 @@
     const onPointer = (event) => {
       if (!root?.contains(event.target)) open = false;
     };
+    // Esc は吹き出しだけを閉じる（先に受けて止める。ダイアログの中でも、ダイアログは閉じない）。
     const onKey = (event) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         open = false;
         root?.querySelector("button")?.focus();
       }
     };
     window.addEventListener("pointerdown", onPointer, true);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   });
 </script>
@@ -62,7 +78,8 @@
   </button>
   {#if open}
     <div class="HelpPopover" class:AlignEnd={align === "end"} {id} role="note" aria-label={label}>
-      {@render children()}
+      <HelpItems {items} compact />
+      <button type="button" class="More" onclick={more}>ヘルプで詳しく</button>
     </div>
   {/if}
 </span>
@@ -124,16 +141,26 @@
     text-align: left;
     white-space: normal;
   }
+  .More {
+    display: block;
+    margin: var(--sp2) 0 0 auto;
+    padding: 2px var(--sp1);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--theme-color-Primary-main);
+    font: inherit;
+    cursor: pointer;
+  }
+  .More:hover {
+    background-color: var(--hover-bg);
+  }
+  .More:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
   .HelpPopover.AlignEnd {
     right: 0;
     left: auto;
-  }
-  .HelpPopover :global(ul) {
-    margin: 0;
-    padding-left: 1.1em;
-  }
-  .HelpPopover :global(b) {
-    color: var(--fg-default);
-    font-weight: 600;
   }
 </style>

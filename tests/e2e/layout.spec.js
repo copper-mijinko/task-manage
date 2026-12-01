@@ -184,9 +184,24 @@ test("main screens, menus, dialogs and panels have no overlapping, clipped or hi
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
-    for (const category of ["外観", "日時フォーマット", "ショートカット", "バージョン情報"]) {
+    for (const category of ["外観", "日時フォーマット", "バージョン情報"]) {
       await page.getByRole("dialog").getByRole("button", { name: category }).first().click();
       await check(`設定・${category}`);
+    }
+    await page.keyboard.press("Escape");
+
+    // ヘルプ（F1）の各章。
+    await page.keyboard.press("F1");
+    const help = page.getByRole("dialog", { name: "ヘルプ" });
+    for (const name of await help
+      .getByRole("navigation", { name: "ヘルプの章" })
+      .getByRole("button")
+      .allInnerTexts()) {
+      await help
+        .getByRole("navigation", { name: "ヘルプの章" })
+        .getByRole("button", { name })
+        .click();
+      await check(`ヘルプ・${name}`);
     }
     await page.keyboard.press("Escape");
 

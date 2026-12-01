@@ -22,6 +22,7 @@
   import { sidebarCollapsed } from "@stores";
   import { startAutoRescan, stopAutoRescan } from "@features/search/utils/page_search_highlighter";
   import { registerDateTimeShortcuts } from "@lib/utils/datetime_shortcuts";
+  import { openHelp } from "@features/help/stores/help";
   let saveErrorMessage = $state(null);
   let unregisterDateTimeShortcuts = null;
   let WorkspaceTreeGridPageComponent = $state(null);
@@ -98,6 +99,14 @@
 
   function handleKeyDown(event) {
     // Ctrl+F is handled by Header.svelte (focuses the inline search input)
+
+    // F1 はどこからでもヘルプを開く（編集中も）。
+    if (event.key === "F1" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      openHelp();
+      return;
+    }
 
     // Ctrl+N（新しく書く）はどこからでもクイック追加を開く。編集中でも受け付けるので、
     // 書きかけの内容を失わずに思いつきを Inbox へ入れられる。

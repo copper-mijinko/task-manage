@@ -459,3 +459,51 @@ test("the map links and re-parents nodes by dragging from the line ends, with un
     expect(childrenOf(app, "work")).not.toContain("Spec");
   });
 });
+
+test("help opens from the sidebar, F1, a pane's ? and settings, and closes one layer at a time", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    const help = page.getByRole("dialog", { name: "ヘルプ" });
+    const chapter = () => help.getByRole("heading", { level: 3 });
+
+    // サイドバーのいちばん下の「ヘルプ」。
+    const sidebar = page.getByRole("button", { name: "サイドバーを表示" });
+    if (await sidebar.count()) await sidebar.click();
+    await page.getByRole("button", { name: "ヘルプ", exact: true }).click();
+    await expect(chapter()).toHaveText("はじめに");
+    await help
+      .getByRole("navigation", { name: "ヘルプの章" })
+      .getByRole("button", { name: "マップ" })
+      .click();
+    await expect(help).toContainText("何も無い所をダブルクリック");
+    await page.keyboard.press("Escape");
+    await expect(help).toHaveCount(0);
+
+    // F1 は前に見ていた章で開く。
+    await page.keyboard.press("F1");
+    await expect(chapter()).toHaveText("マップ");
+    await page.keyboard.press("Escape");
+
+    // クイック追加の「?」→「ヘルプで詳しく」。Esc で 1 枚ずつ閉じる。
+    await page.keyboard.press("Control+n");
+    const capture = page.getByRole("dialog", { name: "Inboxへクイック追加" });
+    await capture.getByRole("button", { name: "クイック追加の使い方" }).click();
+    await expect(page.getByRole("note", { name: "クイック追加の使い方" })).toContainText("#タグ");
+    await page.getByRole("button", { name: "ヘルプで詳しく" }).click();
+    await expect(chapter()).toHaveText("クイック追加");
+    await page.keyboard.press("Escape");
+    await expect(help).toHaveCount(0);
+    await expect(capture).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(capture).toHaveCount(0);
+
+    // 設定にはショートカットの一覧を置かず、ヘルプのショートカットキーの章へ案内する。
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    const categories = page.getByRole("navigation", { name: "設定カテゴリ" });
+    await expect(categories).not.toContainText("ショートカット一覧");
+    await categories.getByRole("button", { name: /^ヘルプ/ }).click();
+    await expect(page.getByRole("dialog", { name: "設定" })).toHaveCount(0);
+    await expect(chapter()).toHaveText("ショートカットキー");
+    await expect(help).toContainText("名前・タグ・本文から探して");
+  });
+});

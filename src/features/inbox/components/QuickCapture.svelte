@@ -7,7 +7,7 @@
   } from "@features/workspace/application/workspace";
   import { modalLayer } from "@lib/actions/modal_layer";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
-  import HelpMark from "@lib/primitives/HelpMark.svelte";
+  import HelpMark from "@features/help/components/HelpMark.svelte";
 
   /**
    * 名前の中の `#タグ`（空白の後か先頭の # から次の空白まで）をタグにし、名前からは外す。
@@ -99,6 +99,13 @@ primitive (no Card chrome, no padding-aware layout).
     }
   }
 
+  function handleCardKeydown(e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    e.stopPropagation();
+    e.preventDefault();
+    close();
+  }
+
   function handleMaskMousedown(e) {
     if (e.target === e.currentTarget) {
       close();
@@ -119,7 +126,15 @@ primitive (no Card chrome, no padding-aware layout).
     role="presentation"
     data-page-search-skip
   >
-    <div class="QuickCaptureCard" role="dialog" aria-modal="true" aria-label="Inboxへクイック追加">
+    <!-- Esc はカードのどこにフォーカスがあっても閉じる（入力欄の外にいるときも）。 -->
+    <div
+      class="QuickCaptureCard"
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Inboxへクイック追加"
+      onkeydown={handleCardKeydown}
+    >
       <div class="QuickCaptureHeader">
         <svg class="HeaderIcon" viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -139,16 +154,7 @@ primitive (no Card chrome, no padding-aware layout).
           />
         </svg>
         <span>Inboxへ追加</span>
-        <HelpMark label="クイック追加の使い方">
-          <ul>
-            <li>名前に <b>#タグ</b> と書くとタグになる</li>
-            <li><b>今日</b>を押しておくと、足したものを今日に入れる（日ごとの「今日」に出る）</li>
-            <li>
-              <b>Enter</b>: 追加して続けて入力／<b>Shift+Enter</b>: 追加して閉じる／<b>Esc</b>:
-              閉じる
-            </li>
-          </ul>
-        </HelpMark>
+        <HelpMark label="クイック追加の使い方" section="capture" />
         <button
           type="button"
           class="CloseBtn"
