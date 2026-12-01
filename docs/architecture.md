@@ -62,7 +62,7 @@ electron/                        # main プロセス（Electron に依存する�
 
 src/
 ├── lib/                         # 再利用可能な汎用層（ドメイン非依存）
-│   ├── primitives/              # アトミックUI（Button / Card / Dialog / SearchBox / TagField 等）
+│   ├── primitives/              # アトミックUI（Button / Card / Dialog / HelpMark / SearchBox / TagField 等）
 │   ├── layouts/                 # Pane / SplitPanes
 │   ├── actions/                 # tooltip / ripple / globalDismiss / modal_layer / viewport_popover
 │   ├── utils/                   # tags / theme / datetime_shortcuts / parent_links / date_urgency 等
@@ -89,6 +89,7 @@ src/
 │   ├── settings/                # SettingsModal
 │   ├── search/                  # PageSearchBox / 列フィルタパネル / search ストア / page_search_highlighter / 探す（SearchResults・find_nodes）/ 保存した検索（saved_searches）
 │   ├── daily/                   # 日ごとの一覧（DailyView・buildDaily・daily_view ストア）
+│   ├── overview/                # マップ（俯瞰。OverviewMap・OverviewMapHelp・buildOverview・expandLevel・list_view と map_filter_mode ストア）
 │   └── navigation/              # Header / MenuList
 │
 ├── pages/

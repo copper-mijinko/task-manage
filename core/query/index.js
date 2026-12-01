@@ -330,7 +330,155 @@ function treeOf(graph, id, { depth = 3, archived = false } = {}) {
   return visit(id, 0, new Set());
 }
 
+/**
+ * ワークスペースの形を数える（名前は出さず、数だけ）。グラフの俯瞰に着手するかを決める
+ * ための計測（段階6 の PR25）。アーカイブ済みは数に入れない（archived に別に数える）。
+ *
+ * @param {any} graph
+ * @param {string} today YYYY-MM-DD
+ */
+function statsOf(graph, today) {
+  const all = Object.values(graph.nodes).filter((node) => node.id !== graph.rootId);
+  const active = all.filter((node) => !node.archived);
+  const liveParents = (node) =>
+    (node.parents ?? []).filter(
+      (parent) => !parent.archived && graph.nodes[parent.id] && !graph.nodes[parent.id].archived
+    );
+  const status = {};
+  for (const node of active) {
+    const key = node.status || "none";
+    status[key] = (status[key] ?? 0) + 1;
+  }
+  const parentCounts = active.map((node) => liveParents(node).length);
+  const multiParent = parentCounts.filter((count) => count > 1).length;
+  // 子の数（アーカイブしていない辺だけ）。
+  const childCount = new Map();
+  for (const node of active)
+    for (const parent of liveParents(node))
+      childCount.set(parent.id, (childCount.get(parent.id) ?? 0) + 1);
+  const withChildren = [...childCount.entries()].filter(([id]) => id !== graph.rootId);
+  // ルートからのいちばん浅い深さ（多親でも 1 つ）。
+  const depth = new Map([[graph.rootId, 0]]);
+  const queue = [graph.rootId];
+  const childrenIndex = new Map();
+  for (const node of active)
+    for (const parent of liveParents(node)) {
+      if (!childrenIndex.has(parent.id)) childrenIndex.set(parent.id, []);
+      childrenIndex.get(parent.id).push(node.id);
+    }
+  for (let head = 0; head < queue.length; head += 1) {
+    const id = queue[head];
+    for (const child of childrenIndex.get(id) ?? [])
+      if (!depth.has(child)) {
+        depth.set(child, depth.get(id) + 1);
+        queue.push(child);
+      }
+  }
+  const depthHistogram = {};
+  for (const [id, value] of depth) {
+    if (id === graph.rootId) continue;
+    depthHistogram[value] = (depthHistogram[value] ?? 0) + 1;
+  }
+  // 循環に入っているノードの数（強連結成分のうち 2 つ以上のもの）。
+  let inCycle = 0;
+  {
+    let index = 0;
+    const indexOf = new Map();
+    const low = new Map();
+    const stack = [];
+    const onStack = new Set();
+    const visit = (start) => {
+      // 再帰を使わない Tarjan 法（深い木でもスタックが溢れないように）。
+      const work = [[start, 0]];
+      indexOf.set(start, index);
+      low.set(start, index);
+      index += 1;
+      stack.push(start);
+      onStack.add(start);
+      while (work.length) {
+        const frame = work[work.length - 1];
+        const [id, i] = frame;
+        const next = (childrenIndex.get(id) ?? [])[i];
+        if (next !== undefined) {
+          frame[1] += 1;
+          if (!indexOf.has(next)) {
+            indexOf.set(next, index);
+            low.set(next, index);
+            index += 1;
+            stack.push(next);
+            onStack.add(next);
+            work.push([next, 0]);
+          } else if (onStack.has(next)) low.set(id, Math.min(low.get(id), indexOf.get(next)));
+          continue;
+        }
+        work.pop();
+        if (work.length) {
+          const parent = work[work.length - 1][0];
+          low.set(parent, Math.min(low.get(parent), low.get(id)));
+        }
+        if (low.get(id) === indexOf.get(id)) {
+          let size = 0;
+          let member;
+          do {
+            member = stack.pop();
+            onStack.delete(member);
+            size += 1;
+          } while (member !== id);
+          if (size > 1) inCycle += size;
+        }
+      }
+    };
+    for (const id of [graph.rootId, ...active.map((node) => node.id)])
+      if (!indexOf.has(id)) visit(id);
+  }
+  const settled = new Set(["Completed", "Canceled"]);
+  const count = (predicate) => active.filter(predicate).length;
+  return {
+    nodes: active.length,
+    archived: all.length - active.length,
+    rootChildren: childCount.get(graph.rootId) ?? 0,
+    inbox: graph.inboxId ? (childCount.get(graph.inboxId) ?? 0) : null,
+    knowledge: graph.knowledgeId ? (childCount.get(graph.knowledgeId) ?? 0) : null,
+    status,
+    parents: {
+      multiParent,
+      multiParentRatio: active.length ? Math.round((multiParent / active.length) * 1000) / 10 : 0,
+      maxParents: Math.max(0, ...parentCounts),
+    },
+    children: {
+      nodesWithChildren: withChildren.length,
+      leaves: active.length - withChildren.length,
+      maxChildren: Math.max(0, ...withChildren.map(([, value]) => value)),
+      averageChildren: withChildren.length
+        ? Math.round(
+            (withChildren.reduce((sum, [, value]) => sum + value, 0) / withChildren.length) * 10
+          ) / 10
+        : 0,
+    },
+    depth: {
+      max: Math.max(0, ...Object.keys(depthHistogram).map(Number)),
+      histogram: depthHistogram,
+    },
+    unreachable: active.filter((node) => !depth.has(node.id)).length,
+    inCycle,
+    tags: {
+      distinct: new Set(active.flatMap((node) => node.tags ?? [])).size,
+      nodesWithTags: count((node) => (node.tags ?? []).length > 0),
+    },
+    dates: {
+      withDue: count((node) => Boolean(node.dueDate)),
+      withStart: count((node) => Boolean(node.startDate)),
+      overdue: count(
+        (node) => node.status && !settled.has(node.status) && node.dueDate && node.dueDate < today
+      ),
+      today: count((node) => Boolean(node.today)),
+      stale: count((node) => isStale(node, today)),
+    },
+  };
+}
+
 module.exports = {
+  statsOf,
   QueryError,
   resolveRef,
   summarize,

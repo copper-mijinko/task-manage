@@ -1,0 +1,139 @@
+<script>
+  import { tooltip } from "@lib/actions";
+
+  /**
+   * ペインのタイトルの横に置く「?」。押すと、そのペインの使い方を小さな吹き出しで出す。
+   * 画面に説明の文を常に出しておく代わりに使う（読みたいときだけ開く）。
+   * 吹き出しの外を押す・Esc・もう一度押すで閉じる。
+   *
+   * @typedef {Object} Props
+   * @property {string} label 読み上げとツールチップの名前（例:「マップの操作」）
+   * @property {"start" | "end"} [align] 吹き出しをボタンのどちら側にそろえるか
+   * @property {import('svelte').Snippet} children 説明の中身
+   */
+  /** @type {Props} */
+  let { label, align = "start", children } = $props();
+
+  const id = `help-${Math.random().toString(36).slice(2, 10)}`;
+  let open = $state(false);
+  let root = $state();
+
+  $effect(() => {
+    if (!open) return;
+    const onPointer = (event) => {
+      if (!root?.contains(event.target)) open = false;
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        open = false;
+        root?.querySelector("button")?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  });
+</script>
+
+<span class="HelpMark" bind:this={root}>
+  <button
+    type="button"
+    class="HelpButton"
+    aria-label={label}
+    aria-expanded={open ? "true" : "false"}
+    aria-controls={id}
+    use:tooltip={{
+      content: label,
+      color: "var(--on-theme-tooltip-fg)",
+      backgroundColor: "var(--on-theme-tooltip-bg)",
+      force: true,
+      disable: open,
+    }}
+    onclick={() => (open = !open)}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true"
+      ><circle cx="12" cy="12" r="9" /><path
+        d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"
+      /></svg
+    >
+  </button>
+  {#if open}
+    <div class="HelpPopover" class:AlignEnd={align === "end"} {id} role="note" aria-label={label}>
+      {@render children()}
+    </div>
+  {/if}
+</span>
+
+<style>
+  .HelpMark {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+  .HelpButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: calc(var(--tap-min) - 8px);
+    min-height: calc(var(--tap-min) - 8px);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+  }
+  .HelpButton:hover,
+  .HelpButton[aria-expanded="true"] {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .HelpButton:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .HelpButton svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .HelpPopover {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 30;
+    width: max-content;
+    max-width: min(30rem, 80vw);
+    padding: var(--sp2) var(--sp3);
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+    background-color: var(--canvas-overlay, var(--canvas-subtle));
+    box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    font-weight: 400;
+    line-height: 1.6;
+    text-align: left;
+    white-space: normal;
+  }
+  .HelpPopover.AlignEnd {
+    right: 0;
+    left: auto;
+  }
+  .HelpPopover :global(ul) {
+    margin: 0;
+    padding-left: 1.1em;
+  }
+  .HelpPopover :global(b) {
+    color: var(--fg-default);
+    font-weight: 600;
+  }
+</style>
