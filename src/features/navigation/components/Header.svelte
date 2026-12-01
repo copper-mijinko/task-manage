@@ -5,6 +5,7 @@
   import IconButton from "@lib/primitives/IconButton.svelte";
   import ToggleSwitch from "@lib/primitives/ToggleSwitch.svelte";
   import SettingsModal from "@features/settings/components/SettingsModal.svelte";
+  import HelpModal from "@features/help/components/HelpModal.svelte";
   import {
     theme,
     saveStatus,
@@ -634,6 +635,7 @@
 </div>
 
 <SettingsModal show={showSettings} toggle={() => (showSettings = !showSettings)} />
+<HelpModal />
 
 <style>
   h1.Title {

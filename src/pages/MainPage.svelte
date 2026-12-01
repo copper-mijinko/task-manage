@@ -13,8 +13,7 @@
   import GanttPanel from "@features/gantt/components/GanttPanel.svelte";
   import TaskDetail from "@features/tasks/components/TaskDetail.svelte";
   import IconButton from "@lib/primitives/IconButton.svelte";
-  import HelpMark from "@lib/primitives/HelpMark.svelte";
-  import OverviewMapHelp from "@features/overview/components/OverviewMapHelp.svelte";
+  import HelpMark from "@features/help/components/HelpMark.svelte";
   import Dialog from "@lib/primitives/Dialog.svelte";
   import Modal from "@lib/primitives/Modal.svelte";
   import SearchBox from "@lib/primitives/SearchBox.svelte";
@@ -850,7 +849,7 @@
               {/each}
             </nav>
             {#if $list_view === "map" && !$search_view.open && !$daily_view.open}
-              <HelpMark label="マップの操作"><OverviewMapHelp /></HelpMark>
+              <HelpMark label="マップの操作" section="map" />
             {/if}
             <!-- 一覧（ツリー）か、俯瞰マップか。範囲（パンくず）はどちらも同じ。 -->
             <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">

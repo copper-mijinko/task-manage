@@ -7,7 +7,7 @@
   import { formatDateValue, isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
-  import HelpMark from "@lib/primitives/HelpMark.svelte";
+  import HelpMark from "@features/help/components/HelpMark.svelte";
 
   /**
    * 「日ごと」の一覧。一覧のペインで、ツリーの代わりにノードを日付ごとに出す。
@@ -113,17 +113,7 @@
 <section class="DailyView" aria-label="日ごと" bind:this={section}>
   <div class="DailyBar">
     <strong class="DailyTitle">日ごと</strong>
-    <HelpMark label="日ごとの見方">
-      <ul>
-        <li>
-          上がこれから（明日〜1 週間）の予定、<b>今日</b
-          >の線より下がこれまでの記録（完了した・入れた）
-        </li>
-        <li>押すとそのノードを開く（一覧はこのまま。今日のものを順に片付けられる）</li>
-        <li><b>まとめ方</b>: そのまま並べるか、プロジェクトごとにまとめるか</li>
-        <li>今日やるものは、行のメニューの「今日に入れる」で選ぶ</li>
-      </ul>
-    </HelpMark>
+    <HelpMark label="日ごとの見方" section="daily" />
     <!-- まとめ方: そのまま並べる（今日まず何をやるか）か、プロジェクトごと（件数が多い日・振り返り）。 -->
     <div class="Grouping" role="radiogroup" aria-label="まとめ方">
       {#each GROUPINGS as option (option.value)}
