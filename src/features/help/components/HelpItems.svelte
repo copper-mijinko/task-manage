@@ -43,8 +43,8 @@
     margin: 0;
   }
   .HelpItems.Compact {
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 2px var(--sp2);
+    grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+    gap: 3px var(--sp2);
   }
   .HelpRow {
     display: contents;

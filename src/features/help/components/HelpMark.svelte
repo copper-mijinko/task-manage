@@ -127,8 +127,7 @@
     top: calc(100% + 4px);
     left: 0;
     z-index: 30;
-    width: max-content;
-    max-width: min(30rem, 80vw);
+    width: min(30rem, 80vw);
     padding: var(--sp2) var(--sp3);
     border: 1px solid var(--border-default);
     border-radius: var(--shape-sm);
