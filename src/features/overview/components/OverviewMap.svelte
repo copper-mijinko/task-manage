@@ -12,6 +12,7 @@
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
+  import { tooltip } from "@lib/actions";
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { table_selected_id } from "@stores";
 
@@ -79,6 +80,13 @@
         })
       : null
   );
+  const tip = (content) => ({
+    content,
+    color: "var(--on-theme-tooltip-fg)",
+    backgroundColor: "var(--on-theme-tooltip-bg)",
+    force: true,
+  });
+  let showHelp = $state(false);
   /** マップに出ている、選んだノード（中心以外）。 */
   let selectedInMap = $derived.by(() => {
     const id = $table_selected_id;
@@ -360,6 +368,23 @@
     canvas.releasePointerCapture?.(event.pointerId);
     drag = null;
   }
+  /** 何も無い所のダブルクリック: 全体を収める ⇄ 100%（指している所を中心に）。 */
+  function onCanvasDoubleClick(event) {
+    if (event.target.closest?.("button, a, input, .Port, [data-node-id]")) return;
+    if (zoom === 1) fit();
+    else zoomTo(1, { x: event.clientX, y: event.clientY });
+  }
+  /** マップの中にいるとき、＋ − 0 で拡大・縮小・100%。 */
+  function onMapKey(event) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.("input, textarea, [contenteditable]")) return;
+    if (event.key === "+" || event.key === "=") zoomTo(zoom * 1.25);
+    else if (event.key === "-") zoomTo(zoom / 1.25);
+    else if (event.key === "0") zoomTo(1);
+    else return;
+    event.preventDefault();
+  }
+
   // ── 線をつなぐ・付け替える・外す ──────────────────────────────────
   /**
    * - `link`: ノードの線の出口（外側の端）からドラッグして、落とした先をそのノードの子にする
@@ -730,11 +755,9 @@
   {/if}
 {/snippet}
 
-<section class="OverviewMap" aria-label="マップ">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="OverviewMap" aria-label="マップ" onkeydown={onMapKey}>
   <div class="MapBar">
-    <span class="MapHint"
-      >ダブルクリックでそのノードを中心に・何も無い所をドラッグで移動・点線はほかの場所や循環へのつながり</span
-    >
     <!-- 凡例がそのまま、状態で絞るボタン（何も押していなければ全部）。 -->
     <div class="Legend" role="group" aria-label="状態で絞る">
       {#each SEGMENTS as segment (segment.key)}
@@ -742,7 +765,7 @@
           type="button"
           class="LegendItem"
           aria-pressed={statuses.has(segment.key) ? "true" : "false"}
-          title={`${segment.label}で絞る`}
+          use:tooltip={tip(`${segment.label}で絞る（もう一度押すと外す）`)}
           onclick={() => toggleStatus(segment.key)}
           ><span class="Swatch" data-segment={segment.key}></span>{segment.label}</button
         >
@@ -755,55 +778,142 @@
               role="radio"
               class="FilterModeOption"
               aria-checked={$map_filter_mode === mode.value ? "true" : "false"}
-              title={mode.title}
+              use:tooltip={tip(mode.title)}
               onclick={() => map_filter_mode.set(mode.value)}>{mode.label}</button
             >
           {/each}
         </span>
-        <button type="button" class="ClearFilter" onclick={() => (statuses = new Set())}
-          >絞り込みを外す</button
+        <button
+          type="button"
+          class="MapTool"
+          aria-label="絞り込みを外す"
+          use:tooltip={tip("絞り込みを外す")}
+          onclick={() => (statuses = new Set())}
         >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
       {/if}
     </div>
-    <div class="ZoomControls" role="group" aria-label="拡大縮小">
+    <div class="Tools">
+      <!-- 選んだノードを中心に（ラベルの中に出すと、選んだときに左側のラベルがずれてダブルクリックが外れる）。 -->
+      {#if selectedInMap}
+        <button
+          type="button"
+          class="MapTool"
+          aria-label={`${nameOf(selectedInMap)}を中心にする`}
+          use:tooltip={tip(
+            `「${nameOf(selectedInMap)}」を中心にする（ラベルのダブルクリックでも）`
+          )}
+          onclick={() => focus(selectedInMap)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"
+            ><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path
+              d="M12 2v3M12 19v3M2 12h3M19 12h3"
+            /></svg
+          >
+        </button>
+      {/if}
       <button
         type="button"
-        class="ZoomButton"
-        aria-label="縮小"
-        title="縮小（Ctrl＋ホイール）"
-        onclick={() => zoomTo(zoom / 1.25)}>−</button
+        class="MapTool"
+        aria-label="1 段開く"
+        use:tooltip={tip("見えている枝を 1 段開く")}
+        onclick={expandVisible}
       >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5 5 5-5M7 10l5-5 5 5" /></svg>
+      </button>
       <button
         type="button"
-        class="ZoomButton ZoomValue"
-        aria-label={`拡大率 ${Math.round(zoom * 100)}%（押すと 100% に戻す）`}
-        title="100% に戻す"
-        onclick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button
+        class="MapTool"
+        aria-label="すべて畳む"
+        use:tooltip={tip("すべて畳む")}
+        onclick={collapseAll}
       >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20l5-5 5 5M7 4l5 5 5-5" /></svg>
+      </button>
+      <span class="ToolSep" aria-hidden="true"></span>
+      <div class="ZoomControls" role="group" aria-label="拡大縮小">
+        <button
+          type="button"
+          class="MapTool"
+          aria-label="縮小"
+          use:tooltip={tip("縮小（Ctrl＋ホイール・ピンチ・−）")}
+          onclick={() => zoomTo(zoom / 1.25)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"
+            ><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20 20M7.5 10.5h6" /></svg
+          >
+        </button>
+        <button
+          type="button"
+          class="MapTool ZoomValue"
+          aria-label={`拡大率 ${Math.round(zoom * 100)}%（押すと 100% に戻す）`}
+          use:tooltip={tip("100% に戻す（0）")}
+          onclick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button
+        >
+        <button
+          type="button"
+          class="MapTool"
+          aria-label="拡大"
+          use:tooltip={tip("拡大（Ctrl＋ホイール・ピンチ・＋）")}
+          onclick={() => zoomTo(zoom * 1.25)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"
+            ><circle cx="10.5" cy="10.5" r="6.5" /><path
+              d="M15.5 15.5L20 20M7.5 10.5h6M10.5 7.5v6"
+            /></svg
+          >
+        </button>
+        <button
+          type="button"
+          class="MapTool"
+          aria-label="全体を収める"
+          use:tooltip={tip("全体をペインに収める（何も無い所をダブルクリックでも）")}
+          onclick={fit}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"
+            ><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg
+          >
+        </button>
+      </div>
+      <span class="ToolSep" aria-hidden="true"></span>
       <button
         type="button"
-        class="ZoomButton"
-        aria-label="拡大"
-        title="拡大（Ctrl＋ホイール）"
-        onclick={() => zoomTo(zoom * 1.25)}>＋</button
+        class="MapTool"
+        aria-label="マップの操作"
+        aria-expanded={showHelp ? "true" : "false"}
+        aria-controls="overview-help"
+        use:tooltip={tip("マップの操作")}
+        onclick={() => (showHelp = !showHelp)}
       >
-      <button type="button" class="ZoomButton" title="全体をペインに収める" onclick={fit}
-        >全体</button
-      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><circle cx="12" cy="12" r="9" /><path
+            d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"
+          /></svg
+        >
+      </button>
     </div>
-    <button type="button" class="BarButton" onclick={expandVisible}>1 段開く</button>
-    <button type="button" class="BarButton" onclick={collapseAll}>すべて畳む</button>
-    <!-- 選んだノードを中心に（ラベルの中に出すと、選んだときに左側のラベルがずれてダブルクリックが外れる）。 -->
-    {#if selectedInMap}
-      <button
-        type="button"
-        class="BarButton CenterButton"
-        aria-label={`${nameOf(selectedInMap)}を中心にする`}
-        title="選んだノードを中心にして描き直す（ラベルのダブルクリックでも）"
-        onclick={() => focus(selectedInMap)}>「{nameOf(selectedInMap)}」を中心に</button
-      >
-    {/if}
   </div>
+  {#if showHelp}
+    <div class="Help" id="overview-help">
+      <ul>
+        <li><b>押す</b>: 開く（詳細）／<b>ダブルクリック</b>: そのノードを中心に描き直す</li>
+        <li>
+          <b>何も無い所をドラッグ</b>（中ボタンはどこでも）: 視野を動かす／<b>ホイール</b>:
+          上下（Shift で左右）
+        </li>
+        <li><b>Ctrl（⌘）＋ホイール・ピンチ</b>: 指している所を中心に拡大縮小</li>
+        <li>
+          <b>＋ − 0</b>: 拡大・縮小・100%／<b>何も無い所をダブルクリック</b>: 全体を収める ⇄ 100%
+        </li>
+        <li>
+          <b>ラベルの端の丸をドラッグ</b>: 外側の端 → 落とした先を子に、内側の端 →
+          親を付け替える（何も無い所に落とすと外す）
+        </li>
+        <li>枝の色は 1 段目ごと、帯は子孫の状態の内訳、点線はほかの場所・循環へのつながり</li>
+      </ul>
+    </div>
+  {/if}
   {#if path.length > 1 || otherParents.length}
     <nav class="Trail" aria-label="マップの中心">
       {#each path as id, index (id + ":" + index)}
@@ -839,6 +949,7 @@
     onpointermove={onPointerMove}
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
+    ondblclick={onCanvasDoubleClick}
   >
     {#if tree}
       <div class="Zoom" style:zoom>
@@ -959,25 +1070,20 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--sp2) var(--sp3);
-    padding: var(--sp2) var(--sp3);
+    justify-content: space-between;
+    gap: var(--sp1) var(--sp2);
+    padding: var(--sp1) var(--sp2);
     border-bottom: 1px solid var(--border-muted);
     font-size: var(--font-label-sm);
-  }
-  .MapHint {
-    flex: 1 1 auto;
-    min-width: 0;
-    color: var(--fg-muted);
   }
   .Legend {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: var(--sp2);
+    align-items: center;
+    gap: 2px;
     color: var(--fg-muted);
   }
-  .LegendItem,
-  .ClearFilter,
-  .ZoomButton {
+  .LegendItem {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -988,11 +1094,11 @@
     background: transparent;
     color: var(--fg-muted);
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
   }
   .LegendItem:hover,
-  .ClearFilter:hover,
-  .ZoomButton:hover {
+  .MapTool:hover {
     background-color: var(--hover-bg);
   }
   .LegendItem[aria-pressed="true"] {
@@ -1002,16 +1108,13 @@
     font-weight: 600;
   }
   .LegendItem:focus-visible,
-  .ClearFilter:focus-visible,
-  .ZoomButton:focus-visible {
+  .MapTool:focus-visible {
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
-  .ClearFilter {
-    color: var(--theme-color-Primary-main);
-  }
   .FilterMode {
     display: inline-flex;
+    margin-left: var(--sp1);
     padding: 1px;
     border: 1px solid var(--border-default);
     border-radius: var(--shape-sm);
@@ -1024,6 +1127,7 @@
     background: transparent;
     color: var(--fg-muted);
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
   }
   .FilterModeOption[aria-checked="true"] {
@@ -1035,20 +1139,69 @@
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
+  /* 右側の道具: アイコンのボタン（名前はツールチップと読み上げで示す）。 */
+  .Tools,
   .ZoomControls {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
+    gap: 2px;
+    margin-left: auto;
   }
-  .ZoomButton {
-    border-radius: var(--shape-xs);
+  .ZoomControls {
+    margin-left: 0;
+  }
+  .MapTool {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+    padding: 0;
+    border: 0;
+    border-radius: var(--shape-sm);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .MapTool svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .MapTool:hover,
+  .MapTool[aria-expanded="true"] {
     color: var(--fg-default);
   }
   .ZoomValue {
-    min-width: 3.5em;
-    justify-content: center;
+    min-width: 3.2em;
+    font-size: var(--font-label-sm);
     font-variant-numeric: tabular-nums;
+  }
+  .ToolSep {
+    width: 1px;
+    height: 18px;
+    margin: 0 2px;
+    background-color: var(--border-muted);
+  }
+  .Help {
+    padding: var(--sp1) var(--sp3);
+    border-bottom: 1px solid var(--border-muted);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+  }
+  .Help ul {
+    margin: 0;
+    padding-left: 1.1em;
+  }
+  .Help b {
+    color: var(--fg-default);
+    font-weight: 600;
   }
   .Zoom {
     min-width: 100%;
@@ -1169,12 +1322,6 @@
     color: var(--fg-default);
     font: inherit;
     cursor: pointer;
-  }
-  .CenterButton {
-    max-width: 16rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .BarButton:hover,
   .NodeName:hover,

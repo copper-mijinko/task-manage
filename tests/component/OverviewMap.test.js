@@ -103,4 +103,21 @@ describe("OverviewMap", () => {
       "Sample Project"
     );
   });
+
+  test("shows the controls help from the icon and zooms with + − 0 inside the map", async () => {
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const help = screen.getByRole("button", { name: "マップの操作" });
+    expect(help).toHaveAttribute("aria-expanded", "false");
+    await fireEvent.click(help);
+    expect(help).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById("overview-help")).toHaveTextContent("ダブルクリック");
+
+    const label = screen.getByRole("button", { name: "First Task" });
+    await fireEvent.keyDown(label, { key: "-" });
+    await settle();
+    expect(screen.getByRole("button", { name: /^拡大率 80%/ })).toBeInTheDocument();
+    await fireEvent.keyDown(label, { key: "0" });
+    await settle();
+    expect(screen.getByRole("button", { name: /^拡大率 100%/ })).toBeInTheDocument();
+  });
 });
