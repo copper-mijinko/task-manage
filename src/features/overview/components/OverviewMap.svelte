@@ -57,6 +57,7 @@
   }
   let filtering = $derived(statuses.size > 0 && statuses.size < 4);
   map_filter_mode.load();
+  /** @type {{ value: import("@features/overview/stores/map_filter_mode").MapFilterMode, label: string, title: string }[]} */
   const FILTER_MODES = [
     { value: "hide", label: "隠す", title: "一致が無い枝は出さない（数が減る）" },
     {
@@ -424,9 +425,9 @@
     canvas.setPointerCapture?.(event.pointerId);
   }
   function moveConnect(event) {
-    const target = document
-      .elementFromPoint(event.clientX, event.clientY)
-      ?.closest?.(".Stage [data-node-id]");
+    const target = /** @type {HTMLElement | null | undefined} */ (
+      document.elementFromPoint(event.clientX, event.clientY)?.closest?.(".Stage [data-node-id]")
+    );
     const targetId = target?.dataset.nodeId ?? null;
     connect = {
       ...connect,
