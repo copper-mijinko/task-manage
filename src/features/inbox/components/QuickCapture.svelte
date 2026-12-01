@@ -7,6 +7,7 @@
   } from "@features/workspace/application/workspace";
   import { modalLayer } from "@lib/actions/modal_layer";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
+  import HelpMark from "@lib/primitives/HelpMark.svelte";
 
   /**
    * 名前の中の `#タグ`（空白の後か先頭の # から次の空白まで）をタグにし、名前からは外す。
@@ -138,6 +139,16 @@ primitive (no Card chrome, no padding-aware layout).
           />
         </svg>
         <span>Inboxへ追加</span>
+        <HelpMark label="クイック追加の使い方">
+          <ul>
+            <li>名前に <b>#タグ</b> と書くとタグになる</li>
+            <li><b>今日</b>を押しておくと、足したものを今日に入れる（日ごとの「今日」に出る）</li>
+            <li>
+              <b>Enter</b>: 追加して続けて入力／<b>Shift+Enter</b>: 追加して閉じる／<b>Esc</b>:
+              閉じる
+            </li>
+          </ul>
+        </HelpMark>
         <button
           type="button"
           class="CloseBtn"
@@ -175,7 +186,6 @@ primitive (no Card chrome, no padding-aware layout).
           }}>今日</button
         >
         {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
-        <span class="ExtrasHint">名前に #タグ と書くとタグになります</span>
       </div>
       <div class="capture-actions">
         <!-- 繰り返し使う「追加」(Enter) が主ボタン。「追加して閉じる」
@@ -192,19 +202,17 @@ primitive (no Card chrome, no padding-aware layout).
           onclick={() => handleAdd(true)}>追加して閉じる</button
         >
       </div>
-      <div class="QuickCaptureMeta">
-        {#if !workspaceReady}
-          <span class="MetaWarn"
-            >ワークスペースが未設定です。先にワークスペースを追加してください。</span
-          >
-        {:else if errorMessage}
-          <span class="MetaError">{errorMessage}</span>
-        {:else}
-          <span class="MetaHint">
-            Enter で追加して入力欄をリセット / Shift+Enter で追加して閉じる / Esc で閉じる
-          </span>
-        {/if}
-      </div>
+      {#if !workspaceReady || errorMessage}
+        <div class="QuickCaptureMeta">
+          {#if !workspaceReady}
+            <span class="MetaWarn"
+              >ワークスペースが未設定です。先にワークスペースを追加してください。</span
+            >
+          {:else}
+            <span class="MetaError">{errorMessage}</span>
+          {/if}
+        </div>
+      {/if}
 
       {#if recentAdds.length > 0}
         <div class="RecentList" aria-live="polite">
@@ -248,10 +256,6 @@ primitive (no Card chrome, no padding-aware layout).
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--theme-color-Primary-main) 14%, transparent);
     color: var(--theme-color-Sub-light);
-    font-size: var(--font-label-sm);
-  }
-  .ExtrasHint {
-    color: var(--theme-color-Sub-dark);
     font-size: var(--font-label-sm);
   }
   .QuickCaptureCard {
@@ -316,9 +320,6 @@ primitive (no Card chrome, no padding-aware layout).
   .QuickCaptureMeta {
     font-size: var(--font-label-md);
     min-height: 0.825rem;
-  }
-  .MetaHint {
-    color: color-mix(in srgb, var(--theme-color-Sub-main) 60%, transparent);
   }
   .MetaError {
     color: var(--theme-color-Error-main);

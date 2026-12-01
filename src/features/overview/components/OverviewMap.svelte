@@ -86,7 +86,6 @@
     backgroundColor: "var(--on-theme-tooltip-bg)",
     force: true,
   });
-  let showHelp = $state(false);
   /** マップに出ている、選んだノード（中心以外）。 */
   let selectedInMap = $derived.by(() => {
     const id = $table_selected_id;
@@ -876,44 +875,8 @@
           >
         </button>
       </div>
-      <span class="ToolSep" aria-hidden="true"></span>
-      <button
-        type="button"
-        class="MapTool"
-        aria-label="マップの操作"
-        aria-expanded={showHelp ? "true" : "false"}
-        aria-controls="overview-help"
-        use:tooltip={tip("マップの操作")}
-        onclick={() => (showHelp = !showHelp)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"
-          ><circle cx="12" cy="12" r="9" /><path
-            d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"
-          /></svg
-        >
-      </button>
     </div>
   </div>
-  {#if showHelp}
-    <div class="Help" id="overview-help">
-      <ul>
-        <li><b>押す</b>: 開く（詳細）／<b>ダブルクリック</b>: そのノードを中心に描き直す</li>
-        <li>
-          <b>何も無い所をドラッグ</b>（中ボタンはどこでも）: 視野を動かす／<b>ホイール</b>:
-          上下（Shift で左右）
-        </li>
-        <li><b>Ctrl（⌘）＋ホイール・ピンチ</b>: 指している所を中心に拡大縮小</li>
-        <li>
-          <b>＋ − 0</b>: 拡大・縮小・100%／<b>何も無い所をダブルクリック</b>: 全体を収める ⇄ 100%
-        </li>
-        <li>
-          <b>ラベルの端の丸をドラッグ</b>: 外側の端 → 落とした先を子に、内側の端 →
-          親を付け替える（何も無い所に落とすと外す）
-        </li>
-        <li>枝の色は 1 段目ごと、帯は子孫の状態の内訳、点線はほかの場所・循環へのつながり</li>
-      </ul>
-    </div>
-  {/if}
   {#if path.length > 1 || otherParents.length}
     <nav class="Trail" aria-label="マップの中心">
       {#each path as id, index (id + ":" + index)}
@@ -1174,8 +1137,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .MapTool:hover,
-  .MapTool[aria-expanded="true"] {
+  .MapTool:hover {
     color: var(--fg-default);
   }
   .ZoomValue {
@@ -1188,20 +1150,6 @@
     height: 18px;
     margin: 0 2px;
     background-color: var(--border-muted);
-  }
-  .Help {
-    padding: var(--sp1) var(--sp3);
-    border-bottom: 1px solid var(--border-muted);
-    color: var(--fg-muted);
-    font-size: var(--font-label-sm);
-  }
-  .Help ul {
-    margin: 0;
-    padding-left: 1.1em;
-  }
-  .Help b {
-    color: var(--fg-default);
-    font-weight: 600;
   }
   .Zoom {
     min-width: 100%;
