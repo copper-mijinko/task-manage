@@ -82,7 +82,7 @@
     "@tsconfig/svelte": "^5.0.8",
     "@types/lodash": "^4.17.24",
     "dompurify": "^3.4.14",
-    "electron": "^41.10.6",
+    "electron": "^45.6.1",
     "electron-builder": "^26.15.3",
     "eslint": "^9.0.0",
     "eslint-plugin-svelte": "^2.46.1",
