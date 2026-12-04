@@ -74,7 +74,7 @@
   } from "@stores/ui";
   import { navigation_history } from "@stores/navigation_history";
   import { filter } from "@features/search/stores/search";
-  import { tree_ancestors } from "@stores/preferences";
+  import { tree_ancestors, tree_stack_limit } from "@stores/preferences";
   import { bodies_slow, bodies_status } from "@features/workspace/stores/graph";
   import {
     hasSelectedDocumentText,
@@ -1417,7 +1417,7 @@
   let stickyTrail = $derived(
     $tree_ancestors === "trail"
       ? buildStickyTrail(rows, scrollTop, rowHeightPx, rowByPath)
-      : buildStickyStack(rows, scrollTop, rowHeightPx, rowByPath)
+      : buildStickyStack(rows, scrollTop, rowHeightPx, rowByPath, $tree_stack_limit || Infinity)
   );
   /** 上の階層が隠す高さ（積むなら段の数、パンくずなら 1 行）。 */
   let stickyRows = $derived(

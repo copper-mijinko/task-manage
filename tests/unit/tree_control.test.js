@@ -773,4 +773,27 @@ describe("buildStickyStack", () => {
     const rows = flattenVisibleTree(makeTree());
     expect(names(buildStickyStack(rows, 1 * ROW, ROW, undefined, 1))).toEqual(["A"]);
   });
+
+  test("stacks every level when there is no limit, and still stops at the tree", () => {
+    // 段数の設定「制限なし」は Infinity で渡る。木の深さで止まる。
+    const node = (id, children = []) => ({
+      id,
+      data: { name: id, status: "Open", "due date": undefined, memo: [] },
+      children,
+    });
+    let leaf = node("L9");
+    for (let level = 8; level >= 1; level -= 1) leaf = node(`L${level}`, [leaf]);
+    const rows = flattenVisibleTree(node("Root", [leaf]));
+    expect(names(buildStickyStack(rows, 1 * ROW, ROW, undefined, Infinity))).toEqual([
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6",
+      "L7",
+      "L8",
+    ]);
+    expect(buildStickyStack(rows, 1 * ROW, ROW, undefined, 5)).toHaveLength(5);
+  });
 });

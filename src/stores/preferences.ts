@@ -137,3 +137,39 @@ function createTreeAncestorsStore() {
 }
 
 export const tree_ancestors = createTreeAncestorsStore();
+
+/** 積むときの段数の上限（1〜99）。0 は制限なし。 */
+export const TREE_STACK_UNLIMITED = 0;
+export const TREE_STACK_LIMIT_MIN = 1;
+export const TREE_STACK_LIMIT_MAX = 99;
+export const TREE_STACK_LIMIT_DEFAULT = 5;
+const TREE_STACK_LIMIT_KEY = "preferences.tree_stack_limit";
+
+/** 数でないものは使わず、0 は制限なしのまま、範囲の外は端に寄せ、小数は切り捨てる。 */
+export function normalizeTreeStackLimit(value: unknown): number | undefined {
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isFinite(number)) return undefined;
+  if (number === TREE_STACK_UNLIMITED) return TREE_STACK_UNLIMITED;
+  return Math.min(TREE_STACK_LIMIT_MAX, Math.max(TREE_STACK_LIMIT_MIN, Math.floor(number)));
+}
+
+function createTreeStackLimitStore() {
+  const { subscribe, set } = writable<number>(TREE_STACK_LIMIT_DEFAULT);
+  return {
+    subscribe,
+    set: (value: number) => {
+      const next = normalizeTreeStackLimit(value);
+      if (next === undefined) return;
+      set(next);
+      platform.setMetaData(TREE_STACK_LIMIT_KEY, next);
+    },
+    init: () => {
+      platform.getMetaData(TREE_STACK_LIMIT_KEY).then((result) => {
+        const next = normalizeTreeStackLimit(result);
+        if (next !== undefined) set(next);
+      });
+    },
+  };
+}
+
+export const tree_stack_limit = createTreeStackLimitStore();

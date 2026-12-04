@@ -56,6 +56,7 @@ Electron アプリ全体を起動して確認する。
 | `workspace_store.test.ts` | `@features/workspace/stores/workspace` |
 | `graph_projection.test.ts` / `treegrid_projection.test.js` | グラフからツリー行への射影 |
 | `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・上の階層（パンくず・積む）・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
+| `tree_stack_limit.test.ts` | 積む段数の設定（範囲・制限なし・数でない値）|
 | `virtual_rows.test.ts` | 仮想スクロールの行計算・行へスクロールする位置（上下の帯に隠れない・まん中に出す） |
 | `column_settings.test.js` | 列の幅・順序・可視性（作成日の列は既定で非表示） |
 | `column_fit.test.ts` | 狭いときは名前の列より先に他の列を縮める（最小幅まで、広げれば戻る） |
