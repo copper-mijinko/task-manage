@@ -17,6 +17,7 @@
   import { table_selected_id } from "@stores";
   import { pending_rename_id, show_completed } from "@stores/ui";
   import { map_trail } from "@features/overview/stores/map_trail";
+  import { inbox_count } from "@features/inbox/stores/inbox";
   import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
   import { memoContentForSearch } from "@features/memos/utils/memo_utils";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
@@ -580,7 +581,11 @@
           item.type !== "separator" ||
           (index > 0 && index < list.length - 1 && list[index - 1].type !== "separator")
       ),
-      position: { x: rect.left, y: rect.bottom + 2 },
+      // メニューの幅（約 14rem）が右に収まらなければ、ボタンの右端にそろえて左へ開く。
+      position:
+        rect.left + 224 > window.innerWidth
+          ? { x: rect.right, y: rect.bottom + 2, position: "left" }
+          : { x: rect.left, y: rect.bottom + 2, position: "right" },
     };
   }
   async function onMenuAction({ action }) {
@@ -995,10 +1000,9 @@
     {#if node.parentCount > 1}
       <span class="Badge" title={`親が ${node.parentCount} つあります`}>親 {node.parentCount}</span>
     {/if}
-    {#if application.isInbox?.(node.id) && node.childCount}
-      <span class="Badge Warn" title={`未仕分け ${node.childCount} 件`}
-        >未仕分け {node.childCount}</span
-      >
+    {#if application.isInbox?.(node.id) && $inbox_count}
+      <!-- 件数はヘッダーの Inbox と同じ（マップで終わったものを隠していても、すべて数える）。 -->
+      <span class="Badge Warn" title={`未仕分け ${$inbox_count} 件`}>未仕分け {$inbox_count}</span>
     {/if}
     {#if node.staleDays}
       <span class="Badge Warn" title={`止まっています（${node.staleDays} 日更新なし）`}
