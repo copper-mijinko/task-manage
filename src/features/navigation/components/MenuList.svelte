@@ -902,6 +902,14 @@
     height: var(--menu-icon);
     color: var(--accent-fg);
   }
+  /* Inbox と保存した検索は、ワークスペースの中の項目。アイコンを見出しの列に出すと見出しと
+     同じ段に見えて階層が崩れるので、項目の文字の位置から、文字の前に並べる。 */
+  .InboxRow .RowIcon,
+  .SavedSearches .RowIcon {
+    position: static;
+    flex: none;
+    margin-right: var(--sp1);
+  }
   .SavedSearches {
     display: flex;
     flex-direction: column;
