@@ -618,6 +618,34 @@ export function buildStickyTrail(
 }
 
 /**
+ * 上に積む祖先の行（スクロールしても、いま見ている行の祖先を見出しの下に 1 段ずつ残す）。
+ * k 段目には、その段のすぐ下に来る行の、深さ k+1 の祖先を置く（その行がそれより深い間だけ）。
+ * 範囲の中心（深さ 0）は見出しに出ているので含めない。積むのは外側から `max` 段まで。
+ */
+export function buildStickyStack(
+  visibleRows: VisibleTreeRow[],
+  scrollTop: number,
+  rowHeightPx: number,
+  rowByPath?: Map<string, VisibleTreeRow>,
+  max = 5
+): VisibleTreeRow[] {
+  if (!visibleRows?.length || !rowHeightPx || rowHeightPx <= 0 || scrollTop <= 0) return [];
+  const byPath = rowByPath ?? new Map(visibleRows.map((row) => [row.path, row]));
+  const first = Math.floor(scrollTop / rowHeightPx);
+  const stack: VisibleTreeRow[] = [];
+  for (let slot = 0; slot < max; slot += 1) {
+    const below = visibleRows[Math.min(visibleRows.length - 1, first + slot + 1)];
+    const depth = slot + 1;
+    if (!below || below.depth <= depth) break;
+    let cursor: VisibleTreeRow | undefined = below;
+    while (cursor && cursor.depth > depth) cursor = byPath.get(parentPathOf(cursor.path));
+    if (!cursor) break;
+    stack.push(cursor);
+  }
+  return stack;
+}
+
+/**
  * 期限を持たない行が、祖先から引き継ぐ期限。多親ノードは親ごとに祖先が違うので、
  * 引き継ぐ期限も行ごとに違う。キーも辿りも**経路**で行う。
  */

@@ -2,7 +2,7 @@ import { fireEvent, screen } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import OverviewMap from "@features/overview/components/OverviewMap.svelte";
 import { table_selected_id } from "@stores";
-import { clearSelection, show_completed } from "@stores/ui";
+import { active_row_path, clearSelection, show_completed } from "@stores/ui";
 import { map_trail } from "@features/overview/stores/map_trail";
 import { map_layout } from "@features/overview/stores/map_layout";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
@@ -30,6 +30,7 @@ describe("OverviewMap", () => {
   beforeEach(() => {
     clearSelection();
     table_selected_id.set(undefined);
+    active_row_path.set(undefined);
     // 終わったもの（Nested Task は完了）も出して見る（隠すのは別のテスト）。
     show_completed.set(true);
     // 中心の道はアプリ全体で持つので、テストごとに戻す。
@@ -55,6 +56,17 @@ describe("OverviewMap", () => {
     await fireEvent.click(screen.getByRole("button", { name: "First Task" }));
     await settle();
     expect(get(table_selected_id)).toBe("task-1");
+  });
+
+  test("opens the way to the node selected in the list when the map is shown", async () => {
+    // 一覧で深いノードを選んだままマップに切り替えると、そこまでの枝が開いて見える。
+    table_selected_id.set("task-1-1");
+    active_row_path.set("project-1/task-1/task-1-1");
+    await renderWithGraph(OverviewMap, { tree: project() });
+    await settle();
+    const map = screen.getByRole("tree", { name: "俯瞰マップ" });
+    expect(map).toHaveTextContent("Nested Task");
+    expect(map).toHaveTextContent("Sample Project");
   });
 
   test("focuses a selected node, shows the trail and returns to the scope root", async () => {

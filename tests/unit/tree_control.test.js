@@ -1,6 +1,7 @@
 import {
   areAllSiblings,
   buildStickyTrail,
+  buildStickyStack,
   filterTree,
   sortTree,
   flattenVisibleTree,
@@ -719,4 +720,80 @@ test("sorting by the created date orders rows by when they were made", () => {
   expect(
     sortTree(tree, { column: "created", direction: "desc" }).children.map((n) => n.id)
   ).toEqual(["new", "mid", "old", "none"]);
+});
+
+describe("buildStickyStack", () => {
+  // Root
+  // ├── A
+  // │   ├── A1
+  // │   │   ├── A1a
+  // │   │   └── A1b
+  // │   └── A2
+  // └── B
+  // 並び: Root, A, A1, A1a, A1b, A2, B
+  function makeTree() {
+    const node = (id, children = []) => ({
+      id,
+      data: { name: id, status: "Open", "due date": undefined, memo: [] },
+      children,
+    });
+    return node("Root", [
+      node("A", [node("A1", [node("A1a"), node("A1b")]), node("A2")]),
+      node("B"),
+    ]);
+  }
+  const ROW = 40;
+  const names = (stack) => stack.map((row) => row.node.data.name);
+
+  test("returns nothing at the top or without a usable row height", () => {
+    const rows = flattenVisibleTree(makeTree());
+    expect(buildStickyStack(rows, 0, ROW)).toEqual([]);
+    expect(buildStickyStack(rows, 100, 0)).toEqual([]);
+    expect(buildStickyStack([], 100, ROW)).toEqual([]);
+  });
+
+  test("stacks one ancestor per level, each the parent of the row below it", () => {
+    const rows = flattenVisibleTree(makeTree());
+    expect(names(buildStickyStack(rows, 1 * ROW, ROW))).toEqual(["A", "A1"]);
+  });
+
+  test("drops levels whose subtree has scrolled past", () => {
+    const rows = flattenVisibleTree(makeTree());
+    expect(names(buildStickyStack(rows, 4 * ROW, ROW))).toEqual(["A"]);
+    expect(buildStickyStack(rows, 5 * ROW, ROW)).toEqual([]);
+  });
+
+  test("keeps stacked rows in the same depth order as the tree", () => {
+    const rows = flattenVisibleTree(makeTree());
+    const stack = buildStickyStack(rows, 1 * ROW, ROW);
+    expect(stack.map((row) => row.depth)).toEqual([1, 2]);
+  });
+
+  test("caps the stack at the given maximum", () => {
+    const rows = flattenVisibleTree(makeTree());
+    expect(names(buildStickyStack(rows, 1 * ROW, ROW, undefined, 1))).toEqual(["A"]);
+  });
+
+  test("stacks every level when there is no limit, and still stops at the tree", () => {
+    // 段数の設定「制限なし」は Infinity で渡る。木の深さで止まる。
+    const node = (id, children = []) => ({
+      id,
+      data: { name: id, status: "Open", "due date": undefined, memo: [] },
+      children,
+    });
+    let leaf = node("L9");
+    for (let level = 8; level >= 1; level -= 1) leaf = node(`L${level}`, [leaf]);
+    const rows = flattenVisibleTree(node("Root", [leaf]));
+    expect(names(buildStickyStack(rows, 1 * ROW, ROW, undefined, Infinity))).toEqual([
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6",
+      "L7",
+      "L8",
+    ]);
+    expect(buildStickyStack(rows, 1 * ROW, ROW, undefined, 5)).toHaveLength(5);
+  });
 });

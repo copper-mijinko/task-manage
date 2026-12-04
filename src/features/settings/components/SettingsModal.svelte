@@ -4,8 +4,14 @@
   import SegmentedControl from "@lib/primitives/SegmentedControl.svelte";
   import {
     date_time_format,
+    tree_ancestors,
+    tree_stack_limit,
+    TREE_STACK_LIMIT_DEFAULT,
+    TREE_STACK_LIMIT_MAX,
+    TREE_STACK_LIMIT_MIN,
     ui_density,
     type DateFormat,
+    type TreeAncestors,
     type UiDensity,
   } from "@stores/preferences";
   import { formatDate, formatTime } from "@lib/utils/datetime_shortcuts";
@@ -35,7 +41,7 @@
     {
       id: "appearance",
       label: "外観",
-      description: "表示密度・表示倍率",
+      description: "表示密度・上の階層・表示倍率",
     },
     {
       id: "datetime-format",
@@ -72,6 +78,29 @@
     date_time_format.set(event.value as DateFormat);
   }
 
+  const ancestorOptions = [
+    { value: "stack", label: "積む" },
+    { value: "trail", label: "パンくず" },
+  ];
+  function handleAncestorsChange(event: { value: string }) {
+    tree_ancestors.set(event.value as TreeAncestors);
+  }
+  // 打っている途中（空など）は決めず、欄を出るか Enter で決める。決められない値は元に戻す。
+  // 「制限なし」を外したら、その前に使っていた数に戻す。
+  let lastStackLimit = $state(TREE_STACK_LIMIT_DEFAULT);
+  $effect.pre(() => {
+    if ($tree_stack_limit > 0) lastStackLimit = $tree_stack_limit;
+  });
+  function commitStackLimit(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const value = Number(input.value);
+    if (value >= TREE_STACK_LIMIT_MIN) tree_stack_limit.set(value);
+    input.value = String(lastStackLimit);
+  }
+  function toggleUnlimited(event: Event) {
+    const unlimited = (event.currentTarget as HTMLInputElement).checked;
+    tree_stack_limit.set(unlimited ? 0 : lastStackLimit);
+  }
   function handleDensityChange(event: { value: string }) {
     ui_density.set(event.value as UiDensity);
   }
@@ -160,6 +189,45 @@
               onchange={handleDensityChange}
             />
           </div>
+
+          <div class="Field">
+            <span class="FieldLabel">一覧の上の階層</span>
+            <SegmentedControl
+              options={ancestorOptions}
+              value={$tree_ancestors}
+              ariaLabel="一覧の上の階層"
+              size="md"
+              onchange={handleAncestorsChange}
+            />
+          </div>
+
+          {#if $tree_ancestors === "stack"}
+            <div class="Field">
+              <label class="FieldLabel" for="settings-stack-limit">積む段数（最大）</label>
+              <div class="FieldControls">
+                <input
+                  id="settings-stack-limit"
+                  class="NumberInput"
+                  type="number"
+                  min={TREE_STACK_LIMIT_MIN}
+                  max={TREE_STACK_LIMIT_MAX}
+                  step="1"
+                  value={lastStackLimit}
+                  disabled={$tree_stack_limit === 0}
+                  onchange={commitStackLimit}
+                />
+                <span class="FieldUnit">段</span>
+                <label class="CheckLabel">
+                  <input
+                    type="checkbox"
+                    checked={$tree_stack_limit === 0}
+                    onchange={toggleUnlimited}
+                  />
+                  制限なし
+                </label>
+              </div>
+            </div>
+          {/if}
 
           <div class="Field" aria-label="表示倍率">
             <span class="FieldLabel">表示倍率 {zoomPercent}%</span>
@@ -416,6 +484,32 @@
     font-size: var(--font-body-md);
     font-weight: 500;
     color: var(--theme-color-Sub-light);
+  }
+  .NumberInput {
+    width: 4rem;
+    padding: var(--sp1) var(--sp2);
+    font: inherit;
+    font-size: var(--font-body-md);
+    color: var(--theme-color-Sub-light);
+    background: var(--theme-color-Main-dark);
+    border: 1px solid var(--theme-color-Sub-dark);
+    border-radius: var(--shape-xs);
+    text-align: right;
+  }
+  .NumberInput:disabled {
+    opacity: 0.5;
+  }
+  .FieldUnit,
+  .CheckLabel {
+    font-size: var(--font-body-md);
+    color: var(--theme-color-Sub-light);
+  }
+  .CheckLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp1);
+    margin-left: var(--sp2);
+    cursor: pointer;
   }
 
   .Preview {

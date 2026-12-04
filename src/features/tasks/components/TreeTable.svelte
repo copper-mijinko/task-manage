@@ -47,6 +47,7 @@
     buildInheritedDueDateMap,
     buildLineNumberMap,
     buildNodePathMap,
+    buildStickyStack,
     buildStickyTrail,
     getNode,
     getParent,
@@ -69,9 +70,11 @@
     selection_anchor_id,
     show_archived,
     show_completed,
+    reveal_selected_request,
   } from "@stores/ui";
   import { navigation_history } from "@stores/navigation_history";
   import { filter } from "@features/search/stores/search";
+  import { tree_ancestors, tree_stack_limit } from "@stores/preferences";
   import { bodies_slow, bodies_status } from "@features/workspace/stores/graph";
   import {
     hasSelectedDocumentText,
@@ -305,8 +308,11 @@
   let enteringRowPaths = $state(new Set());
   let enteringTimer;
 
-  /** 行が見える位置までスクロールする（見えていれば何もしない）。 */
-  function revealRow(path) {
+  /**
+   * 行が見える位置までスクロールする（見えていれば何もしない）。`center` なら真ん中へ。
+   * 下に固定したフッターに隠れる分も避ける。
+   */
+  function revealRow(path, { center = false } = {}) {
     const index = rowIndexByPath.get(path);
     if (index === undefined || !table_root) return;
     measureVirtualLayout();
@@ -316,10 +322,11 @@
       viewportHeight,
       rowHeight: rowHeightPx,
       rowsOffset,
-      // 経路表示が出ているときは、見出しの下の 1 行ぶんがそれに隠れる。
-      // 出ていないときに余白を取ると、見出し直下の行をクリックしただけで
-      // 1 行ずれる。
-      topInset: stickyTrail.length > 0 ? rowHeightPx : 0,
+      // 上に積んだ祖先の段だけ、見出しの下が隠れる。積んでいないときに余白を取ると、
+      // 見出し直下の行をクリックしただけで 1 行ずれる。
+      topInset: stickyRows * rowHeightPx,
+      bottomInset: table_root.querySelector(".SettledFooter")?.offsetHeight ?? 0,
+      align: center ? "center" : "nearest",
     });
     if (next === null) return;
     table_root.scrollTop = next;
@@ -331,6 +338,35 @@
   // どこから変わっても同じ。描かれていない行は DOM から探せないので、
   // スクロールで行を描かせるのはここに寄せる。
   let lastRevealedRowPath;
+
+  /** 選んでいる行を真ん中に出す（ツールバーの「選んだ行へ」・絞り込みを外したとき）。 */
+  async function revealSelected() {
+    const path = rowIndexByPath.has($active_row_path)
+      ? $active_row_path
+      : rowFor($table_selected_id)?.path;
+    if (!path) return;
+    revealRow(path, { center: true });
+    await tick();
+    table_root
+      ?.querySelector(`[role="row"][data-row-path="${CSS.escape(path)}"]`)
+      ?.focus({ preventScroll: true });
+  }
+  let revealRequests = untrack(() => $reveal_selected_request);
+  $effect(() => {
+    const count = $reveal_selected_request;
+    if (count === revealRequests) return;
+    revealRequests = count;
+    untrack(() => void revealSelected());
+  });
+  // 絞り込みを外したら、選んでいた行が埋もれないように真ん中へ。
+  let wasFiltering = false;
+  $effect(() => {
+    const active = Object.entries($filter ?? {}).some(
+      ([key, value]) => key !== "search_memo" && Array.isArray(value) && value.length > 0
+    );
+    if (wasFiltering && !active) untrack(() => void tick().then(revealSelected));
+    wasFiltering = active;
+  });
 
   let showDeleteConfirm = $state(false);
   let deleteTargetId;
@@ -1378,7 +1414,15 @@
   // scrollTop) does not rebuild it for every frame.
   // 祖先を辿るキーは経路。多親ノードは同じ id の行が複数あるので id では引けない。
   let rowByPath = $derived(new Map(rows.map((row) => [row.path, row])));
-  let stickyTrail = $derived(buildStickyTrail(rows, scrollTop, rowHeightPx, rowByPath));
+  let stickyTrail = $derived(
+    $tree_ancestors === "trail"
+      ? buildStickyTrail(rows, scrollTop, rowHeightPx, rowByPath)
+      : buildStickyStack(rows, scrollTop, rowHeightPx, rowByPath, $tree_stack_limit || Infinity)
+  );
+  /** 上の階層が隠す高さ（積むなら段の数、パンくずなら 1 行）。 */
+  let stickyRows = $derived(
+    $tree_ancestors === "trail" ? Math.min(stickyTrail.length, 1) : stickyTrail.length
+  );
   $effect.pre(() => {
     // 密度とテーマで行の高さが変わる。見出しの高さは通知の有無で変わる。
     void $theme;
@@ -1573,20 +1617,55 @@
     onclearselection={handleHeaderClearSelection}
   />
   {#if stickyTrail.length > 0}
-    <div class="StickyTrail" aria-hidden="true">
-      <div class="StickyTrailContent">
-        {#each stickyTrail as trailRow, index (trailRow.path)}
-          {#if index > 0}
-            <span class="StickyTrailSeparator">/</span>
-          {/if}
-          <span
-            class:StickyTrailItem={true}
-            class:StickyTrailCurrent={index === stickyTrail.length - 1}
-          >
-            {trailRow.node.data.name}
-          </span>
-        {/each}
-      </div>
+    <!-- いま見ている行の祖先を、行と同じ形のまま見出しの下に 1 段ずつ積む（深い所へ
+         スクロールするたびに増える）。写しは操作できない（inert）。押すとその行へ移る。 -->
+    <div class="StickyTrail">
+      {#if $tree_ancestors === "trail"}
+        <!-- パンくず。押すとその行へ移る。 -->
+        <div class="StickyBreadcrumb" role="group" aria-label="上の階層">
+          {#each stickyTrail as trailRow, index (trailRow.path)}
+            {#if index > 0}<span class="StickyBreadcrumbSeparator" aria-hidden="true">/</span>{/if}
+            <button
+              type="button"
+              class="StickyBreadcrumbItem"
+              class:Current={index === stickyTrail.length - 1}
+              onclick={() => moveToRow(trailRow.id, trailRow.path)}
+              >{trailRow.node.data.name || "（名前なし）"}</button
+            >
+          {/each}
+        </div>
+      {:else}
+        <div class="StickyTrailContent" role="group" aria-label="上の階層">
+          {#each stickyTrail as trailRow (trailRow.path)}
+            <div
+              class="StickyRow"
+              role="button"
+              tabindex="0"
+              aria-label={trailRow.node.data.name || "（名前なし）"}
+              onclick={() => moveToRow(trailRow.id, trailRow.path)}
+              onkeydown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                moveToRow(trailRow.id, trailRow.path);
+              }}
+            >
+              <div class="StickyRowCopy" inert>
+                <TreeTableRow
+                  row={trailRow}
+                  stickyCopy
+                  headers={visibleHeaders}
+                  selected={$selected_ids.has(trailRow.id)}
+                  {isDark}
+                  inheritedDueDate={inheritedDueDateMap.get(trailRow.path) ?? ""}
+                  nodePath={nodePathMap.get(trailRow.path) ?? ""}
+                  sharedPlaces={occurrenceIndex.get(trailRow.id) ?? []}
+                  lineNumber={lineNumberMap.get(trailRow.path) ?? 0}
+                />
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
   <div class="RowHeightProbe" aria-hidden="true" bind:this={rowHeightProbe}></div>
@@ -1846,9 +1925,7 @@
     flex-shrink: 0;
   }
   .StickyTrail {
-    /* Pinned breadcrumb sits flush under the 2.25rem tree header. No margin,
-       no rounded corners, no shadow — it's a regular tree row that just
-       happens to follow the scroll. */
+    /* 見出しの下に積む祖先の段。各段の名前は、その行の名前と同じ位置から始める。 */
     position: sticky;
     top: 2.25rem;
     z-index: 9998;
@@ -1857,36 +1934,63 @@
     pointer-events: none;
   }
   .StickyTrailContent {
-    height: var(--tree-row-height, 36px);
-    min-height: var(--tree-row-height, 36px);
-    max-height: var(--tree-row-height, 36px);
-    margin: 0;
-    padding: 0 var(--sp3);
+    pointer-events: auto;
+    border-bottom: 1px solid var(--theme-color-Main-dark);
+    box-shadow: 0 2px 4px rgb(0 0 0 / 15%);
+  }
+  .StickyBreadcrumb {
     display: flex;
     align-items: center;
-    gap: var(--sp2);
+    gap: var(--sp1);
     box-sizing: border-box;
+    height: var(--tree-row-height, 36px);
+    padding: 0 var(--sp3);
+    pointer-events: auto;
     background-color: var(--theme-color-Main-main);
     border-bottom: 1px solid var(--theme-color-Main-dark);
     color: var(--theme-color-Sub-main);
-    white-space: nowrap;
-    overflow: hidden;
+    font-size: var(--font-body-sm);
   }
-  .StickyTrailItem {
+  .StickyBreadcrumbItem {
     min-width: 0;
+    padding: 0 var(--sp1);
     overflow: hidden;
+    border: 0;
+    border-radius: var(--shape-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
     text-overflow: ellipsis;
     white-space: nowrap;
     opacity: 0.78;
+    cursor: pointer;
   }
-  .StickyTrailCurrent {
+  .StickyBreadcrumbItem:hover {
+    background-color: var(--hover-bg);
+    opacity: 1;
+  }
+  .StickyBreadcrumbItem.Current {
     opacity: 1;
     font-weight: 700;
     color: var(--theme-color-Primary-dark);
   }
-  .StickyTrailSeparator {
-    opacity: 0.55;
+  .StickyBreadcrumbSeparator {
     flex-shrink: 0;
+    opacity: 0.55;
+  }
+  .StickyRow {
+    background-color: var(--theme-color-Main-main);
+    cursor: pointer;
+  }
+  .StickyRow:hover {
+    background-color: var(--hover-bg);
+  }
+  .StickyRow:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .StickyRowCopy {
+    pointer-events: none;
   }
   .TableRoot :global(.Resizer) {
     position: absolute;

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 
 /**
@@ -45,8 +45,34 @@ function commandExists(command) {
   return result.status === 0;
 }
 
-function displayInUse(displayNumber) {
-  return existsSync(`/tmp/.X11-unix/X${displayNumber}`);
+/**
+ * その番号の X サーバーが動いているか。ロックファイルがあれば、書かれたプロセスが
+ * 生きているかで決める（コンテナの再起動などで、ソケットとロックだけが残ることがある。
+ * 残ったものは Xvfb が起動時に片付ける）。ロックが無ければソケットの有無で決める。
+ *
+ * @param {number} displayNumber
+ * @param {{ exists?: (path: string) => boolean, read?: (path: string) => string, alive?: (pid: number) => boolean }} [io]
+ */
+export function displayInUse(displayNumber, io = {}) {
+  const exists = io.exists ?? existsSync;
+  const read = io.read ?? ((path) => readFileSync(path, "utf8"));
+  const alive = io.alive ?? processAlive;
+  const lock = `/tmp/.X${displayNumber}-lock`;
+  if (exists(lock)) {
+    const pid = Number.parseInt(String(read(lock)).trim(), 10);
+    return Number.isInteger(pid) && pid > 0 ? alive(pid) : true;
+  }
+  return exists(`/tmp/.X11-unix/X${displayNumber}`);
+}
+
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // 権限が無いだけなら、動いている。
+    return error?.code === "EPERM";
+  }
 }
 
 /**

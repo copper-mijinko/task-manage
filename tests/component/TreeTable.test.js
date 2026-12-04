@@ -23,6 +23,7 @@ import { column_settings, table_selected_id, theme } from "@stores";
 import {
   active_row_path,
   clearSelection,
+  reveal_selected_request,
   selected_ids,
   show_archived,
   show_completed,
@@ -141,6 +142,18 @@ describe("TreeTable", () => {
       "data-selected-count",
       "0"
     );
+  });
+
+  test("「選んだ行へ」の求めで、選んでいる行に移ってそこへ入力を向ける", async () => {
+    await renderTree();
+    await fireEvent.click(screen.getByTestId("select-task-1-1"));
+    await tick();
+    screen.getByTestId("row-task-1").focus();
+
+    reveal_selected_request.update((count) => count + 1);
+    await settle();
+
+    expect(document.activeElement).toBe(screen.getByTestId("row-task-1-1"));
   });
 
   test("checks the box of a selected row and unchecks it when clicked", async () => {

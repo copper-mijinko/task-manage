@@ -111,3 +111,65 @@ function createUiDensityStore(): UiDensityStore {
 
 // eslint-disable-next-line prefer-const
 export let ui_density: UiDensityStore = createUiDensityStore();
+
+/**
+ * 一覧をスクロールしたとき、いま見ている行の祖先をどう残すか。
+ * - `stack`（既定）: 祖先の行を、行と同じ形のまま見出しの下に 1 段ずつ積む
+ * - `trail`: 祖先の名前を 1 行のパンくずにまとめる
+ */
+export type TreeAncestors = "stack" | "trail";
+const TREE_ANCESTORS_KEY = "preferences.tree_ancestors";
+
+function createTreeAncestorsStore() {
+  const { subscribe, set } = writable<TreeAncestors>("stack");
+  return {
+    subscribe,
+    set: (value: TreeAncestors) => {
+      set(value);
+      platform.setMetaData(TREE_ANCESTORS_KEY, value);
+    },
+    init: () => {
+      platform.getMetaData(TREE_ANCESTORS_KEY).then((result) => {
+        if (result === "stack" || result === "trail") set(result);
+      });
+    },
+  };
+}
+
+export const tree_ancestors = createTreeAncestorsStore();
+
+/** 積むときの段数の上限（1〜99）。0 は制限なし。 */
+export const TREE_STACK_UNLIMITED = 0;
+export const TREE_STACK_LIMIT_MIN = 1;
+export const TREE_STACK_LIMIT_MAX = 99;
+export const TREE_STACK_LIMIT_DEFAULT = 5;
+const TREE_STACK_LIMIT_KEY = "preferences.tree_stack_limit";
+
+/** 数でないものは使わず、0 は制限なしのまま、範囲の外は端に寄せ、小数は切り捨てる。 */
+export function normalizeTreeStackLimit(value: unknown): number | undefined {
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isFinite(number)) return undefined;
+  if (number === TREE_STACK_UNLIMITED) return TREE_STACK_UNLIMITED;
+  return Math.min(TREE_STACK_LIMIT_MAX, Math.max(TREE_STACK_LIMIT_MIN, Math.floor(number)));
+}
+
+function createTreeStackLimitStore() {
+  const { subscribe, set } = writable<number>(TREE_STACK_LIMIT_DEFAULT);
+  return {
+    subscribe,
+    set: (value: number) => {
+      const next = normalizeTreeStackLimit(value);
+      if (next === undefined) return;
+      set(next);
+      platform.setMetaData(TREE_STACK_LIMIT_KEY, next);
+    },
+    init: () => {
+      platform.getMetaData(TREE_STACK_LIMIT_KEY).then((result) => {
+        const next = normalizeTreeStackLimit(result);
+        if (next !== undefined) set(next);
+      });
+    },
+  };
+}
+
+export const tree_stack_limit = createTreeStackLimitStore();

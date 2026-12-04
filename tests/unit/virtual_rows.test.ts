@@ -106,6 +106,28 @@ describe("scrollTopToReveal", () => {
       10 * 24 - 24
     );
   });
+
+  test("treats a sticky footer as covering the bottom of the viewport", () => {
+    // 行 7 の下端 = 27 + 8 * 24 = 219。下 40px が隠れるので見えるのは 200 まで。
+    expect(scrollTopToReveal({ ...view, index: 7 })).toBeNull();
+    expect(scrollTopToReveal({ ...view, index: 7, bottomInset: 40 })).toBe(219 - 200);
+  });
+
+  test("centers the row in the space left between header, trail and footer", () => {
+    // 空き = 240 - 27 - 24 - 40 = 149。行を真ん中に置く。
+    const top = scrollTopToReveal({
+      ...view,
+      index: 100,
+      topInset: 24,
+      bottomInset: 40,
+      align: "center",
+    });
+    expect(top).toBe(100 * 24 - 24 - (149 - 24) / 2);
+  });
+
+  test("never centers above the top of the list", () => {
+    expect(scrollTopToReveal({ ...view, scrollTop: 500, index: 1, align: "center" })).toBe(0);
+  });
 });
 
 describe("nearestIndices", () => {

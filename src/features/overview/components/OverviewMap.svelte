@@ -1,5 +1,5 @@
 <script>
-  import { getContext, onDestroy, tick, untrack } from "svelte";
+  import { getContext, onDestroy, onMount, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import {
     buildOverview,
@@ -8,6 +8,7 @@
     visibleCount,
     OVERVIEW_CHILD_LIMIT,
     OVERVIEW_ROOT_LIMIT,
+    OVERVIEW_MAX_DEPTH,
   } from "@features/overview/utils/overview";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
@@ -16,7 +17,7 @@
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { map_layout } from "@features/overview/stores/map_layout";
   import { table_selected_id } from "@stores";
-  import { pending_rename_id, show_completed } from "@stores/ui";
+  import { active_row_path, pending_rename_id, show_completed } from "@stores/ui";
   import { map_trail } from "@features/overview/stores/map_trail";
   import { inbox_count } from "@features/inbox/stores/inbox";
   import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
@@ -314,6 +315,44 @@
   async function open(id) {
     const outcome = await application.navigateToNode(id, { clearFilters: true });
     if (outcome?.error) showNotice(outcome.error);
+  }
+  /**
+   * 一覧から切り替えたとき、一覧で選んでいたノードを見せる。範囲の中心から開ける深さに
+   * あれば、そこまでの枝を開く。深ければ、その親を中心にする。見える位置へ寄せて光らせる。
+   */
+  onMount(() => {
+    const id = $table_selected_id;
+    const ids = ($active_row_path || "").split("/").filter(Boolean);
+    if (!id || ids.at(-1) !== id || ids[0] !== scopeRoot || ids.length < 2) return;
+    const depth = ids.length - 1;
+    const near = depth <= OVERVIEW_MAX_DEPTH;
+    setTrail(near ? [] : ids.slice(1, -1));
+    void tick().then(() => {
+      if (near) expanded = new Set([...expanded, ...ids.slice(1, -1)]);
+      pinned = new Set(pinned).add(id);
+      showOnCenter = id;
+      centerRoot();
+      // 中心を移したときは並べ直しが後から来るので、落ち着いてからもう一度寄せる。
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const element = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
+          if (element) centerOn(element);
+        })
+      );
+    });
+  });
+  function centerOn(element) {
+    const a = canvas.getBoundingClientRect();
+    const b = element.getBoundingClientRect();
+    canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+    canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
+  }
+  /** 中心を置き直すとき、代わりに視野の真ん中へ置くノード（一覧から切り替えた直後）。 */
+  let showOnCenter = null;
+  function flash(element) {
+    element.classList.remove("Flash");
+    void element.offsetWidth;
+    element.classList.add("Flash");
   }
   /** 印から、実際に置いた場所へ移る（見える位置へ寄せて、少し光らせる）。 */
   function reveal(targetKey) {
@@ -883,6 +922,14 @@
   /** 中心のノードを視野の真ん中へ（並べ終わってから）。「右だけ」なら左寄りに置く。 */
   function centerRoot() {
     tick().then(() => {
+      const shown =
+        showOnCenter && canvas?.querySelector(`.Node:not(.Stub)[data-node-id="${showOnCenter}"]`);
+      if (shown) {
+        showOnCenter = null;
+        centerOn(shown);
+        flash(shown);
+        return;
+      }
       const root = canvas?.querySelector('[data-key="root"]');
       if (!root) return;
       const a = canvas.getBoundingClientRect();

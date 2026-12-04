@@ -15,6 +15,7 @@
    * @property {boolean} [isTabStop]
    * @property {boolean} [isEchoRow]
    * @property {boolean} [isPrimaryOccurrence]
+   * @property {boolean} [stickyCopy]
    * @property {(detail?: any) => void} [onnavigate]
    * @property {(detail?: any) => void} [ontogglecheckbox]
    * @property {(detail?: any) => void} [onselect]
@@ -38,6 +39,7 @@
     isTabStop = false,
     isEchoRow = false,
     isPrimaryOccurrence = true,
+    stickyCopy = false,
     onnavigate,
     ontogglecheckbox,
     onselect,
@@ -56,9 +58,9 @@
 </script>
 
 <div
-  id={isPrimaryOccurrence ? row.id : undefined}
-  data-node-id={row.id}
-  data-row-path={row.path}
+  id={isPrimaryOccurrence && !stickyCopy ? row.id : undefined}
+  data-node-id={stickyCopy ? undefined : row.id}
+  data-row-path={stickyCopy ? undefined : row.path}
   role="row"
   class="TableRow"
   data-testid={"row-" + row.id}

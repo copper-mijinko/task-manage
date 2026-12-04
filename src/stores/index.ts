@@ -26,7 +26,7 @@ import { column_settings } from "@features/tasks/stores/column_settings";
 import { workspace_store } from "@features/workspace/stores/workspace";
 import { active_tag } from "@features/memos/stores/tags";
 import { sort_state } from "@features/tasks/stores/sort";
-import { date_time_format, ui_density } from "./preferences";
+import { date_time_format, tree_ancestors, tree_stack_limit, ui_density } from "./preferences";
 import { navigation_history } from "./navigation_history";
 
 let initStoreReady: Promise<void> | null = null;
@@ -56,6 +56,8 @@ export function init_store(): Promise<void> {
   const workspaceReady = workspace_store.init();
   date_time_format.init();
   ui_density.init();
+  tree_ancestors.init();
+  tree_stack_limit.init();
   navigation_history.init();
 
   active_tag.subscribe((tag) => {
