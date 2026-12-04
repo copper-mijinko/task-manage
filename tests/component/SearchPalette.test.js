@@ -4,6 +4,8 @@ import SearchPalette from "@features/search/components/SearchPalette.svelte";
 import { closeSearchView, openSearchView, search_view } from "@features/search/stores/search";
 import { table_selected_id } from "@stores";
 import { clearSelection } from "@stores/ui";
+import { list_view } from "@features/overview/stores/list_view";
+import { map_trail } from "@features/overview/stores/map_trail";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 
 /** 探す（Ctrl+K）: モーダルで探して、Enter で開いて閉じる。語の候補を出す。 */
@@ -61,5 +63,22 @@ describe("SearchPalette", () => {
     expect(input).toHaveValue("議事録 ");
     await fireEvent.keyDown(input, { key: "Escape" });
     expect(get(search_view).open).toBe(false);
+  });
+
+  test("in the map view, opening a result centers the map on its parent", async () => {
+    list_view.set("map");
+    map_trail.set({ scope: undefined, trail: [] });
+    const nested = project();
+    nested.data.children[2].children = [{ id: "d", data: { name: "深い議事" }, children: [] }];
+    await renderWithGraph(SearchPalette, { tree: nested });
+    const input = screen.getByRole("combobox", { name: /ノードを探す/ });
+    await fireEvent.input(input, { target: { value: "深い" } });
+    await waitSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await settle();
+    expect(get(table_selected_id)).toBe("d");
+    expect(get(map_trail).trail).toEqual(["c"]);
+    list_view.set("tree");
+    map_trail.set({ scope: undefined, trail: [] });
   });
 });

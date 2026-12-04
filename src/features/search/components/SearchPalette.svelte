@@ -13,6 +13,9 @@
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
   import { modalLayer } from "@lib/actions/modal_layer";
+  import { get } from "svelte/store";
+  import { list_view } from "@features/overview/stores/list_view";
+  import { map_trail } from "@features/overview/stores/map_trail";
   import {
     loadSavedSearches,
     saveSearch,
@@ -119,6 +122,12 @@
     if (outcome?.error) {
       showNotice(outcome.error);
       return;
+    }
+    // マップを出しているときは、開いたノードの親を中心にして、ノードが 1 周目に見えるように
+    // する（深い所のノードは、そのままではマップに出ていない）。たどった道は範囲から親まで。
+    if (get(list_view) === "map" && outcome?.path) {
+      const ids = outcome.path.split("/");
+      map_trail.set({ scope: get(application.scope) || ids[0], trail: ids.slice(1, -1) });
     }
     closeSearchView();
   }

@@ -546,3 +546,22 @@ test("Inbox and 日ごと toggle back, and the map adds a node from its menu and
     await page.keyboard.press("Escape");
   });
 });
+
+test("完全に削除 works for several selected rows at once, with a confirmation and undo", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    await select(page, "root/work/build", ["Control"]);
+    await row(page, "root/work/build").hover();
+    await row(page, "root/work/build").getByRole("button", { name: "ノード操作を開く" }).click();
+    await page.getByRole("menuitem", { name: /2件 完全に削除/ }).click();
+    const dialog = page.getByRole("dialog", { name: "完全削除の確認" });
+    await expect(dialog).toContainText("2 件を完全削除");
+    await dialog.getByRole("button", { name: "完全に削除" }).click();
+    await expect.poll(() => childrenOf(app, "work")).not.toContain("Spec");
+    expect(childrenOf(app, "work")).not.toContain("Build");
+    expect(Object.values(graphOf(app).nodes).some((node) => node.name === "Spec")).toBe(false);
+    await page.getByRole("button", { name: "元に戻す" }).first().click();
+    await expect.poll(() => childrenOf(app, "work")).toContain("Spec");
+  });
+});

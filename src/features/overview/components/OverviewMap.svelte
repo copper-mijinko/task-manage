@@ -186,16 +186,19 @@
   });
 
   /** 枝の色（1 段目ごと。子孫は受け継ぐ）。ダーク・ライトのどちらでも線として見える色。 */
+  /**
+   * 36 色（色相 12 × 明るさ 3）。ダーク・ライトのどちらでも線として見える明るさにする。
+   */
   const PALETTE = [
-    "#4f9cf9",
-    "#f59e0b",
-    "#22c55e",
-    "#a855f7",
-    "#ef4444",
-    "#14b8a6",
-    "#ec4899",
-    "#84cc16",
-  ];
+    [70, 55],
+    [80, 68],
+    [60, 44],
+  ].flatMap(([saturation, lightness], tone) =>
+    Array.from(
+      { length: 12 },
+      (_, step) => `hsl(${(step * 30 + tone * 10) % 360} ${saturation}% ${lightness}%)`
+    )
+  );
 
   /**
    * 1 段目の枝の色。並び順ではなくノードの id から決める（ノードを足しても、ほかの枝の
@@ -213,8 +216,9 @@
     const used = new Set();
     return children.map((child) => {
       let index = hashOf(child.id) % PALETTE.length;
+      // ぶつかったら、色相も明るさも離れた色へ飛ぶ（36 と互いに素な 13 ずつ）。
       for (let step = 0; step < PALETTE.length && used.has(index); step += 1)
-        index = (index + 1) % PALETTE.length;
+        index = (index + 13) % PALETTE.length;
       if (used.size < PALETTE.length) used.add(index);
       return PALETTE[index];
     });
@@ -251,14 +255,18 @@
     expanded = next;
   }
   /** 開いている枝をすべて閉じる / 見えている枝を 1 段ずつ開く（多すぎるときは途中まで）。 */
+  // まとめて開く・畳むと形が大きく変わるので、中心を視野の真ん中へ戻す（スクロールバーが
+  // 無いので、見失わないように）。
   function collapseAll() {
     expanded = new Set();
     limits = new Map();
+    centerRoot();
   }
   function expandVisible() {
     if (!tree) return;
     const result = expandLevel(tree, expanded);
     expanded = result.expanded;
+    centerRoot();
     if (result.stopped)
       showNotice(
         "多いので、ここまで開きました。深い所は、ダブルクリックでそのノードを中心にして見てください"
@@ -290,6 +298,7 @@
       if (!result.added) break;
     }
     expanded = next;
+    centerRoot();
     if (stopped)
       showNotice("多いので、ここまで開きました。深い所は、ダブルクリックで中心にして見てください");
   }
@@ -459,9 +468,16 @@
   $effect(() => {
     if (!canvas) return;
     const onWheel = (event) => {
-      if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      zoomTo(zoom * Math.exp(-event.deltaY * 0.002), { x: event.clientX, y: event.clientY });
+      if (event.ctrlKey || event.metaKey) {
+        zoomTo(zoom * Math.exp(-event.deltaY * 0.002), { x: event.clientX, y: event.clientY });
+        return;
+      }
+      // スクロールバーは出さず、ホイールで視野を動かす（Shift で左右）。
+      const dx = event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX;
+      const dy = event.shiftKey && !event.deltaX ? 0 : event.deltaY;
+      canvas.scrollLeft += dx;
+      canvas.scrollTop += dy;
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
     return () => canvas.removeEventListener("wheel", onWheel);
@@ -832,10 +848,8 @@
   // 中心が変わったら、中心が見える位置へ。
   let canvas = $state();
   let centeredFor;
-  $effect(() => {
-    const id = rootId;
-    if (!canvas || !id || centeredFor === id) return;
-    centeredFor = id;
+  /** 中心のノードを視野の真ん中へ（並べ終わってから）。 */
+  function centerRoot() {
     tick().then(() => {
       const root = canvas?.querySelector('[data-key="root"]');
       if (!root) return;
@@ -844,6 +858,12 @@
       canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
       canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
     });
+  }
+  $effect(() => {
+    const id = rootId;
+    if (!canvas || !id || centeredFor === id) return;
+    centeredFor = id;
+    centerRoot();
   });
   let observer;
   $effect(() => {
@@ -1792,10 +1812,11 @@
     outline: 2px solid var(--focus-ring-color);
     outline-offset: 1px;
   }
+  /* 視野はつかんで・ホイールで動かすので、スクロールバーは出さない（位置はスクリプトで動かす）。 */
   .MapCanvas {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
     padding: var(--sp3);
     cursor: grab;
   }

@@ -1162,7 +1162,11 @@
     await application.createFromFiles(parentId, Array.from(event.dataTransfer?.files ?? []));
   }
 
-  function handleBulkDelete() {
+  /**
+   * まとめて消す。既定は自動振り分け（アーカイブしていないものはアーカイブ、アーカイブ済みは
+   * 完全削除）。`permanent` なら、選んだものをすべて完全削除する（確かめる）。
+   */
+  function handleBulkDelete(permanent = false) {
     if (!$tree_data?.data || selectionSize === 0) return;
     const rootId = $tree_data.data.id;
     const targetIds = Array.from(selectionSet).filter(
@@ -1175,7 +1179,7 @@
     for (const id of targetIds) {
       const n = getNode(id, $tree_data.data);
       if (!n) continue;
-      if (isNodeEffectivelyArchived(id, $tree_data.data)) permanentIds.push(id);
+      if (permanent || isNodeEffectivelyArchived(id, $tree_data.data)) permanentIds.push(id);
       else archiveIds.push(id);
     }
     // 完全削除が混ざらなければ確認せずにアーカイブする（通知から元に戻せる）。
@@ -1261,8 +1265,9 @@
 
   function requestRemoval(id, mode) {
     if (isInMultiSelection(id)) {
-      // bulk は自動振り分けに統一（active→archive、archived→完全削除）
-      handleBulkDelete();
+      // まとめての「削除」は自動振り分け（active→archive、archived→完全削除）。
+      // メニューの「完全に削除」は、選んだものをすべて完全削除する。
+      handleBulkDelete(mode === "permanent");
       return;
     }
     const node = getNode(id, $tree_data.data);
