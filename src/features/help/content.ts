@@ -19,6 +19,8 @@ export interface HelpItem {
   does: string;
   /** 「?」の吹き出しにも出す（章の要点）。 */
   brief?: true;
+  /** ボタン 1 つの横の「?」から、この項目だけを出すときの名前（`helpItem(section, key)`）。 */
+  key?: string;
 }
 
 export interface HelpGroup {
@@ -45,6 +47,7 @@ export type HelpSectionId =
   | "capture"
   | "detail"
   | "window"
+  | "workspace"
   | "shortcuts"
   | "cli";
 
@@ -62,6 +65,10 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         items: [
           { how: "サイドバー", does: "ワークスペース・Inbox・保存した検索・プロジェクトを選ぶ" },
+          {
+            how: "サイドバーのワークスペース名（▾）",
+            does: "登録したワークスペースから選んで切り替える。末尾の「追加・管理…」でフォルダーの追加や読み込み直し",
+          },
           {
             how: "一覧のタイトル（パンくず）",
             does: "いまの範囲。先祖を押すとその範囲を開く。「一覧／マップ」で出し方を切り替える",
@@ -419,6 +426,29 @@ export const HELP_SECTIONS: HelpSection[] = [
     ],
   },
   {
+    id: "workspace",
+    title: "ワークスペースの管理",
+    intro: ["サイドバーのワークスペース名の欄の「追加・管理…」で開きます。"],
+    groups: [
+      {
+        items: [
+          {
+            how: "フォルダーを追加…",
+            does: "フォルダーを選んで名前を付け、ワークスペースとして登録する",
+          },
+          { how: "切り替え", does: "そのワークスペースを開く" },
+          { how: "↻", does: "アプリの外で書き換えたファイルを読み込み直す" },
+          { how: "ごみ箱", does: "登録から外す（フォルダーは消さない）" },
+          {
+            how: "旧形式のフォルダーを変換…",
+            does: "メモを別ファイルで持つ古い形式のフォルダーを、今の形式にして別の空のフォルダーへ書き出す（元のフォルダーは変えない）",
+            key: "convert",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "shortcuts",
     title: "ショートカットキー",
     intro: ["テキストの入力中は、入力欄向けのキー以外は入力が優先されます。"],
@@ -457,6 +487,15 @@ export function helpSection(id: HelpSectionId): HelpSection {
 }
 
 /** 「?」の吹き出しに出す、章の要点。 */
+/** 章の中の 1 項目（`key` で探す）。ボタン 1 つの横の「?」用。 */
+export function helpItem(id: HelpSectionId, key: string): HelpItem {
+  const item = helpSection(id)
+    .groups.flatMap((group) => group.items)
+    .find((candidate) => candidate.key === key);
+  if (!item) throw new Error(`unknown help item: ${id}/${key}`);
+  return item;
+}
+
 export function briefItems(id: HelpSectionId): HelpItem[] {
   return helpSection(id).groups.flatMap((group) => group.items.filter((item) => item.brief));
 }

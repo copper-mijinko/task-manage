@@ -531,12 +531,12 @@
       <ToggleSwitch
         left={"Dark"}
         right={"Light"}
-        leftColor="black"
-        rightColor="white"
+        leftColor="var(--theme-color-Black-main)"
+        rightColor="var(--theme-color-White-main)"
         leftTextColor="var(--fg-muted)"
         rightTextColor="var(--fg-muted)"
-        leftColorBack="rgba(0,0,0,0.5)"
-        rightColorBack="rgba(255,255,255,0.5)"
+        leftColorBack="var(--on-theme-surface-active)"
+        rightColorBack="var(--on-theme-surface-active)"
         checked={$theme == "light"}
         onclick={() => {
           $theme = $theme == "dark" ? "light" : "dark";
@@ -670,7 +670,7 @@
     --focus-ring-color: var(--on-theme-text);
     /* 押している間の層。帯の上の文字は白いので、文字色を重ねる共通の層だと面が
        明るくなり、文字との差が小さくなる。帯の上では薄い黒を重ね、押すと暗くする。 */
-    --pressed-layer: rgba(0, 0, 0, 0.18);
+    --pressed-layer: color-mix(in srgb, var(--theme-color-Black-main) 18%, transparent);
     color: var(--fg-default);
     position: sticky;
     top: 0;
@@ -680,7 +680,7 @@
   .Container :global(.ui-action) {
     background-color: transparent;
     color: var(--on-theme-text);
-    border-color: rgba(255, 255, 255, 0.35);
+    border-color: color-mix(in srgb, var(--theme-color-White-main) 35%, transparent);
   }
   /* 上の透明の指定が、共通のホバー(.ui-action:hover)を打ち消していたので、
      帯の上用の面の色で、ホバーを指定し直す。押下は共通の層(--pressed-layer)で
@@ -950,11 +950,11 @@
     margin-left: var(--sp2);
     padding: 0 var(--sp3) 0 var(--sp2);
     background-color: var(--on-theme-text);
-    color: #0f2a66;
+    color: var(--theme-color-Theme-main);
     font-weight: 700;
   }
   .QuickAddButton:hover:not(:disabled) {
-    background-color: #fff;
+    background-color: var(--theme-color-White-main);
   }
   .QuickAddButton .HeaderToolIcon {
     stroke-width: 2.2;
@@ -980,8 +980,8 @@
     height: 0.9375rem;
     padding: 0 0.225rem;
     border-radius: var(--shape-pill);
-    background-color: var(--accent-fg);
-    color: #101315;
+    background-color: var(--on-theme-primary-light);
+    color: var(--theme-color-Theme-dark);
     font-size: var(--font-label-sm);
     font-weight: 700;
     line-height: 0.9375rem;
@@ -1089,11 +1089,11 @@
     background-color: var(--hover-bg);
   }
   .WinCtrlBtn.Close:hover {
-    background-color: #e81123;
+    background-color: var(--on-theme-error);
     color: var(--fg-default);
   }
   .WinCtrlBtn.Close:active {
-    background-color: #c4101f;
+    background-color: var(--theme-color-Error-dark);
   }
   .WinCtrlBtn svg {
     width: 0.8625rem;

@@ -424,7 +424,7 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 [ renderer windows ]  workspace_graph_store が差分を持っているグラフへ当てる（取りこぼしたら全体を読み直す）
 ```
 
-起動時（と「読み込み直す」）は、`store/loader.js` がフォルダーを読んでグラフを組み立てる。
+起動時（と「ディスクから読み込み直す」）は、`store/loader.js` がフォルダーを読んでグラフを組み立てる。
 ノードのファイルは frontmatter までしか読まない（本文は `bodyLoaded: false`）。本文は、詳細を
 開いたとき（`ws:read-node-body`）、本文の検索・全メモの形式変換のとき（`ws:read-all-node-bodies`）
 に読む。本文を使うコマンド（本文の変更・コピー）は、実行の前に main がそのノードの本文を読み、
@@ -457,7 +457,7 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 中身は変わったノードだけの差分（`{ baseRevision, revision, nodes, fields, history }`）で、
 手元の revision が `baseRevision` と一致するときだけ当てる。間の更新を取りこぼしていたら
 `ws:read-graph` でグラフ全体を読み直す。どのウィンドウから編集しても正本は 1 つなので、
-競合の解決は revision の照合だけで済む。「読み込み直す」だけは、ディスクから読み直した
+競合の解決は revision の照合だけで済む。「ディスクから読み込み直す」だけは、ディスクから読み直した
 グラフ全体を全ウィンドウへ送る。
 
 #### 終了時

@@ -1819,10 +1819,10 @@
       right: "0.5rem",
     },
     ".cm-searchMatch": {
-      backgroundColor: "color-mix(in srgb, #f5c518 45%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--theme-color-Warning-light) 45%, transparent)",
     },
     ".cm-searchMatch.cm-searchMatch-selected": {
-      backgroundColor: "color-mix(in srgb, #ff8a3d 75%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--theme-color-Warning-dark) 75%, transparent)",
     },
   });
 
@@ -2791,7 +2791,7 @@
       "BIZ UDゴシック", "BIZ UDGothic", "Cascadia Mono", "Cascadia Code", consolas, "Courier New",
       monospace;
     --memo-quill-button-color: var(--theme-color-Sub-light);
-    --memo-quill-button-active-color: #06c;
+    --memo-quill-button-active-color: var(--theme-color-Primary-text);
     --memo-quill-button-height: 24px;
     --memo-quill-button-width: 24px;
 
@@ -3376,7 +3376,7 @@
     justify-content: flex-end;
     padding: 2px var(--sp2);
     border-bottom: 1px solid var(--theme-color-Shadow-main);
-    background-color: color-mix(in srgb, var(--theme-color-Main-light) 94%, black);
+    background-color: var(--canvas-subtle);
   }
 
   .preview:focus-visible {

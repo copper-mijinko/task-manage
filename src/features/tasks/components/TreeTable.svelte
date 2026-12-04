@@ -1936,7 +1936,7 @@
   .StickyTrailContent {
     pointer-events: auto;
     border-bottom: 1px solid var(--theme-color-Main-dark);
-    box-shadow: 0 2px 4px rgb(0 0 0 / 15%);
+    box-shadow: var(--shadow-popover);
   }
   .StickyBreadcrumb {
     display: flex;

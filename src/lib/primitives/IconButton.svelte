@@ -49,7 +49,7 @@
     fcolor = "var(--theme-color-Main-light)";
     bgcolor = normalColor;
     bdcolor = "none";
-    shadow = "0 0.15rem 0.375rem rgba(0,0,0,0.25), 0 .1em 0.1875rem rgba(0,0,0,0);";
+    shadow = "var(--shadow-popover);";
 
     switch (variant) {
       case "outlined":

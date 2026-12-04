@@ -1,7 +1,7 @@
 <script>
   import { tooltip } from "@lib/actions";
   import HelpItems from "@features/help/components/HelpItems.svelte";
-  import { briefItems } from "@features/help/content";
+  import { briefItems, helpItem } from "@features/help/content";
   import { openHelp } from "@features/help/stores/help";
 
   /**
@@ -16,10 +16,15 @@
    * @property {string} label 読み上げとツールチップの名前（例:「マップの操作」）
    * @property {import("@features/help/content").HelpSectionId} section ヘルプの章
    * @property {"start" | "end"} [align] 吹き出しをボタンのどちら側にそろえるか
+   * @property {string} [item] 章の 1 項目だけを出す（その項目の `key`）。ボタン 1 つの横に置くとき。
+   *   吹き出しには、その項目の説明の文だけを出す
+   * @property {boolean} [spread] 吹き出しをボタンでなく、位置を持つ親(position: relative)の幅いっぱいに出す。
+   *   ダイアログの中のように、ボタンの右に吹き出しの幅が残っていない場所で使う
    */
   /** @type {Props} */
-  let { label, section, align = "start" } = $props();
-  let items = $derived(briefItems(section));
+  let { label, section, item = undefined, align = "start", spread = false } = $props();
+  let items = $derived(item ? [] : briefItems(section));
+  let single = $derived(item ? helpItem(section, item) : undefined);
   function more() {
     open = false;
     // ヘルプを閉じたら「?」に戻る（ダイアログの中の「?」なら、そのダイアログの操作を続けられる）。
@@ -30,6 +35,27 @@
   const id = `help-${Math.random().toString(36).slice(2, 10)}`;
   let open = $state(false);
   let root = $state();
+  let popover = $state();
+  // 下に出すと切れる（ダイアログの下端など）ときは、ボタンの上に出す。
+  let above = $state(false);
+
+  /** 吹き出しを切る範囲（はみ出しを隠す・スクロールする祖先。無ければ画面）の下端。 */
+  function clipBottom(element) {
+    for (let node = element?.parentElement; node; node = node.parentElement) {
+      if (getComputedStyle(node).overflowY !== "visible")
+        return node.getBoundingClientRect().bottom;
+    }
+    return window.innerHeight;
+  }
+
+  $effect(() => {
+    if (!open || !popover) {
+      above = false;
+      return;
+    }
+    const rect = popover.getBoundingClientRect();
+    above = rect.bottom > clipBottom(popover) && rect.top - rect.height > 0;
+  });
 
   $effect(() => {
     if (!open) return;
@@ -54,7 +80,7 @@
   });
 </script>
 
-<span class="HelpMark" bind:this={root}>
+<span class="HelpMark" class:Spread={spread} bind:this={root}>
   <button
     type="button"
     class="HelpButton"
@@ -77,8 +103,21 @@
     >
   </button>
   {#if open}
-    <div class="HelpPopover" class:AlignEnd={align === "end"} {id} role="note" aria-label={label}>
-      <HelpItems {items} compact />
+    <div
+      class="HelpPopover"
+      class:AlignEnd={align === "end"}
+      class:Above={above}
+      bind:this={popover}
+      {id}
+      role="note"
+      aria-label={label}
+      data-escape-first
+    >
+      {#if single}
+        <p class="Single">{single.does}</p>
+      {:else}
+        <HelpItems {items} compact />
+      {/if}
       <button type="button" class="More" onclick={more}>ヘルプで詳しく</button>
     </div>
   {/if}
@@ -132,13 +171,27 @@
     border: 1px solid var(--border-default);
     border-radius: var(--shape-sm);
     background-color: var(--canvas-overlay, var(--canvas-subtle));
-    box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+    box-shadow: var(--shadow-popover);
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
     font-weight: 400;
     line-height: 1.6;
     text-align: left;
     white-space: normal;
+  }
+  .Single {
+    margin: 0;
+    color: var(--fg-default);
+    font-size: var(--font-label-md);
+  }
+  .HelpMark.Spread {
+    position: static;
+  }
+  .Spread .HelpPopover {
+    top: calc(100% + var(--sp1));
+    right: 0;
+    left: 0;
+    width: auto;
   }
   .More {
     display: block;
@@ -147,7 +200,7 @@
     border: 0;
     border-radius: var(--shape-xs);
     background: transparent;
-    color: var(--theme-color-Primary-main);
+    color: var(--theme-color-Primary-text);
     font: inherit;
     cursor: pointer;
   }
@@ -161,5 +214,9 @@
   .HelpPopover.AlignEnd {
     right: 0;
     left: auto;
+  }
+  .HelpPopover.Above {
+    top: auto;
+    bottom: calc(100% + var(--sp1));
   }
 </style>

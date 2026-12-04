@@ -303,7 +303,7 @@
     justify-content: center;
     align-items: flex-start;
     padding-top: 10vh;
-    background-color: rgb(0 0 0 / 40%);
+    background-color: var(--scrim);
   }
   .Palette {
     display: flex;
@@ -314,7 +314,7 @@
     border: 1px solid var(--border-default);
     border-radius: var(--shape-md);
     background-color: var(--canvas-default);
-    box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
+    box-shadow: var(--shadow-dialog);
   }
   .SearchBar {
     display: flex;

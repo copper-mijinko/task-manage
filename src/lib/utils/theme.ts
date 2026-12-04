@@ -98,6 +98,17 @@ export const THEME_DARK = {
      * 目立つので、彩度と明るさを落とす。帯の上の文字(--on-theme-*)は
      * テーマに関係なく同じ色なので、その下限を theme_contrast.test.ts で守る。
      */
+    /**
+     * 黒と白。テーマに依らず同じ値。影・幕（黒）や、濃紺の帯の上の明るい面（白）
+     * のように「テーマを問わず黒・白」でよい所で使う。文字や地の色はテーマで
+     * 入れ替わる Main / Sub を使う。
+     */
+    Black: {
+      main: "#000000",
+    },
+    White: {
+      main: "#ffffff",
+    },
     Theme: {
       light: "#2C4377",
       main: "#1F3160",
@@ -197,6 +208,13 @@ export const THEME_LIGHT = {
        * この値なら 5.66:1 で AA を満たす。
        */
       text: "#C2184A",
+    },
+    /** 黒と白。THEME_DARK と同じ値。 */
+    Black: {
+      main: "#000000",
+    },
+    White: {
+      main: "#ffffff",
     },
     Theme: {
       light: "#2B52BC",

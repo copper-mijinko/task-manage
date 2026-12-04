@@ -705,7 +705,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
     cursor: default;
   }
   .highlight-display mark {
-    background-color: color-mix(in srgb, #f5c518 60%, transparent);
+    background-color: color-mix(in srgb, var(--theme-color-Warning-light) 60%, transparent);
     color: inherit;
     border-radius: var(--shape-xs);
     padding: 0 1px;

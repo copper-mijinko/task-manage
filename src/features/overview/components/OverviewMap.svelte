@@ -1793,7 +1793,7 @@
     height: 11px;
     border: 2px solid var(--branch, var(--border-default));
     border-radius: 50%;
-    background-color: var(--canvas-default, var(--bg-default, #1e1e1e));
+    background-color: var(--canvas-default);
     cursor: crosshair;
     opacity: 0;
     transition: opacity 0.12s;
@@ -1850,7 +1850,7 @@
     border: 1px solid var(--border-default);
     border-radius: var(--shape-sm);
     background-color: var(--canvas-overlay, var(--canvas-subtle));
-    box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+    box-shadow: var(--shadow-popover);
     font-size: var(--font-label-md);
     transform: translate(-50%, 8px);
   }

@@ -27,6 +27,16 @@ describe("HelpMark", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 
+  test("with item, shows only that item's description", async () => {
+    render(HelpMark, { label: "旧形式の変換について", section: "workspace", item: "convert" });
+    await fireEvent.click(screen.getByRole("button", { name: "旧形式の変換について" }));
+    const note = screen.getByRole("note", { name: "旧形式の変換について" });
+    expect(note).toHaveTextContent("今の形式にして");
+    expect(note).not.toHaveTextContent("画面をディスクの内容にする");
+    await fireEvent.click(screen.getByRole("button", { name: "ヘルプで詳しく" }));
+    expect(get(help_view)).toEqual({ open: true, section: "workspace" });
+  });
+
   test("「ヘルプで詳しく」 opens the help at the same section", async () => {
     render(HelpMark, { label: "日ごとの見方", section: "daily" });
     await fireEvent.click(screen.getByRole("button", { name: "日ごとの見方" }));

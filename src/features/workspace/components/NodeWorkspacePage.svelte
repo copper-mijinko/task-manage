@@ -287,8 +287,8 @@
     padding: 0.3rem 0.45rem;
   }
   button.active {
-    background: var(--theme-color-Primary-main);
-    color: white;
+    background: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
   }
   .archived {
     display: flex;

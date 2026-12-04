@@ -5,6 +5,8 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { workspace_graph_store } from "@features/workspace/stores/graph";
   import * as platform from "@lib/ipc/platform";
+  import HelpMark from "@features/help/components/HelpMark.svelte";
+  import { openWorkspace, showOpenedWorkspace } from "../application/open_workspace";
 
   interface Props {
     show?: boolean;
@@ -82,17 +84,19 @@
     workspace_store.addWorkspace(pendingPath, label);
     // 追加したフォルダーをそのまま開く。以前は開いているワークスペースが
     // あると登録だけで、「切り替え」を押すまで画面に何も出なかった。
-    await workspace_store.setActive(pendingPath);
+    await openWorkspace(pendingPath);
     pendingPath = null;
     pendingLabel = "";
   }
 
   async function handleSetActive(path: string) {
-    await workspace_store.setActive(path);
+    await openWorkspace(path);
   }
 
   function handleRemove(path: string) {
+    const wasActive = $workspace_store.activeWorkspacePath === path;
     workspace_store.removeWorkspace(path);
+    if (wasActive) showOpenedWorkspace($workspace_store.activeWorkspacePath);
   }
   let activeWorkspacePath = $derived($workspace_store.activeWorkspacePath);
   // 開き直したとき・ワークスペースを切り替えたときは、前の結果の表示を消す。
@@ -123,19 +127,55 @@
               </div>
               <div class="ws-actions">
                 {#if ws.path !== $workspace_store.activeWorkspacePath}
-                  <button class="action-btn set-active" onclick={() => handleSetActive(ws.path)}>
+                  <button class="secondary-btn" onclick={() => handleSetActive(ws.path)}>
                     切り替え
                   </button>
                 {:else}
-                  <span class="active-badge">使用中</span>
+                  <!-- 押せる物と見分けるため、塗りも枠も付けない（印と色の文字だけ） -->
+                  <span class="active-badge"
+                    ><svg viewBox="0 0 24 24" aria-hidden="true"
+                      ><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                    >使用中</span
+                  >
+                {/if}
+                <!-- 読み込み直しは開いているワークスペースへの操作なので、その行に置く。
+                     ほかの行は同じ幅を空けて、ごみ箱の位置をそろえる。 -->
+                {#if ws.path === $workspace_store.activeWorkspacePath}
+                  <IconButton
+                    ariaLabel="ディスクから読み込み直す"
+                    tooltipContent="ディスクから読み込み直す（アプリの外で書き換えたとき）"
+                    variant="text"
+                    style="height:1.5rem; width:1.5rem; margin:0; box-shadow:none;"
+                    normalColor="var(--fg-muted)"
+                    activeColor="var(--theme-color-Primary-text)"
+                    disabled={reloadBusy}
+                    onclick={reloadFromDisk}
+                  >
+                    <svg
+                      class:Spinning={reloadBusy}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
+                {:else}
+                  <span class="icon-slot" aria-hidden="true"></span>
                 {/if}
                 <IconButton
                   ariaLabel="削除"
-                  tooltipContent="このワークスペースを削除"
+                  tooltipContent="登録から外す（フォルダーは消さない）"
                   variant="text"
                   style="height:1.5rem; width:1.5rem; margin:0; box-shadow:none;"
-                  normalColor="var(--theme-color-Error-main)"
-                  activeColor="var(--theme-color-Error-dark)"
+                  normalColor="var(--fg-muted)"
+                  activeColor="var(--theme-color-Error-text)"
                   onclick={() => handleRemove(ws.path)}
                 >
                   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -152,54 +192,38 @@
             </li>
           {/each}
         </ul>
+        {#if reloadMessage}<p class="migrate-note" role="status">{reloadMessage}</p>{/if}
       {:else}
         <p class="empty-note">ワークスペースが未登録です。</p>
       {/if}
 
       <!-- Add new workspace -->
-      <p class="section-label">追加</p>
       <div class="add-area">
-        <button class="select-dir-btn" onclick={handleSelectDirectory}> フォルダを選択... </button>
+        <button class="primary-btn" onclick={handleSelectDirectory}>フォルダーを追加…</button>
         {#if pendingPath}
           <span class="pending-path">{pendingPath}</span>
           <input class="label-input" bind:value={pendingLabel} placeholder="ラベル" />
-          <button class="action-btn confirm-btn" onclick={handleAdd}>追加</button>
+          <button class="primary-btn" onclick={handleAdd}>追加</button>
         {/if}
       </div>
       {#if errorMessage}
         <p class="error">{errorMessage}</p>
       {/if}
 
-      <p class="section-label">旧形式から変換して書き出す</p>
-      <div class="migrate-area">
-        <p class="migrate-note">
-          旧形式（メモを別ファイルで持つ形）のフォルダーを、別の空のフォルダーへ書き出します。メモが
-          1
-          つだけで名前が「memo」、かつ親の本文が空のものは、親の本文にまとめます。元のフォルダーは変更しません。
-        </p>
-        <button class="action-btn confirm-btn" disabled={convertBusy} onclick={convertLegacy}>
-          {convertBusy ? "変換中..." : "旧形式のフォルダーを変換..."}
-        </button>
+      <!-- 手入れの操作。見出しは置かず、ボタンの名前と「?」で足りるようにする -->
+      <div class="migrate-area tools">
+        <div class="action-row">
+          <button class="secondary-btn" disabled={convertBusy} onclick={convertLegacy}>
+            {convertBusy ? "変換中…" : "旧形式のフォルダーを変換…"}
+          </button>
+          <HelpMark label="旧形式の変換について" section="workspace" item="convert" spread />
+        </div>
         {#if convertMessage}<p class="migrate-note" role="status">{convertMessage}</p>{/if}
       </div>
-
-      {#if activeWorkspacePath}
-        <p class="section-label">ディスクから読み込み直す</p>
-        <div class="migrate-area">
-          <p class="migrate-note">
-            ワークスペースのフォルダーの Markdown ファイルを、アプリの外（エディターや AI
-            など）で書き換えたときや、旧形式のプロジェクトのフォルダーを置いたときに使います。画面はディスクの内容になります。
-          </p>
-          <button class="action-btn confirm-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
-            {reloadBusy ? "読み込み中..." : "読み込み直す"}
-          </button>
-          {#if reloadMessage}<p class="migrate-note" role="status">{reloadMessage}</p>{/if}
-        </div>
-      {/if}
     </div>
 
     <div class="footer">
-      <button class="close-btn" onclick={toggle}>閉じる</button>
+      <button class="secondary-btn" onclick={toggle}>閉じる</button>
     </div>
   </div>
 </Modal>
@@ -219,7 +243,7 @@
     font-size: 1.05rem;
     color: var(--theme-color-Sub-main);
     background-color: var(--theme-color-Main-main);
-    border-bottom: 1px solid var(--theme-color-Sub-dark);
+    border-bottom: 1px solid var(--border-muted);
   }
   .body {
     padding: var(--sp4);
@@ -230,9 +254,8 @@
   .section-label {
     font-size: var(--font-body-md);
     font-weight: bold;
-    color: var(--theme-color-Sub-main);
+    color: var(--fg-muted);
     margin: var(--sp2) 0 var(--sp1);
-    opacity: 0.7;
   }
   .workspace-list {
     list-style: none;
@@ -240,21 +263,26 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--sp1);
+    gap: var(--sp2);
   }
   .workspace-item {
     display: flex;
     align-items: center;
-    padding: var(--sp2) var(--sp3);
+    min-height: 3rem;
+    padding: var(--sp2) var(--sp2) var(--sp2) var(--sp3);
+    border: 1px solid var(--border-muted);
+    border-radius: var(--shape-sm);
     background-color: var(--theme-color-Main-main);
-    border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
-    gap: var(--sp2);
+    gap: var(--sp3);
   }
-  .workspace-item:last-child {
-    border-bottom: none;
-  }
+  /* 使用中の行は、枠と淡い地で示す（バッジを塗ると、隣のボタンと見分けにくい）。 */
   .workspace-item.active {
-    border-left: 3px solid var(--theme-color-Primary-main);
+    border-color: var(--theme-color-Primary-text);
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-Primary-text) 8%,
+      var(--theme-color-Main-main)
+    );
   }
   .ws-info {
     display: flex;
@@ -263,13 +291,13 @@
     overflow: hidden;
   }
   .ws-label {
-    font-size: 0.75rem;
-    color: var(--theme-color-Sub-main);
+    font-size: var(--font-body-md);
+    color: var(--fg-default);
     font-weight: bold;
   }
   .ws-path {
     font-size: var(--font-label-md);
-    color: var(--theme-color-Sub-dark);
+    color: var(--fg-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -281,11 +309,46 @@
     flex-shrink: 0;
   }
   .active-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 5.5rem;
     font-size: var(--font-label-md);
-    padding: 0.075rem var(--sp2);
-    border-radius: var(--shape-xs);
-    background-color: var(--theme-color-Primary-dark);
-    color: white;
+    font-weight: 700;
+    color: var(--theme-color-Primary-text);
+  }
+  .icon-slot {
+    width: 1.5rem;
+    flex: none;
+  }
+  .Spinning {
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .Spinning {
+      animation: none;
+    }
+  }
+  .active-badge svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* 「?」の吹き出しは、この行の幅いっぱいに出す（HelpMark の spread）。 */
+  .action-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
   }
   .add-area {
     display: flex;
@@ -310,39 +373,49 @@
     color: var(--theme-color-Sub-main);
     width: 7.5rem;
   }
-  .select-dir-btn,
-  .action-btn {
-    cursor: pointer;
-    border: none;
-    border-radius: var(--shape-xs);
-    padding: var(--sp1) var(--sp3);
+  /* 主の操作（フォルダーを選ぶ・追加）はパレットの Primary の面、ほかは枠だけ。以前は補助の操作が
+     緑の面で、主の操作より目立っていた。 */
+  .primary-btn,
+  .secondary-btn {
+    align-self: flex-start;
+    min-height: 2rem;
+    padding: 0 var(--sp4);
+    border-radius: var(--shape-sm);
     font-size: var(--font-body-md);
+    cursor: pointer;
   }
-  .select-dir-btn {
-    background-color: var(--theme-color-Theme-main);
-    color: white;
+  /* 主の操作は、パレットの「その上に文字を載せる塗り」用の Primary-text の面に Main-main の文字
+     （選択中の SegmentedControl と同じ組）。 */
+  .primary-btn {
+    border: none;
+    background-color: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
+    font-weight: 700;
   }
-  .select-dir-btn:hover {
-    background-color: var(--theme-color-Theme-dark);
+  .primary-btn:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-Primary-text) 88%,
+      var(--theme-color-Sub-main)
+    );
   }
-  .action-btn {
-    background-color: var(--theme-color-Primary-main);
-    color: white;
+  .secondary-btn {
+    border: 1px solid color-mix(in srgb, var(--fg-muted) 60%, transparent);
+    background-color: transparent;
+    color: var(--fg-default);
   }
-  .action-btn:hover {
-    background-color: var(--theme-color-Primary-dark);
+  .secondary-btn:hover:not(:disabled) {
+    background-color: var(--hover-bg);
   }
-  .confirm-btn {
-    background-color: var(--theme-color-Success-main);
+  .primary-btn:disabled,
+  .secondary-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
-  .confirm-btn:hover {
-    background-color: var(--theme-color-Success-dark);
-  }
-  .set-active {
-    background-color: var(--theme-color-Theme-main);
-  }
-  .set-active:hover {
-    background-color: var(--theme-color-Theme-dark);
+  .primary-btn:focus-visible,
+  .secondary-btn:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
   }
   .empty-note {
     font-size: var(--font-body-md);
@@ -356,25 +429,18 @@
     display: flex;
     justify-content: flex-end;
     padding: var(--sp3) var(--sp4);
-    border-top: 1px solid var(--theme-color-Sub-dark);
+    border-top: 1px solid var(--border-muted);
     background-color: var(--theme-color-Main-main);
-  }
-  .close-btn {
-    cursor: pointer;
-    border: none;
-    border-radius: var(--shape-xs);
-    padding: var(--sp1) var(--sp4);
-    font-size: var(--font-body-md);
-    background-color: var(--theme-color-Sub-dark);
-    color: var(--theme-color-Main-main);
-  }
-  .close-btn:hover {
-    opacity: 0.8;
   }
   .migrate-area {
     display: flex;
     flex-direction: column;
     gap: var(--sp1);
+  }
+  .tools {
+    margin-top: var(--sp2);
+    padding-top: var(--sp3);
+    border-top: 1px solid var(--border-muted);
   }
   .migrate-note {
     font-size: var(--font-body-sm);
