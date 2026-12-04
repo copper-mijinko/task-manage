@@ -434,8 +434,11 @@ delete (= archive) ではなく restore / permanently delete を出す。
    * 同じノードが複数経路に現れる場合に多重発火しないよう、拾った側が
    * すぐにストアを空に戻す。
    */
-  $effect.pre(() => {
+  // 一覧が隠れている（マップ・日ごとを出している）ときは拾わない。隠れた入力欄に
+  // フォーカスが行って、名前を入れられないまま見失うため（マップが拾う）。
+  $effect(() => {
     if (nodeId && $pending_rename_id === nodeId && !archived && !isEditing) {
+      if (input && !input.getClientRects().length) return;
       pending_rename_id.set(undefined);
       isEditing = true;
       void tick().then(() => {

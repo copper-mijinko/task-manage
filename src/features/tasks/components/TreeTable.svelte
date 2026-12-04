@@ -1916,7 +1916,8 @@
   .SettledFooter {
     position: sticky;
     bottom: 0;
-    z-index: 2;
+    /* 行（選んだ行・メニューを開いた行は前に出る）より上に重ねる。 */
+    z-index: 9997;
     display: flex;
     align-items: center;
     gap: var(--sp2);

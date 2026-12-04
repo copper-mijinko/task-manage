@@ -2,7 +2,8 @@ import { fireEvent, screen } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import OverviewMap from "@features/overview/components/OverviewMap.svelte";
 import { table_selected_id } from "@stores";
-import { clearSelection } from "@stores/ui";
+import { clearSelection, show_completed } from "@stores/ui";
+import { map_trail } from "@features/overview/stores/map_trail";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 
 /** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノード・ダブルクリックで中心にする。 */
@@ -28,6 +29,10 @@ describe("OverviewMap", () => {
   beforeEach(() => {
     clearSelection();
     table_selected_id.set(undefined);
+    // 終わったもの（Nested Task は完了）も出して見る（隠すのは別のテスト）。
+    show_completed.set(true);
+    // 中心の道はアプリ全体で持つので、テストごとに戻す。
+    map_trail.set({ scope: undefined, trail: [] });
   });
 
   test("shows the first level, opens a folded branch and opens a node from its card", async () => {
@@ -113,5 +118,42 @@ describe("OverviewMap", () => {
     await fireEvent.keyDown(label, { key: "0" });
     await settle();
     expect(screen.getByRole("button", { name: /^拡大率 100%/ })).toBeInTheDocument();
+  });
+
+  test("hides completed nodes unless 完了・キャンセルを表示 is on, and filters by text", async () => {
+    show_completed.set(false);
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const map = screen.getByRole("tree", { name: "俯瞰マップ" });
+    // Nested Task（完了）だけが子の First Task は、開く枝が無い。
+    expect(screen.queryByRole("button", { name: "First Taskの子 1 件を開く" })).toBeNull();
+    const toggleDone = screen.getByRole("button", { name: "完了・キャンセルを表示" });
+    expect(toggleDone).toHaveAttribute("aria-pressed", "false");
+    await fireEvent.click(toggleDone);
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: "First Taskの子 1 件を開く" }));
+    expect(map).toHaveTextContent("Nested Task");
+
+    // 文字で絞る（打つのが止まってから効く）。
+    const text = screen.getByRole("searchbox", { name: /マップを文字で絞る/ });
+    await fireEvent.input(text, { target: { value: "Nested" } });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await settle();
+    expect(map).toHaveTextContent("一致 1 件");
+  });
+
+  test("adds a child from a label's menu and names it in place", async () => {
+    const { backend } = await renderWithGraph(OverviewMap, { tree: project() });
+    const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
+    const menuButton = stage.querySelector('[aria-label="First Taskの操作"]');
+    await fireEvent.click(menuButton);
+    await fireEvent.click(screen.getByRole("menuitem", { name: /子ノードを追加/ }));
+    await settle();
+    const input = await screen.findByRole("textbox", { name: "新しいノードの名前" });
+    await fireEvent.input(input, { target: { value: "Map Child" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await settle();
+    const names = Object.values(backend.graph().nodes).map((node) => node.name);
+    expect(names).toContain("Map Child");
+    expect(stage).toHaveTextContent("Map Child");
   });
 });

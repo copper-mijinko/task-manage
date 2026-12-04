@@ -1,5 +1,5 @@
 <script>
-  import { getContext, onDestroy, tick } from "svelte";
+  import { getContext, onDestroy, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import {
     buildOverview,
@@ -15,6 +15,12 @@
   import { tooltip } from "@lib/actions";
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { table_selected_id } from "@stores";
+  import { pending_rename_id, show_completed } from "@stores/ui";
+  import { map_trail } from "@features/overview/stores/map_trail";
+  import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
+  import { memoContentForSearch } from "@features/memos/utils/memo_utils";
+  import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
+  import Dialog from "@lib/primitives/Dialog.svelte";
 
   /**
    * 俯瞰マップ（マインドマップ）。中心のノードを真ん中に置き、1 段目の枝を左右に振り分けて
@@ -33,20 +39,17 @@
   let expanded = $state(new Set());
   /** ノードごとの、出す子の数（「ほか N 件」で増やす）。 */
   let limits = $state(new Map());
-  /** たどった道（最後が中心）。範囲を変えたら範囲の根だけに戻す。 */
-  let trail = $state([]);
-  let lastScope = $state(undefined);
   let scopeRoot = $derived(
     $scope || Object.values($records ?? {}).find((record) => !record.parents?.length)?.id
   );
-  $effect(() => {
-    if ($scope !== lastScope) {
-      lastScope = $scope;
-      expanded = new Set();
-      limits = new Map();
-      trail = [];
-    }
-  });
+  /**
+   * たどった道（範囲の根の次から、最後が中心）。範囲ごとに持ち、ページの履歴にも積む
+   * （戻る・進むで中心の移動を行き来できる）。
+   */
+  let trail = $derived($map_trail.scope === scopeRoot ? $map_trail.trail : []);
+  function setTrail(next) {
+    map_trail.set({ scope: scopeRoot, trail: next });
+  }
   /** 状態で絞る（内訳の区分）。空なら絞らない。 */
   let statuses = $state(new Set());
   function toggleStatus(key) {
@@ -55,7 +58,66 @@
     else next.add(key);
     statuses = next;
   }
-  let filtering = $derived(statuses.size > 0 && statuses.size < 4);
+  let statusFiltering = $derived(statuses.size > 0 && statuses.size < 4);
+
+  // ── 文字で絞る（名前・タグ・本文）。打つのが止まってから効かせる ─────────
+  let text = $state("");
+  let textSettled = $state("");
+  let textTimer;
+  $effect(() => {
+    const value = text;
+    clearTimeout(textTimer);
+    textTimer = setTimeout(() => (textSettled = value.trim()), 150);
+  });
+  onDestroy(() => clearTimeout(textTimer));
+  let bodies = $state(undefined);
+  let bodiesRequested = false;
+  $effect(() => {
+    if (textSettled && !bodiesRequested) {
+      bodiesRequested = true;
+      void application.loadAllBodies().then((value) => (bodies = value ?? undefined));
+    }
+  });
+  let tokens = $derived(
+    textSettled ? tokenizeFullTextQuery(textSettled).map((token) => token.toLowerCase()) : []
+  );
+  /** 小文字にした名前・タグ・本文（絞るときだけ作る）。 */
+  let haystack = $derived.by(() => {
+    if (!tokens.length) return null;
+    const map = new Map();
+    for (const record of Object.values($records ?? {})) {
+      if (!record) continue;
+      const body = memoContentForSearch(bodies?.[record.id]?.body ?? record.body ?? "");
+      map.set(
+        record.id,
+        `${record.name ?? ""}\n${(record.tags ?? []).join(" ")}\n${body}`.toLowerCase()
+      );
+    }
+    return map;
+  });
+  let filtering = $derived(statusFiltering || tokens.length > 0);
+  let predicate = $derived.by(() => {
+    if (!filtering) return undefined;
+    const keys = statuses;
+    const words = tokens;
+    const hay = haystack;
+    return (id) => {
+      if (statusFiltering && !keys.has(bucketOf($records?.[id]?.status))) return false;
+      if (words.length) {
+        const value = hay?.get(id) ?? "";
+        if (!words.every((word) => value.includes(word))) return false;
+      }
+      return true;
+    };
+  });
+  const bucketOf = (status) =>
+    status === "Completed" || status === "Canceled"
+      ? "done"
+      : status === "In Progress"
+        ? "doing"
+        : status === "Pending"
+          ? "waiting"
+          : "rest";
   map_filter_mode.load();
   /** @type {{ value: import("@features/overview/stores/map_filter_mode").MapFilterMode, label: string, title: string }[]} */
   const FILTER_MODES = [
@@ -72,12 +134,30 @@
     [scopeRoot, ...trail].filter((id, index) => id && (index === 0 || $records?.[id]))
   );
   let rootId = $derived(path[path.length - 1]);
+  /**
+   * 中心ごとに、開いた枝と「ほか N 件」の続きを覚える。中心を移したら、その中心の分を
+   * 出す（前の中心で開いた枝が、新しい中心の下で勝手に開いて見えないように）。
+   */
+  const memory = new Map();
+  let lastRoot;
+  $effect.pre(() => {
+    const id = rootId;
+    if (id === lastRoot) return;
+    untrack(() => {
+      if (lastRoot) memory.set(lastRoot, { expanded, limits });
+      const saved = memory.get(id);
+      expanded = saved?.expanded ?? new Set();
+      limits = saved?.limits ?? new Map();
+    });
+    lastRoot = id;
+  });
   let tree = $derived(
     rootId
       ? buildOverview($records ?? {}, rootId, expanded, today, {
           limits,
-          statuses,
+          predicate,
           prune: $map_filter_mode !== "dim",
+          hideSettled: !$show_completed,
         })
       : null
   );
@@ -116,6 +196,29 @@
   ];
 
   /**
+   * 1 段目の枝の色。並び順ではなくノードの id から決める（ノードを足しても、ほかの枝の
+   * 色が変わらない）。同じ色がぶつかったら、空いている次の色にする。
+   */
+  const hashOf = (value) => {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i += 1) {
+      hash ^= value.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  };
+  function branchColors(children) {
+    const used = new Set();
+    return children.map((child) => {
+      let index = hashOf(child.id) % PALETTE.length;
+      for (let step = 0; step < PALETTE.length && used.has(index); step += 1)
+        index = (index + 1) % PALETTE.length;
+      if (used.size < PALETTE.length) used.add(index);
+      return PALETTE[index];
+    });
+  }
+
+  /**
    * 1 段目を左右に振り分ける。並びはそのままに、見えている数が釣り合うように前から順に
    * 右・左へ置く（同じなら右）。
    */
@@ -124,8 +227,9 @@
     const left = [];
     let rightWeight = 0;
     let leftWeight = 0;
+    const colors = branchColors(tree?.children ?? []);
     (tree?.children ?? []).forEach((child, index) => {
-      const item = { node: child, color: PALETTE[index % PALETTE.length] };
+      const item = { node: child, color: colors[index] };
       const weight = visibleCount(child);
       if (rightWeight <= leftWeight) {
         right.push(item);
@@ -162,6 +266,31 @@
         "ここで開けるのはここまでです。先は、ダブルクリックでそのノードを中心にして見てください"
       );
   }
+  /** 開ける深さまで、すべて開く（見えるノードが多すぎるときは途中まで）。 */
+  function expandAll() {
+    if (!tree) return;
+    let next = expanded;
+    let stopped = false;
+    for (let round = 0; round < 10; round += 1) {
+      const current = buildOverview($records ?? {}, rootId, next, today, {
+        limits,
+        predicate,
+        prune: $map_filter_mode !== "dim",
+        hideSettled: !$show_completed,
+      });
+      if (!current) break;
+      const result = expandLevel(current, next, { budget: 600 });
+      next = result.expanded;
+      if (result.stopped) {
+        stopped = true;
+        break;
+      }
+      if (!result.added) break;
+    }
+    expanded = next;
+    if (stopped)
+      showNotice("多いので、ここまで開きました。深い所は、ダブルクリックで中心にして見てください");
+  }
   function showMore(node) {
     const base = node.depth === 0 ? OVERVIEW_ROOT_LIMIT : OVERVIEW_CHILD_LIMIT;
     limits = new Map(limits).set(node.id, (limits.get(node.id) ?? base) + base);
@@ -169,7 +298,7 @@
   /** そのノードを中心にする。道にあればそこまで戻る。 */
   function focus(id) {
     const at = path.indexOf(id);
-    trail = at >= 0 ? path.slice(1, at + 1) : [...path.slice(1), id];
+    setTrail(at >= 0 ? path.slice(1, at + 1) : [...path.slice(1), id]);
   }
 
   async function open(id) {
@@ -384,6 +513,166 @@
     else return;
     event.preventDefault();
   }
+
+  // ── ノードのメニュー・名前の変更・追加 ──────────────────────────────
+  let menu = $state(null);
+  let renaming = $state(null);
+  let renameText = $state("");
+  let renameInput = $state();
+  let confirmDelete = $state(null);
+  /** 置き場所（key）→ 表示している親の id。 */
+  const parentIdOf = (parentKey) =>
+    parentKey ? stage?.querySelector(`[data-key="${parentKey}"]`)?.dataset.nodeId : undefined;
+  function openMenu(event, node, parentKey) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const parentId = parentKey ? parentIdOf(parentKey) : undefined;
+    const isRoot = !parentKey;
+    const archived = Boolean($records?.[node.id]?.archived);
+    const isToday = Boolean($records?.[node.id]?.today);
+    const protectedNode = application.isProtected?.(node.id);
+    const items = [
+      { title: "名前を変更", action: "rename", shortcut: "F2", icon: ICON.rename },
+      { type: "separator" },
+      ...(isRoot ? [] : [{ title: "下にノードを追加", action: "addBelow", icon: ICON.add }]),
+      { title: "子ノードを追加", action: "addChild", icon: ICON.child },
+      { type: "separator" },
+      ...(isRoot
+        ? []
+        : [
+            {
+              title: "中心にする",
+              action: "center",
+              shortcut: "ダブルクリック",
+              icon: ICON.center,
+            },
+          ]),
+      ...(protectedNode || isRoot
+        ? []
+        : [
+            {
+              title: isToday ? "今日から外す" : "今日に入れる",
+              action: isToday ? "unsetToday" : "setToday",
+              icon: ICON.today,
+            },
+            { title: "ナレッジにも置く", action: "addToKnowledge", icon: ICON.knowledge },
+          ]),
+      ...(node.parentCount > 1 && parentId
+        ? [{ title: "この親から外す", action: "detach", icon: ICON.detach }]
+        : []),
+      ...(protectedNode || isRoot
+        ? []
+        : [
+            { type: "separator" },
+            {
+              title: "アーカイブ",
+              action: "archive",
+              disabled: archived,
+              icon: ICON.trash,
+            },
+            { title: "完全に削除", action: "delete", icon: ICON.trash },
+          ]),
+    ];
+    menu = {
+      node,
+      parentId,
+      items: items.filter(
+        (item, index, list) =>
+          item.type !== "separator" ||
+          (index > 0 && index < list.length - 1 && list[index - 1].type !== "separator")
+      ),
+      position: { x: rect.left, y: rect.bottom + 2 },
+    };
+  }
+  async function onMenuAction({ action }) {
+    const current = menu;
+    menu = null;
+    if (!current) return;
+    const { node, parentId } = current;
+    if (action === "rename") startRename(node.id);
+    else if (action === "addChild") await addNode(node.id, "append");
+    else if (action === "addBelow") await addNode(node.id, "insert_after", parentId);
+    else if (action === "center") focus(node.id);
+    else if (action === "setToday") await application.setToday([node.id], true);
+    else if (action === "unsetToday") await application.setToday([node.id], false);
+    else if (action === "addToKnowledge") await application.addToKnowledge([node.id]);
+    else if (action === "detach")
+      await application.connect(
+        { childId: node.id, removeParentId: parentId },
+        `「${node.name}」を「${nameOf(parentId)}」から外しました`
+      );
+    else if (action === "archive") await application.archiveWithNotice([node.id]);
+    else if (action === "delete") confirmDelete = node;
+  }
+  /**
+   * ノードを足して、そのまま名前を入れる。`insert_after` は表示している親の下で、
+   * そのノードのすぐ後ろ。足した先の枝は開く。
+   */
+  async function addNode(id, mode, parentId) {
+    const openUnder = mode === "append" ? id : parentId;
+    if (openUnder && openUnder !== rootId) expanded = new Set(expanded).add(openUnder);
+    await application.add(id, mode, parentId ? `${parentId}/${id}` : id);
+  }
+  function startRename(id) {
+    renaming = id;
+    renameText = $records?.[id]?.name ?? "";
+    void tick().then(() => {
+      renameInput?.focus();
+      renameInput?.select();
+    });
+  }
+  async function finishRename(commit) {
+    const id = renaming;
+    if (!id) return;
+    renaming = null;
+    const value = renameText.trim();
+    if (!commit) {
+      // 足したばかりで名前を入れずにやめたら、足したことも取り消す。
+      if (application.isFreshNode?.(id)) await application.cancelCreation(id);
+      return;
+    }
+    if (value && value !== ($records?.[id]?.name ?? ""))
+      await application.updateMany({ name: value }, [id]);
+  }
+  // 足したノード・プロジェクトの名前入力を、マップに出ていればここで受ける
+  // （一覧は隠れているので受けない）。
+  $effect(() => {
+    const id = $pending_rename_id;
+    if (!id || !tree) return;
+    const find = (node) => node.id === id || node.children.some(find);
+    if (!find(tree)) return;
+    pending_rename_id.set(undefined);
+    startRename(id);
+    void tick().then(() =>
+      stage
+        ?.querySelector(`[data-node-id="${id}"]`)
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+    );
+  });
+  const ICON = {
+    rename: {
+      viewBox: "-4 -4 32 32",
+      path: "M18.111,2.293,9.384,11.021a.977.977,0,0,0-.241.39L8.052,14.684A1,1,0,0,0,9,16a.987.987,0,0,0,.316-.052l3.273-1.091a.977.977,0,0,0,.39-.241l8.728-8.727a1,1,0,0,0,0-1.414L19.525,2.293A1,1,0,0,0,18.111,2.293Z",
+    },
+    add: { viewBox: "0 0 24 24", path: "M12 5V19M5 12H19" },
+    child: { viewBox: "0 0 24 24", path: "M5 5V14H15M11 10L15 14L11 18M19 5V9M17 7H21" },
+    center: {
+      viewBox: "0 0 24 24",
+      path: "M11 2h2v3.1A7 7 0 0 1 18.9 11H22v2h-3.1A7 7 0 0 1 13 18.9V22h-2v-3.1A7 7 0 0 1 5.1 13H2v-2h3.1A7 7 0 0 1 11 5.1V2Zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z",
+    },
+    today: {
+      viewBox: "0 0 24 24",
+      path: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2Z",
+    },
+    knowledge: {
+      viewBox: "0 0 24 24",
+      path: "M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Zm2 2v11a1 1 0 0 0 1 1h7V7a1 1 0 0 0-1-1H7Zm13 1v14H9v-2h9V7h2Z",
+    },
+    detach: { viewBox: "0 0 24 24", path: "M4 11h16v2H4v-2Z" },
+    trash: {
+      viewBox: "0 0 48 48",
+      path: "M13.05 42q-1.25 0-2.125-.875T10.05 39V10.5H8v-3h9.4V6h13.2v1.5H40v3h-2.05V39q0 1.2-.9 2.1-.9.9-2.1.9Zm21.9-31.5h-21.9V39h21.9Zm-16.6 24.2h3V14.75h-3Zm8.3 0h3V14.75h-3Zm-13.6-24.2V39Z",
+    },
+  };
 
   // ── 線をつなぐ・付け替える・外す ──────────────────────────────────
   /**
@@ -614,6 +903,45 @@
   </div>
 {/snippet}
 
+{#snippet renameField(id)}
+  <input
+    bind:this={renameInput}
+    class="RenameInput"
+    aria-label={`${nameOf(id)}の名前`}
+    bind:value={renameText}
+    onkeydown={(event) => {
+      if (event.isComposing) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void finishRename(true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        void finishRename(false);
+      }
+    }}
+    onblur={() => void finishRename(true)}
+  />
+{/snippet}
+
+{#snippet menuButton(node, parentKey)}
+  <button
+    type="button"
+    class="MenuButton"
+    aria-label={`${node.name}の操作`}
+    aria-haspopup="menu"
+    onclick={(event) => openMenu(event, node, parentKey)}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true"
+      ><circle cx="6" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle
+        cx="18"
+        cy="12"
+        r="1.6"
+      /></svg
+    >
+  </button>
+{/snippet}
+
 {#snippet label(node, color, parentKey, side)}
   <div
     class="Node"
@@ -642,22 +970,28 @@
       title="ドラッグして、落とした先をこの子にする"
       onpointerdown={(event) => startConnect(event, "link", node.id, null)}
     ></span>
-    <button
-      type="button"
-      class="NodeName"
-      title={[
-        node.name,
-        node.status ? statusLabel(node.status) : "",
-        "押すと開く・ダブルクリックで中心に",
-      ]
-        .filter(Boolean)
-        .join("\n")}
-      onclick={() => open(node.id)}
-      ondblclick={() => focus(node.id)}
-    >
+    {#if renaming === node.id}
       <span class="StatusDot" aria-hidden="true"></span>
-      <span class="NameText">{node.name}</span>
-    </button>
+      {@render renameField(node.id)}
+    {:else}
+      <button
+        type="button"
+        class="NodeName"
+        title={[
+          node.name,
+          node.status ? statusLabel(node.status) : "",
+          "押すと開く・ダブルクリックで中心に",
+        ]
+          .filter(Boolean)
+          .join("\n")}
+        onclick={() => open(node.id)}
+        ondblclick={() => focus(node.id)}
+      >
+        <span class="StatusDot" aria-hidden="true"></span>
+        <span class="NameText">{node.name}</span>
+      </button>
+    {/if}
+    {@render menuButton(node, parentKey)}
     {#if node.parentCount > 1}
       <span class="Badge" title={`親が ${node.parentCount} つあります`}>親 {node.parentCount}</span>
     {/if}
@@ -759,6 +1093,25 @@
 <section class="OverviewMap" aria-label="マップ" onkeydown={onMapKey}>
   <div class="MapBar">
     <!-- 凡例がそのまま、状態で絞るボタン（何も押していなければ全部）。 -->
+    <!-- 文字で絞る（名前・タグ・本文）。状態の絞り込みと重ねて効く。 -->
+    <label class="TextFilter">
+      <svg viewBox="0 0 24 24" aria-hidden="true"
+        ><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg
+      >
+      <input
+        type="search"
+        aria-label="マップを文字で絞る（名前・タグ・本文）"
+        placeholder="絞る"
+        bind:value={text}
+        onkeydown={(event) => {
+          if (event.key === "Escape" && text) {
+            event.preventDefault();
+            event.stopPropagation();
+            text = "";
+          }
+        }}
+      />
+    </label>
     <div class="Legend" role="group" aria-label="状態で絞る">
       {#each SEGMENTS as segment (segment.key)}
         <button
@@ -788,7 +1141,10 @@
           class="MapTool"
           aria-label="絞り込みを外す"
           use:tooltip={tip("絞り込みを外す")}
-          onclick={() => (statuses = new Set())}
+          onclick={() => {
+            statuses = new Set();
+            text = "";
+          }}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
@@ -813,6 +1169,34 @@
           >
         </button>
       {/if}
+      <button
+        type="button"
+        class="MapTool"
+        aria-label="完了・キャンセルを表示"
+        aria-pressed={$show_completed ? "true" : "false"}
+        use:tooltip={tip(
+          $show_completed ? "完了・キャンセルを隠す" : "完了・キャンセルを表示（いまは隠している）"
+        )}
+        onclick={() => show_completed.set(!$show_completed)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><circle cx="12" cy="12" r="8" /><path
+            d="M8.5 12.5l2.5 2.5 4.5-5"
+          />{#if !$show_completed}<path d="M4 20L20 4" />{/if}</svg
+        >
+      </button>
+      <span class="ToolSep" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="MapTool"
+        aria-label="すべて開く"
+        use:tooltip={tip("開ける深さまで、すべて開く")}
+        onclick={expandAll}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><path d="M7 11l5 5 5-5M7 5l5 5 5-5M5 20h14" /></svg
+        >
+      </button>
       <button
         type="button"
         class="MapTool"
@@ -916,92 +1300,121 @@
     ondblclick={onCanvasDoubleClick}
   >
     {#if tree}
-      <div class="Zoom" style:zoom>
-        <div class="Stage" bind:this={stage} role="tree" aria-label="俯瞰マップ">
-          <svg
-            class="Links"
-            width={size.width}
-            height={size.height}
-            viewBox={`0 0 ${size.width} ${size.height}`}
-            aria-hidden="true"
-          >
-            {#if connect}
-              <path class="Rubber" d={connectPath(connect)} />
-            {/if}
-            {#each links as link (link.key)}
-              <path
-                d={link.d}
-                stroke={link.cross === "cycle" ? "var(--theme-color-Warning-main)" : link.color}
-                stroke-width={link.width}
-                class:Cross={link.cross}
-              />
-            {/each}
-          </svg>
-          <ul class="Side SideLeft" role="group" id="overview-left">
-            {#each sides.left as item (item.node.key)}
-              {@render branch(item.node, item.color, "root", "left")}
-            {/each}
-          </ul>
-          <div
-            class="RootItem"
-            role="treeitem"
-            aria-selected={$table_selected_id === tree.id}
-            aria-expanded="true"
-            aria-owns="overview-left overview-right"
-          >
-            <div
-              class="Node RootNode"
-              class:Selected={$table_selected_id === tree.id}
-              class:DropTarget={connect?.targetId === tree.id}
-              data-node-id={tree.id}
-              data-key="root"
+      <!-- 周りに余白を取って、全体が収まっているときもつかんで動かせるようにする。 -->
+      <div class="PanArea">
+        <div class="Zoom" style:zoom>
+          <div class="Stage" bind:this={stage} role="tree" aria-label="俯瞰マップ">
+            <svg
+              class="Links"
+              width={size.width}
+              height={size.height}
+              viewBox={`0 0 ${size.width} ${size.height}`}
+              aria-hidden="true"
             >
-              <!-- 線の出口（左右）。ここからドラッグして、落とした先を子にする。 -->
-              <span
-                class="Port Out RootPort PortLeft"
-                aria-hidden="true"
-                title="ドラッグして、落とした先をこの子にする"
-                onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
-              ></span>
-              <span
-                class="Port Out RootPort PortRight"
-                aria-hidden="true"
-                title="ドラッグして、落とした先をこの子にする"
-                onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
-              ></span>
-              <button
-                type="button"
-                class="NodeName"
-                title={tree.name}
-                onclick={() => open(tree.id)}
+              {#if connect}
+                <path class="Rubber" d={connectPath(connect)} />
+              {/if}
+              {#each links as link (link.key)}
+                <path
+                  d={link.d}
+                  stroke={link.cross === "cycle" ? "var(--theme-color-Warning-main)" : link.color}
+                  stroke-width={link.width}
+                  class:Cross={link.cross}
+                />
+              {/each}
+            </svg>
+            <ul class="Side SideLeft" role="group" id="overview-left">
+              {#each sides.left as item (item.node.key)}
+                {@render branch(item.node, item.color, "root", "left")}
+              {/each}
+            </ul>
+            <div
+              class="RootItem"
+              role="treeitem"
+              aria-selected={$table_selected_id === tree.id}
+              aria-expanded="true"
+              aria-owns="overview-left overview-right"
+            >
+              <div
+                class="Node RootNode"
+                class:Selected={$table_selected_id === tree.id}
+                class:DropTarget={connect?.targetId === tree.id}
+                data-node-id={tree.id}
+                data-key="root"
               >
-                <span class="NameText">{tree.name}</span>
-              </button>
-              {#if tree.descendantCount > 0}
-                {@render breakdownBar(tree)}
-              {/if}
-              {#if filtering}
-                <span class="Badge Match">一致 {tree.matchCount ?? 0} 件</span>
-              {/if}
-              {#if tree.hiddenCount}
-                <button
-                  type="button"
-                  class="Toggle"
-                  aria-label={`${tree.name}の残りの子 ${tree.hiddenCount} 件のうち、続きを出す`}
-                  onclick={() => showMore(tree)}>ほか {tree.hiddenCount} 件</button
-                >
-              {/if}
+                <!-- 線の出口（左右）。ここからドラッグして、落とした先を子にする。 -->
+                <span
+                  class="Port Out RootPort PortLeft"
+                  aria-hidden="true"
+                  title="ドラッグして、落とした先をこの子にする"
+                  onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
+                ></span>
+                <span
+                  class="Port Out RootPort PortRight"
+                  aria-hidden="true"
+                  title="ドラッグして、落とした先をこの子にする"
+                  onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
+                ></span>
+                {#if renaming === tree.id}
+                  {@render renameField(tree.id)}
+                {:else}
+                  <button
+                    type="button"
+                    class="NodeName"
+                    title={tree.name}
+                    onclick={() => open(tree.id)}
+                  >
+                    <span class="NameText">{tree.name}</span>
+                  </button>
+                {/if}
+                {@render menuButton(tree, null)}
+                {#if tree.descendantCount > 0}
+                  {@render breakdownBar(tree)}
+                {/if}
+                {#if filtering}
+                  <span class="Badge Match">一致 {tree.matchCount ?? 0} 件</span>
+                {/if}
+                {#if tree.hiddenCount}
+                  <button
+                    type="button"
+                    class="Toggle"
+                    aria-label={`${tree.name}の残りの子 ${tree.hiddenCount} 件のうち、続きを出す`}
+                    onclick={() => showMore(tree)}>ほか {tree.hiddenCount} 件</button
+                  >
+                {/if}
+              </div>
             </div>
+            <ul class="Side SideRight" role="group" id="overview-right">
+              {#each sides.right as item (item.node.key)}
+                {@render branch(item.node, item.color, "root", "right")}
+              {/each}
+            </ul>
           </div>
-          <ul class="Side SideRight" role="group" id="overview-right">
-            {#each sides.right as item (item.node.key)}
-              {@render branch(item.node, item.color, "root", "right")}
-            {/each}
-          </ul>
         </div>
       </div>
     {/if}
   </div>
+  <TaskMenu
+    show={Boolean(menu)}
+    position={menu?.position ?? { x: 0, y: 0 }}
+    menuItems={menu?.items ?? []}
+    taskText={menu?.node?.name ?? ""}
+    onaction={onMenuAction}
+    onclose={() => (menu = null)}
+  />
+  <Dialog
+    show={Boolean(confirmDelete)}
+    toggle={() => (confirmDelete = null)}
+    header="完全削除の確認"
+    content={`「${confirmDelete?.name ?? ""}」を完全に削除します。子は残り、ほかに親が無いものはワークスペースのいちばん上に付け直します。「元に戻す」で戻せます。`}
+    ok="完全に削除"
+    danger={true}
+    callback={() => {
+      const target = confirmDelete;
+      confirmDelete = null;
+      if (target) void application.removeWithNotice({ remove: [target.id] });
+    }}
+  />
   {#if confirmation}
     <div
       class="Confirm"
@@ -1145,6 +1558,97 @@
     min-width: 3.2em;
     font-size: var(--font-label-sm);
     font-variant-numeric: tabular-nums;
+  }
+  .TextFilter {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: calc(var(--tap-min) - 6px);
+    padding: 0 var(--sp1);
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
+    color: var(--fg-muted);
+  }
+  .TextFilter:focus-within {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -1px;
+  }
+  .TextFilter svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+  .TextFilter input {
+    width: 7rem;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg-default);
+    font: inherit;
+  }
+  .TextFilter input:focus {
+    outline: none;
+  }
+  .MapTool[aria-pressed="true"] {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .MenuButton {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .MenuButton svg {
+    width: 14px;
+    height: 14px;
+    fill: currentcolor;
+  }
+  .Node:hover > .MenuButton,
+  .Node:focus-within > .MenuButton,
+  .Node.Selected > .MenuButton {
+    opacity: 1;
+  }
+  .MenuButton:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .MenuButton:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .RenameInput {
+    min-width: 8rem;
+    padding: 2px 4px;
+    border: 1px solid var(--theme-color-Primary-main);
+    border-radius: var(--shape-xs);
+    background-color: var(--canvas-default);
+    color: var(--fg-default);
+    font: inherit;
+    font-size: var(--font-label-md);
+  }
+  /* 周りの余白（全体が収まっていても、つかんで動かせる）。 */
+  .PanArea {
+    box-sizing: border-box;
+    display: flex;
+    min-width: 100%;
+    min-height: 100%;
+    width: max-content;
+    padding: 30vh 30vw;
   }
   .ToolSep {
     width: 1px;

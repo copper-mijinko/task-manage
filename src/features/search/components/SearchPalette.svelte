@@ -132,6 +132,19 @@
     );
   }
 
+  // Esc は、入力欄にフォーカスが入る前（開いた直後）でも閉じる。ほかの画面の Esc（選択を
+  // 外すなど）より先に受ける。
+  $effect(() => {
+    const onKey = (event) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeSearchView();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
   function onKeydown(event) {
     if (event.isComposing) return;
     if (event.key === "Escape") {

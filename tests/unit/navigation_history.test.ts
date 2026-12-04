@@ -6,6 +6,7 @@ import { workspace_store } from "@features/workspace/stores/workspace";
 import { canGoBack, canGoForward, navigation_history } from "@stores/navigation_history";
 import { INBOX_SELECTED_ID } from "@features/inbox/stores/inbox";
 import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
+import { map_trail } from "@features/overview/stores/map_trail";
 import type { SelectedType } from "@app-types/app";
 
 /**
@@ -421,5 +422,25 @@ describe("navigation_history store", () => {
     navigation_history.back();
     await flushMicrotask();
     expect(get(selected_id)).toBe("A");
+  });
+
+  test("マップで中心を移すと 1 エントリ積まれ、戻る・進むで中心も戻る", async () => {
+    map_trail.set({ scope: undefined, trail: [] });
+    await navigateTo("WorkspaceProject", "project-A");
+    map_trail.set({ scope: "project-A", trail: ["x"] });
+    await flushMicrotask();
+    map_trail.set({ scope: "project-A", trail: ["x", "y"] });
+    await flushMicrotask();
+    expect(get(navigation_history).entries.map((e) => e.mapTrail)).toEqual([undefined, "x", "x/y"]);
+    navigation_history.back();
+    await flushMicrotask();
+    expect(get(map_trail)).toEqual({ scope: "project-A", trail: ["x"] });
+    navigation_history.back();
+    await flushMicrotask();
+    expect(get(map_trail)).toEqual({ scope: "project-A", trail: [] });
+    navigation_history.forward();
+    await flushMicrotask();
+    expect(get(map_trail).trail).toEqual(["x"]);
+    map_trail.set({ scope: undefined, trail: [] });
   });
 });

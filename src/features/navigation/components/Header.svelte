@@ -963,7 +963,7 @@
     font-weight: 700;
   }
   .QuickAddButton:hover:not(:disabled) {
-    background-color: #ffffff;
+    background-color: #fff;
   }
   .QuickAddButton .HeaderToolIcon {
     stroke-width: 2.2;

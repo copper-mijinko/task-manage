@@ -813,6 +813,7 @@
   }
   /* 「プロジェクト」の見出しは、押すと畳める。見た目は「ワークスペース」の見出しと同じ。 */
   .ProjectSectionHeader {
+    margin-top: var(--sp4);
     padding-right: var(--sp1);
   }
   .SectionToggle {
@@ -892,9 +893,7 @@
   .InboxRow {
     margin-top: var(--sp3);
   }
-  .ProjectSectionHeader {
-    margin-top: var(--sp4);
-  }
+
   /* 項目の文字の位置はそろえたまま、アイコンを見出しのアイコンの列に置く。 */
   .RowIcon {
     position: absolute;

@@ -504,6 +504,45 @@ test("help opens from the sidebar, F1, a pane's ? and settings, and closes one l
     await categories.getByRole("button", { name: /^ヘルプ/ }).click();
     await expect(page.getByRole("dialog", { name: "設定" })).toHaveCount(0);
     await expect(chapter()).toHaveText("ショートカットキー");
-    await expect(help).toContainText("名前・タグ・本文から探して");
+    await expect(help).toContainText("名前・タグ・本文から探す");
+  });
+});
+
+test("Inbox and 日ごと toggle back, and the map adds a node from its menu and hides completed ones", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    const heading = page.getByRole("navigation", { name: "いまの範囲" });
+
+    // Inbox は押し直すと前の範囲へ戻る。日ごとのあいだは一覧／マップを出さない。
+    await page.getByRole("button", { name: "Inboxを開く" }).click();
+    await expect(heading).toContainText("Inbox");
+    await page.getByRole("button", { name: "Inboxを開く" }).click();
+    await expect(heading).not.toContainText("Inbox");
+    await page.getByRole("button", { name: "日ごと", exact: true }).click();
+    await expect(page.getByRole("radiogroup", { name: "一覧の出し方" })).toHaveCount(0);
+    await page.getByRole("button", { name: "日ごと", exact: true }).click();
+    await expect(page.getByRole("radiogroup", { name: "一覧の出し方" })).toBeVisible();
+
+    // マップ: ラベルの「…」から子を足し、その場で名前を入れる。
+    await page.getByRole("radio", { name: "マップ" }).click();
+    const map = page.getByRole("tree", { name: "俯瞰マップ" });
+    const work = map.locator(".Node", {
+      has: page.getByRole("button", { name: "Work", exact: true }),
+    });
+    await work.hover();
+    await work.getByRole("button", { name: "Workの操作" }).click();
+    await page.getByRole("menuitem", { name: /子ノードを追加/ }).click();
+    const name = page.getByRole("textbox", { name: "新しいノードの名前" });
+    await expect(name).toBeFocused();
+    await name.fill("Map Child");
+    await name.press("Enter");
+    await expect.poll(() => childrenOf(app, "work")).toContain("Map Child");
+    await expect(map).toContainText("Map Child");
+
+    // 完了にしたものは、既定では出さない（「完了・キャンセルを表示」で出す）。
+    const done = page.getByRole("button", { name: "完了・キャンセルを表示" });
+    await expect(done).toHaveAttribute("aria-pressed", "false");
+    await work.getByRole("button", { name: "Workの操作" }).click();
+    await page.keyboard.press("Escape");
   });
 });

@@ -22,7 +22,7 @@ describe("HelpModal", () => {
     expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("ショートカットキー");
     // 各章のキーを、章ごとの見出しで集める。マウスだけの操作は出さない。
     expect(dialog).toHaveTextContent("一覧（ツリー）");
-    expect(dialog).toHaveTextContent("名前・タグ・本文から探して");
+    expect(dialog).toHaveTextContent("名前・タグ・本文から探す");
     expect(dialog).not.toHaveTextContent("何も無い所をドラッグ");
 
     await fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
