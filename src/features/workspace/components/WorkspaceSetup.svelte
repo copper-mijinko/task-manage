@@ -126,7 +126,7 @@
               </div>
               <div class="ws-actions">
                 {#if ws.path !== $workspace_store.activeWorkspacePath}
-                  <button class="action-btn set-active" onclick={() => handleSetActive(ws.path)}>
+                  <button class="secondary-btn" onclick={() => handleSetActive(ws.path)}>
                     切り替え
                   </button>
                 {:else}
@@ -162,11 +162,11 @@
       <!-- Add new workspace -->
       <p class="section-label">追加</p>
       <div class="add-area">
-        <button class="select-dir-btn" onclick={handleSelectDirectory}> フォルダを選択... </button>
+        <button class="primary-btn" onclick={handleSelectDirectory}>フォルダーを選択…</button>
         {#if pendingPath}
           <span class="pending-path">{pendingPath}</span>
           <input class="label-input" bind:value={pendingLabel} placeholder="ラベル" />
-          <button class="action-btn confirm-btn" onclick={handleAdd}>追加</button>
+          <button class="primary-btn" onclick={handleAdd}>追加</button>
         {/if}
       </div>
       {#if errorMessage}
@@ -180,7 +180,7 @@
           1
           つだけで名前が「memo」、かつ親の本文が空のものは、親の本文にまとめます。元のフォルダーは変更しません。
         </p>
-        <button class="action-btn confirm-btn" disabled={convertBusy} onclick={convertLegacy}>
+        <button class="secondary-btn" disabled={convertBusy} onclick={convertLegacy}>
           {convertBusy ? "変換中..." : "旧形式のフォルダーを変換..."}
         </button>
         {#if convertMessage}<p class="migrate-note" role="status">{convertMessage}</p>{/if}
@@ -193,7 +193,7 @@
             ワークスペースのフォルダーの Markdown ファイルを、アプリの外（エディターや AI
             など）で書き換えたときや、旧形式のプロジェクトのフォルダーを置いたときに使います。画面はディスクの内容になります。
           </p>
-          <button class="action-btn confirm-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
+          <button class="secondary-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
             {reloadBusy ? "読み込み中..." : "読み込み直す"}
           </button>
           {#if reloadMessage}<p class="migrate-note" role="status">{reloadMessage}</p>{/if}
@@ -202,7 +202,7 @@
     </div>
 
     <div class="footer">
-      <button class="close-btn" onclick={toggle}>閉じる</button>
+      <button class="secondary-btn" onclick={toggle}>閉じる</button>
     </div>
   </div>
 </Modal>
@@ -313,39 +313,43 @@
     color: var(--theme-color-Sub-main);
     width: 7.5rem;
   }
-  .select-dir-btn,
-  .action-btn {
-    cursor: pointer;
-    border: none;
-    border-radius: var(--shape-xs);
-    padding: var(--sp1) var(--sp3);
+  /* 主の操作（フォルダーを選ぶ・追加）は強調の面、ほかは枠だけ。どちらも地と文字の
+     コントラストを十分にとる（以前は紺の地や緑の地で、主の操作が沈んでいた）。 */
+  .primary-btn,
+  .secondary-btn {
+    align-self: flex-start;
+    min-height: 2rem;
+    padding: 0 var(--sp4);
+    border-radius: var(--shape-sm);
     font-size: var(--font-body-md);
+    cursor: pointer;
   }
-  .select-dir-btn {
-    background-color: var(--theme-color-Theme-main);
-    color: white;
+  .primary-btn {
+    border: none;
+    background-color: var(--accent-emphasis);
+    color: var(--accent-on-emphasis);
+    font-weight: 700;
   }
-  .select-dir-btn:hover {
-    background-color: var(--theme-color-Theme-dark);
+  .primary-btn:hover {
+    filter: brightness(1.08);
   }
-  .action-btn {
-    background-color: var(--theme-color-Primary-main);
-    color: white;
+  .secondary-btn {
+    border: 1px solid color-mix(in srgb, var(--fg-muted) 60%, transparent);
+    background-color: transparent;
+    color: var(--fg-default);
   }
-  .action-btn:hover {
-    background-color: var(--theme-color-Primary-dark);
+  .secondary-btn:hover:not(:disabled) {
+    background-color: var(--hover-bg);
   }
-  .confirm-btn {
-    background-color: var(--theme-color-Success-main);
+  .primary-btn:disabled,
+  .secondary-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
-  .confirm-btn:hover {
-    background-color: var(--theme-color-Success-dark);
-  }
-  .set-active {
-    background-color: var(--theme-color-Theme-main);
-  }
-  .set-active:hover {
-    background-color: var(--theme-color-Theme-dark);
+  .primary-btn:focus-visible,
+  .secondary-btn:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
   }
   .empty-note {
     font-size: var(--font-body-md);
@@ -361,18 +365,6 @@
     padding: var(--sp3) var(--sp4);
     border-top: 1px solid var(--theme-color-Sub-dark);
     background-color: var(--theme-color-Main-main);
-  }
-  .close-btn {
-    cursor: pointer;
-    border: none;
-    border-radius: var(--shape-xs);
-    padding: var(--sp1) var(--sp4);
-    font-size: var(--font-body-md);
-    background-color: var(--theme-color-Sub-dark);
-    color: var(--theme-color-Main-main);
-  }
-  .close-btn:hover {
-    opacity: 0.8;
   }
   .migrate-area {
     display: flex;

@@ -459,15 +459,20 @@
     margin: var(--sp2) 0 var(--sp4);
     font-size: var(--font-body-md);
   }
+  /* はじめにすることはこれ 1 つなので、強調の面（地と文字の組で十分なコントラスト）で出す。 */
   .EmptyStart button {
-    min-height: 1.875rem;
-    padding: 0 var(--sp4);
-    border: 1px solid var(--theme-color-Primary-main);
+    min-height: 2.25rem;
+    padding: 0 var(--sp5);
+    border: none;
     border-radius: var(--shape-sm);
-    color: var(--on-theme-primary);
-    background: var(--theme-color-Primary-main);
+    color: var(--accent-on-emphasis);
+    background: var(--accent-emphasis);
+    font-size: var(--font-body-md);
     font-weight: 700;
     cursor: pointer;
+  }
+  .EmptyStart button:hover {
+    filter: brightness(1.08);
   }
   .EmptyStart button:focus-visible {
     outline: 2px solid var(--focus-ring-color);
