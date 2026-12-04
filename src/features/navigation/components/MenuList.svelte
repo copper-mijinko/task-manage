@@ -93,6 +93,7 @@
   loadSavedSearches();
   import { pending_rename_id, showWorkspaceSetup } from "@stores/ui";
   import { markJustCreated } from "@features/workspace/application/treegrid";
+  import { openWorkspace } from "@features/workspace/application/open_workspace";
 
   function selectWorkspaceProject(proj) {
     $selected_type = "WorkspaceProject";
@@ -346,11 +347,60 @@
       $workspace_store.activeWorkspacePath?.split(/[/\\]/).pop() ??
       ""
   );
-  let isWholeWorkspaceSelected = $derived(
-    $selected_type === "WorkspaceProject" &&
-      Boolean($workspaceNavigation) &&
-      $selected_id === $workspaceNavigation.rootId
-  );
+  // ワークスペースを選ぶ一覧（サイドバーのいちばん上の名前から開く）。
+  let workspaceMenuOpen = $state(false);
+  let workspaceMenuButton = $state();
+  let workspaceMenuElement = $state();
+  function menuItems() {
+    return Array.from(workspaceMenuElement?.querySelectorAll("button") ?? []);
+  }
+  async function openWorkspaceMenu() {
+    workspaceMenuOpen = true;
+    await tick();
+    const items = menuItems();
+    (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
+  }
+  function closeWorkspaceMenu({ focusButton = false } = {}) {
+    workspaceMenuOpen = false;
+    if (focusButton) workspaceMenuButton?.focus();
+  }
+  function toggleWorkspaceMenu() {
+    if (workspaceMenuOpen) closeWorkspaceMenu();
+    else void openWorkspaceMenu();
+  }
+  function handleWorkspaceMenuKeydown(event) {
+    const items = menuItems();
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeWorkspaceMenu({ focusButton: true });
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      items[(index + step + items.length) % items.length]?.focus();
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      (event.key === "Home" ? items[0] : items.at(-1))?.focus();
+    } else if (event.key === "Tab") {
+      closeWorkspaceMenu();
+    }
+  }
+  function handleWindowPointerDown(event) {
+    if (!workspaceMenuOpen) return;
+    const target = event.target;
+    if (workspaceMenuElement?.contains(target) || workspaceMenuButton?.contains(target)) return;
+    closeWorkspaceMenu();
+  }
+  /** 一覧から選ぶ。開いているものなら全体を出し、ほかのものなら切り替える。 */
+  async function pickWorkspace(path) {
+    closeWorkspaceMenu();
+    if (path === $workspace_store.activeWorkspacePath) await showWholeWorkspace();
+    else {
+      await openWorkspace(path);
+      $sidebarCollapsed = true;
+    }
+  }
   /** ワークスペース全体のツリーを出す。 */
   async function showWholeWorkspace() {
     await workspaceApplication.load($workspace_store.activeWorkspacePath);
@@ -393,6 +443,8 @@
   }}
 />
 
+<svelte:window onpointerdown={handleWindowPointerDown} />
+
 <div class="Container">
   <!-- 包含関係のとおりに段を付ける: ワークスペース（いちばん上）＞ Inbox・保存した検索・
        プロジェクト ＞ 各プロジェクト。Inbox もプロジェクトも、いま開いているワークスペースの
@@ -425,7 +477,7 @@
       </svg>
     </button>
   </div>
-  <div class="Section WorkspaceHeader" class:Selected={isWholeWorkspaceSelected}>
+  <div class="Section WorkspaceHeader">
     <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path
         d="M3 7C3 5.89543 3.89543 5 5 5H9.58579C9.851 5 10.1054 5.10536 10.2929 5.29289L11.7071 6.70711C11.8946 6.89464 12.149 7 12.4142 7H19C20.1046 7 21 7.89543 21 9V17C21 18.1046 20.1046 19 19 19H5C3.89543 19 3 18.1046 3 17V7Z"
@@ -437,21 +489,34 @@
     </svg>
 
     {#if $workspace_store.activeWorkspacePath}
-      <!-- ワークスペース名を押すと全体のツリーを出す（以前は名前の上に別の
-           「ワークスペース全体」ボタンがあり、左端に接していた）。 -->
+      <!-- ワークスペースは開いているものだけを出す。名前を押すと、登録済みのワークスペースから
+           選んで切り替える一覧を開く（開いているものを選び直すと全体を出す）。 -->
       <button
+        bind:this={workspaceMenuButton}
         type="button"
-        class="ItemButton"
-        aria-label={activeWorkspaceName}
-        use:tooltip={{
-          color: "var(--on-theme-tooltip-fg)",
-          backgroundColor: "var(--on-theme-tooltip-bg)",
-          content: "全体を表示",
-          force: true,
+        class="ItemButton WorkspacePicker"
+        aria-haspopup="menu"
+        aria-expanded={workspaceMenuOpen}
+        aria-controls="workspace-menu"
+        aria-label={"ワークスペース: " + activeWorkspaceName}
+        onclick={toggleWorkspaceMenu}
+        onkeydown={(event) => {
+          if (event.key === "ArrowDown" && !workspaceMenuOpen) {
+            event.preventDefault();
+            void openWorkspaceMenu();
+          }
         }}
-        onclick={showWholeWorkspace}
       >
         <span class="WorkspaceName TextOverFlow">{activeWorkspaceName}</span>
+        <svg class="PickerChevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M6 9L12 15L18 9"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
       </button>
       <button
         class="WorkspaceIconBtn"
@@ -482,7 +547,42 @@
         </svg>
       </button>
     {:else}
-      <span class="ItemText NoWorkspaceHint TextOverFlow">ワークスペース未設定</span>
+      <button
+        type="button"
+        class="ItemButton"
+        onclick={() => {
+          $showWorkspaceSetup = true;
+        }}
+      >
+        <span class="ItemText NoWorkspaceHint TextOverFlow">ワークスペースを追加…</span>
+      </button>
+    {/if}
+    {#if workspaceMenuOpen}
+      <div
+        bind:this={workspaceMenuElement}
+        id="workspace-menu"
+        class="WorkspaceMenu"
+        role="menu"
+        aria-label="ワークスペース"
+        tabindex="-1"
+        onkeydown={handleWorkspaceMenuKeydown}
+      >
+        {#each $workspace_store.workspaces as ws (ws.path)}
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={ws.path === $workspace_store.activeWorkspacePath}
+            class="WorkspaceMenuItem"
+            title={ws.path}
+            onclick={() => pickWorkspace(ws.path)}
+          >
+            <span class="MenuCheck" aria-hidden="true"
+              >{ws.path === $workspace_store.activeWorkspacePath ? "✓" : ""}</span
+            >
+            <span class="TextOverFlow">{ws.label}</span>
+          </button>
+        {/each}
+      </div>
     {/if}
   </div>
   <div class="WorkspaceChildren" role="group" aria-label="ワークスペースの中">
@@ -954,16 +1054,67 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  /* 見出しの右の歯車と、名前の行（選ぶ一覧のボタン・フォルダーを開く）がくっつかないよう、
+     少しあける。 */
   .WorkspaceCaption + .WorkspaceHeader {
-    margin-top: 0;
+    margin-top: var(--sp1);
   }
   .WorkspaceHeader {
     gap: var(--sp1);
     padding-right: var(--sp1);
     border-radius: 0 var(--shape-sm) var(--shape-sm) 0;
   }
-  .WorkspaceHeader.Selected {
+  /* 名前を押すと、登録済みのワークスペースから選ぶ一覧を開く。 */
+  .WorkspacePicker {
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
+    border-radius: var(--shape-xs);
+  }
+  .WorkspacePicker:hover,
+  .WorkspacePicker[aria-expanded="true"] {
     background-color: var(--hover-bg);
+  }
+  .PickerChevron {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex-shrink: 0;
+    color: var(--fg-muted);
+  }
+  .WorkspaceMenu {
+    position: absolute;
+    top: 100%;
+    left: var(--sp2);
+    right: var(--sp1);
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    padding: var(--sp1) 0;
+    background: var(--theme-color-Main-main);
+    border: 1px solid var(--hover-bg);
+    border-radius: var(--shape-sm);
+    box-shadow: 0 0.15rem 0.375rem rgb(0 0 0 / 25%);
+  }
+  .WorkspaceMenuItem {
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
+    min-height: var(--tap-min);
+    padding: 0 var(--sp2) 0 var(--sp1);
+    color: var(--fg-default);
+    font-size: var(--font-body-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .WorkspaceMenuItem:hover,
+  .WorkspaceMenuItem:focus-visible {
+    background-color: var(--hover-bg);
+    outline: none;
+  }
+  .MenuCheck {
+    flex: 0 0 1rem;
+    text-align: center;
+    color: var(--accent-fg);
   }
   .WorkspaceHeader .ItemButton {
     flex: 1 1 auto;

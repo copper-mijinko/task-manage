@@ -5,6 +5,7 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { workspace_graph_store } from "@features/workspace/stores/graph";
   import * as platform from "@lib/ipc/platform";
+  import { openWorkspace, showOpenedWorkspace } from "../application/open_workspace";
 
   interface Props {
     show?: boolean;
@@ -82,17 +83,19 @@
     workspace_store.addWorkspace(pendingPath, label);
     // 追加したフォルダーをそのまま開く。以前は開いているワークスペースが
     // あると登録だけで、「切り替え」を押すまで画面に何も出なかった。
-    await workspace_store.setActive(pendingPath);
+    await openWorkspace(pendingPath);
     pendingPath = null;
     pendingLabel = "";
   }
 
   async function handleSetActive(path: string) {
-    await workspace_store.setActive(path);
+    await openWorkspace(path);
   }
 
   function handleRemove(path: string) {
+    const wasActive = $workspace_store.activeWorkspacePath === path;
     workspace_store.removeWorkspace(path);
+    if (wasActive) showOpenedWorkspace($workspace_store.activeWorkspacePath);
   }
   let activeWorkspacePath = $derived($workspace_store.activeWorkspacePath);
   // 開き直したとき・ワークスペースを切り替えたときは、前の結果の表示を消す。

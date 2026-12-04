@@ -50,16 +50,74 @@ describe("MenuList project list", () => {
     delete window.electronAPI;
   });
 
-  // ワークスペース名を押すと全体を出す。別の「ワークスペース全体」ボタンは置かない。
-  test("the workspace name opens the whole workspace", async () => {
+  // ワークスペースは開いているものだけを出す。名前から一覧を開き、開いているものを
+  // 選び直すと全体を、ほかのものを選ぶとそのワークスペースを出す。
+  test("the workspace name opens a list to pick a workspace", async () => {
     await seedProjects();
+    workspace_store.set({
+      workspaces: [
+        { path: TEST_WORKSPACE, label: "Workspace" },
+        { path: "/other", label: "Other" },
+      ],
+      activeWorkspacePath: TEST_WORKSPACE,
+    });
     render(MenuList);
     expect(screen.queryByRole("button", { name: "ワークスペース全体" })).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+    const picker = screen.getByRole("button", { name: "ワークスペース: Workspace" });
+    expect(picker).toHaveAttribute("aria-expanded", "false");
+    await fireEvent.click(picker);
+    const menu = screen.getByRole("menu", { name: "ワークスペース" });
+    const current = within(menu).getByRole("menuitemradio", { name: "Workspace" });
+    expect(current).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(current);
+
+    // 開いているものを選び直すと全体を出す。
+    await fireEvent.click(current);
     await waitFor(() => expect(get(selected_id)).toBe("workspace-root"));
     expect(get(selected_type)).toBe("WorkspaceProject");
     expect(get(sidebarCollapsed)).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // ほかのものを選ぶと切り替え、前の選択は残さない。
+    sidebarCollapsed.set(false);
+    await fireEvent.click(picker);
+    await fireEvent.click(screen.getByRole("menuitemradio", { name: "Other" }));
+    await waitFor(() => expect(get(workspace_store).activeWorkspacePath).toBe("/other"));
+    expect(get(selected_type)).toBe("WorkspaceProject");
+    expect(get(selected_id)).toBeUndefined();
+  });
+
+  test("the workspace list moves with the arrow keys and closes with Esc", async () => {
+    await seedProjects();
+    workspace_store.set({
+      workspaces: [
+        { path: TEST_WORKSPACE, label: "Workspace" },
+        { path: "/other", label: "Other" },
+      ],
+      activeWorkspacePath: TEST_WORKSPACE,
+    });
+    render(MenuList);
+    const picker = screen.getByRole("button", { name: "ワークスペース: Workspace" });
+    await fireEvent.keyDown(picker, { key: "ArrowDown" });
+    const menu = await screen.findByRole("menu", { name: "ワークスペース" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(menu).getAllByRole("menuitemradio")[0])
+    );
+    await fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(within(menu).getAllByRole("menuitemradio")[1]);
+    await fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(picker);
+  });
+
+  test("a click outside closes the workspace list", async () => {
+    await seedProjects();
+    render(MenuList);
+    await fireEvent.click(screen.getByRole("button", { name: "ワークスペース: Workspace" }));
+    expect(screen.getByRole("menu", { name: "ワークスペース" })).toBeInTheDocument();
+    await fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   // Inbox はプロジェクトの一覧に混ぜず、アイコンと未整理の件数付きの専用の行に出す。

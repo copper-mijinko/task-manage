@@ -1,0 +1,83 @@
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { get } from "svelte/store";
+import WorkspaceSetup from "@features/workspace/components/WorkspaceSetup.svelte";
+import { selected_id, selected_type } from "@stores/ui";
+import { workspace_store } from "@features/workspace/stores/workspace";
+
+/** ワークスペースを開いたら、その全体を選んだ状態にする（前の選択を残さない）。 */
+describe("WorkspaceSetup", () => {
+  const work = { path: "/ws/work", label: "仕事" };
+  const home = { path: "/ws/home", label: "家" };
+
+  beforeEach(() => {
+    selected_type.set(undefined);
+    selected_id.set(undefined);
+  });
+
+  function renderSetup() {
+    return render(WorkspaceSetup, { props: { show: true, toggle: () => {} } });
+  }
+
+  test("switching shows the whole new workspace instead of keeping the old node selected", async () => {
+    workspace_store.set({ workspaces: [work, home], activeWorkspacePath: work.path });
+    selected_type.set("WorkspaceProject");
+    selected_id.set("node-in-work");
+    renderSetup();
+
+    await fireEvent.click(screen.getByRole("button", { name: "切り替え" }));
+
+    expect(get(workspace_store).activeWorkspacePath).toBe(home.path);
+    expect(get(selected_type)).toBe("WorkspaceProject");
+    expect(get(selected_id)).toBeUndefined();
+  });
+
+  test("opening a workspace from the empty start shows its tree", async () => {
+    // まだ何も開いていない（はじめの画面）。ここから開くと一覧が出る。
+    workspace_store.set({ workspaces: [home], activeWorkspacePath: null });
+    renderSetup();
+
+    await fireEvent.click(screen.getByRole("button", { name: "切り替え" }));
+
+    expect(get(workspace_store).activeWorkspacePath).toBe(home.path);
+    expect(get(selected_type)).toBe("WorkspaceProject");
+  });
+
+  test("removing the open workspace shows the one that is opened next", async () => {
+    workspace_store.set({ workspaces: [work, home], activeWorkspacePath: work.path });
+    selected_type.set("WorkspaceProject");
+    selected_id.set("node-in-work");
+    renderSetup();
+
+    const removeButtons = screen.getAllByRole("button", { name: /削除/ });
+    await fireEvent.click(removeButtons[0]);
+
+    expect(get(workspace_store).activeWorkspacePath).toBe(home.path);
+    expect(get(selected_type)).toBe("WorkspaceProject");
+    expect(get(selected_id)).toBeUndefined();
+  });
+
+  test("removing the last workspace returns to the start screen", async () => {
+    workspace_store.set({ workspaces: [work], activeWorkspacePath: work.path });
+    selected_type.set("WorkspaceProject");
+    selected_id.set("node-in-work");
+    renderSetup();
+
+    await fireEvent.click(screen.getByRole("button", { name: /削除/ }));
+
+    expect(get(workspace_store).activeWorkspacePath).toBeNull();
+    expect(get(selected_type)).toBeUndefined();
+  });
+
+  test("removing a workspace that is not open keeps the current selection", async () => {
+    workspace_store.set({ workspaces: [work, home], activeWorkspacePath: work.path });
+    selected_type.set("WorkspaceProject");
+    selected_id.set("node-in-work");
+    renderSetup();
+
+    const removeButtons = screen.getAllByRole("button", { name: /削除/ });
+    await fireEvent.click(removeButtons[1]);
+
+    expect(get(workspace_store).activeWorkspacePath).toBe(work.path);
+    expect(get(selected_id)).toBe("node-in-work");
+  });
+});

@@ -101,7 +101,7 @@ Electron アプリ全体を起動して確認する。
 | `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、概要のその場編集、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |
-| `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` | ナビゲーションと検索（ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |
+| `MenuList.test.js` / `Header.test.js` / `PageSearchBox.test.js` / `SearchBox.test.js` / `WorkspaceSetup.test.js` | ナビゲーションと検索（ワークスペースの一覧から選んで切り替える・開いたワークスペースの全体を出す、ワークスペース名・アプリ名から全体へ戻る、`ProjectPage.test.js` は一覧の見出しのパンくず） |
 | `WorkspaceGraphViews.test.js` | グラフ／Finder ビュー（開発中） |
 | `SplitPanes.test.js` / `Card.test.js` / `Modal.test.js` / `ButtonState.test.js` | プリミティブ |
 
