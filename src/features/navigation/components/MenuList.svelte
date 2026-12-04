@@ -1125,7 +1125,7 @@
     background: var(--theme-color-Main-main);
     border: 1px solid var(--hover-bg);
     border-radius: var(--shape-sm);
-    box-shadow: 0 0.15rem 0.375rem rgb(0 0 0 / 25%);
+    box-shadow: var(--shadow-popover);
   }
   .WorkspaceMenuItem {
     display: flex;
@@ -1373,12 +1373,12 @@
   }
   .WorkspaceOpenError {
     padding: 0 var(--sp2) var(--sp2) var(--menu-text-x);
-    color: var(--theme-color-Error-light, #ffb4ab);
+    color: var(--theme-color-Error-text);
     font-size: var(--font-label-md);
   }
   .ProjectAddError {
     padding: 0 var(--sp2) var(--sp2) var(--menu-text-x);
-    color: var(--theme-color-Error-light, #ffb4ab);
+    color: var(--theme-color-Error-text);
     font-size: var(--font-label-md);
   }
 </style>

@@ -75,3 +75,34 @@ describe("操作の状態の色", () => {
     expect(offending).toEqual([]);
   });
 });
+
+describe("色はパレットのトークンから取る", () => {
+  // 部品は色の値を直書きせず、theme.ts のパレット(--theme-color-*・意味のトークン)
+  // か、public/global.css のトークン(--on-theme-*・--shadow-*・--scrim)を参照する。
+  // 例外はマップの枝の色(色相を回して作る 36 色。データの区別用でテーマの色ではない)。
+  const COLOR_LITERAL =
+    /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|(?<![\w-])(?:black|white)(?![\w-])/;
+  const ALLOWED = [
+    { file: "src/features/overview/components/OverviewMap.svelte", text: "hsl(${step * 10}" },
+  ];
+  const files = [...svelteFiles, ...listFiles(path.join(ROOT, "src"), ".ts")].filter(
+    (file) => !file.endsWith(path.join("utils", "theme.ts"))
+  );
+
+  it("src の部品に色の値の直書きがない", () => {
+    const offenders = files.flatMap((file) => {
+      const rel = path.relative(ROOT, file).split(path.sep).join("/");
+      const code = fs
+        .readFileSync(file, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/<!--[\s\S]*?-->/g, "");
+      return code
+        .split("\n")
+        .map((line, index) => ({ line: line.replace(/\/\/.*$/, ""), index }))
+        .filter(({ line }) => COLOR_LITERAL.test(line))
+        .filter(({ line }) => !ALLOWED.some((a) => a.file === rel && line.includes(a.text)))
+        .map(({ line, index }) => `${rel}:${index + 1}: ${line.trim()}`);
+    });
+    expect(offenders).toEqual([]);
+  });
+});

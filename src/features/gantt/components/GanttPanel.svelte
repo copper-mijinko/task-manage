@@ -1070,7 +1070,11 @@
   .GanttRoot {
     --gantt-header-bg: var(--theme-color-Primary-dark);
     --gantt-header-fg: var(--theme-color-Main-light);
-    --gantt-header-border: color-mix(in srgb, var(--theme-color-Primary-dark) 82%, black);
+    --gantt-header-border: color-mix(
+      in srgb,
+      var(--theme-color-Primary-dark) 82%,
+      var(--theme-color-Theme-dark)
+    );
     --gantt-header-active: var(--theme-color-Primary-main);
     --gantt-grid-line: color-mix(in srgb, var(--theme-color-Sub-dark) 16%, transparent);
     --gantt-grid-line-strong: color-mix(in srgb, var(--theme-color-Sub-dark) 26%, transparent);
@@ -1088,7 +1092,11 @@
 
   .GanttRoot.DarkTheme {
     --gantt-header-bg: var(--theme-color-Primary-light);
-    --gantt-header-border: color-mix(in srgb, var(--theme-color-Primary-light) 82%, black);
+    --gantt-header-border: color-mix(
+      in srgb,
+      var(--theme-color-Primary-light) 82%,
+      var(--theme-color-Theme-dark)
+    );
   }
 
   .GanttRoot.DraggingTimeline,
@@ -1358,7 +1366,7 @@
     z-index: 6;
     box-shadow:
       0 0 0 2px color-mix(in srgb, var(--theme-color-Main-main) 72%, transparent),
-      0 0.15rem 0.3375rem rgba(0, 0, 0, 0.22);
+      var(--shadow-popover);
   }
 
   .PreviewEdge {
@@ -1398,7 +1406,7 @@
   .Bar.DraggingBar {
     box-shadow:
       0 0 0 2px color-mix(in srgb, var(--theme-color-Main-main) 72%, transparent),
-      0 0.15rem 0.3375rem rgba(0, 0, 0, 0.25);
+      var(--shadow-popover);
     z-index: 5;
   }
 

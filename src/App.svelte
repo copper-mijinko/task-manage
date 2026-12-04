@@ -492,7 +492,7 @@
     margin: 0;
     padding: 0;
     border: none;
-    background-color: rgba(0, 0, 0, 0.35);
+    background-color: var(--scrim);
     cursor: pointer;
     z-index: 1000;
   }
@@ -504,8 +504,8 @@
     align-items: center;
     justify-content: space-between;
     padding: var(--sp1) var(--sp3);
-    background-color: var(--theme-color-Error-main);
-    color: #fff;
+    background-color: var(--theme-color-Error-text);
+    color: var(--theme-color-Main-main);
     font-size: var(--font-body-sm);
     flex-shrink: 0;
     z-index: 10000;
@@ -513,7 +513,7 @@
   .save-error-banner button {
     background: none;
     border: none;
-    color: #fff;
+    color: inherit;
     cursor: pointer;
     font-size: var(--font-body-md);
     line-height: 1;

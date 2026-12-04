@@ -95,7 +95,9 @@
     {#each options as opt}
       <label class="OptionRow">
         <input type="checkbox" checked={selected.includes(opt)} onchange={() => toggle(opt)} />
-        {#if showDots}<span class="StatusDot" style="--dot: {STATUS_DOT_COLOR[opt] ?? '#888'};"
+        {#if showDots}<span
+            class="StatusDot"
+            style="--dot: {STATUS_DOT_COLOR[opt] ?? 'var(--fg-subtle)'};"
           ></span>{/if}
         <span class="OptionLabel">{(labels ?? STATUS_LABELS)[opt] ?? opt}</span>
       </label>

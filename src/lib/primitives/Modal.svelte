@@ -76,7 +76,7 @@
   .Mask {
     position: absolute;
     inset: 0;
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: var(--scrim);
   }
   .Modal {
     position: relative;

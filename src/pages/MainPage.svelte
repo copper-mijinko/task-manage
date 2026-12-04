@@ -1786,11 +1786,11 @@
   }
   :global(::-webkit-scrollbar-track) {
     border-radius: var(--shape-sm);
-    background: rgba(128, 128, 128, 0.5);
+    background: color-mix(in srgb, var(--fg-subtle) 50%, transparent);
   }
   :global(::-webkit-scrollbar-thumb) {
     border-radius: var(--shape-sm);
-    background: rgba(128, 128, 128, 0.5);
+    background: color-mix(in srgb, var(--fg-subtle) 50%, transparent);
   }
   .bulk-convert-container {
     display: flex;
@@ -1894,8 +1894,8 @@
 
   .bulk-convert-btn {
     cursor: pointer;
-    background-color: var(--theme-color-Primary-main);
-    color: white;
+    background-color: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
   }
 
   .bulk-convert-btn:disabled {

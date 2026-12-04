@@ -238,7 +238,7 @@ primitive (no Card chrome, no padding-aware layout).
   .QuickCaptureMask {
     position: fixed;
     inset: 0;
-    background-color: rgba(0, 0, 0, 0.45);
+    background-color: var(--scrim);
     display: flex;
     align-items: flex-start;
     justify-content: center;

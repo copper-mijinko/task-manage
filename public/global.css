@@ -49,6 +49,12 @@
   --elevation-1: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08);
   --elevation-2: 0 2px 6px rgba(0, 0, 0, 0.15), 0 1px 4px rgba(0, 0, 0, 0.1);
   --elevation-3: 0 4px 12px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.12);
+  /* 浮かぶメニュー・吹き出しの影と、モーダルの下に敷く幕。影と幕はテーマに
+     依らず黒なので、部品ごとに数値を書かずここで揃える（--elevation-* と違い、
+     コンパクト表示でも消さない。消すとメニューが地に溶ける）。 */
+  --shadow-popover: 0 0.15rem 0.375rem rgba(0, 0, 0, 0.25);
+  --shadow-dialog: 0 12px 40px rgba(0, 0, 0, 0.35);
+  --scrim: rgba(0, 0, 0, 0.45);
 
   /* Typography scale — 同じく rem。利用者のフォントサイズ設定に追従する。 */
   --font-display: 1.75rem;
@@ -78,6 +84,8 @@
   --on-theme-surface: rgba(255, 255, 255, 0.1);
   --on-theme-surface-hover: rgba(255, 255, 255, 0.24);
   --on-theme-surface-active: rgba(255, 255, 255, 0.34);
+  /* 帯の上の明るい面（クイック追加）のホバー。--on-theme-text より一段明るい。 */
+  --on-theme-surface-strong: #fff;
   --on-theme-success: #66bb6a;
   --on-theme-warning: #ffa726;
   --on-theme-error: #f44336;

@@ -95,18 +95,18 @@
     justify-content: space-between;
     gap: var(--sp2);
     padding: var(--sp1) var(--sp3);
-    color: #fff;
+    color: var(--theme-color-Main-main);
     font-size: var(--font-body-sm);
     z-index: 10000;
   }
   .banner.error {
-    background: var(--theme-color-Error-main);
+    background: var(--theme-color-Error-text);
   }
   .banner button {
-    border: 1px solid rgba(255, 255, 255, 0.6);
+    border: 1px solid color-mix(in srgb, currentcolor 60%, transparent);
     border-radius: var(--shape-xs);
-    background: rgba(255, 255, 255, 0.12);
-    color: #fff;
+    background: color-mix(in srgb, currentcolor 12%, transparent);
+    color: inherit;
     cursor: pointer;
   }
 </style>

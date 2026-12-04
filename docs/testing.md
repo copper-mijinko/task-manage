@@ -67,7 +67,7 @@ Electron アプリ全体を起動して確認する。
 | `node_schedule.test.ts` | ガントの日程計算 |
 | `page_search_highlighter.test.js` | 画面内検索 |
 | `datetime_shortcuts.test.ts` / `date_urgency.test.ts` / `theme_contrast.test.ts` | 日時ショートカットと日付の表示の書式（`formatDateValue`）・期限の緊急度・テーマのコントラスト（文字色、ヘッダー上の選択の枠、ホバーの面とその上のアイコン・文字） |
-| `state-colors.test.js` | 操作の状態の色：`:focus` の枠が `--focus-ring-color` を使うこと、アイコンボタンのホバー色に `Primary-main` を渡さないこと（[specification.md](specification.md) § 6.10） |
+| `state-colors.test.js` | 操作の状態の色：`:focus` の枠が `--focus-ring-color` を使うこと、アイコンボタンのホバー色に `Primary-main` を渡さないこと、部品に色の値を直書きしないこと（マップの枝の色だけ例外）（[specification.md](specification.md) § 6.10） |
 | `globalDismiss.test.js` / `tooltip.test.js` / `sidebarCollapsed.test.js` | action とサイドバー |
 | `app-paths.test.js` | 設定・データの置き場所の解決（`resolveAppDataPath`） |
 | `error_messages.test.ts` | エラーメッセージの日本語化 |

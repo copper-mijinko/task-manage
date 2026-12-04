@@ -130,8 +130,8 @@ function placeTooltip(element: HTMLElement, event: MouseEvent) {
 export function tooltip(
   node: ActionNode,
   params: TooltipParams = {
-    backgroundColor: "white",
-    color: "black",
+    backgroundColor: "var(--on-theme-tooltip-bg)",
+    color: "var(--on-theme-tooltip-fg)",
     content: undefined,
     disable: false,
     wrapped: false,
@@ -143,8 +143,8 @@ export function tooltip(
   // "close") actually take effect — the Svelte action protocol calls
   // `update(newParams)` whenever the params expression re-evaluates.
   let current = params;
-  const getBg = () => current.backgroundColor ?? "white";
-  const getFg = () => current.color ?? "black";
+  const getBg = () => current.backgroundColor ?? "var(--on-theme-tooltip-bg)";
+  const getFg = () => current.color ?? "var(--on-theme-tooltip-fg)";
   const isDisabled = () => current.disable ?? false;
   const isForce = () => current.force ?? false;
 
@@ -189,7 +189,7 @@ export function tooltip(
       border: none;
       color: ${getFg()};
       background-color: ${getBg()};
-      box-shadow: 0 0.15rem 0.375rem rgba(0,0,0,0.25), 0 .1em 0.1875rem rgba(0,0,0,0);
+      box-shadow: var(--shadow-popover);
       border-radius: 0.375rem;
       padding: 0.375rem;
       position: fixed;
@@ -255,12 +255,12 @@ export function ripple(
   node: HTMLElement,
   params: RippleParams = {
     duration: 500,
-    color: "rgba(0, 0, 0, 0.16)",
+    color: "color-mix(in srgb, currentcolor 16%, transparent)",
     disable: false,
   }
 ) {
   const duration = params.duration ?? 500;
-  const color = params.color ?? "rgba(0, 0, 0, 0.16)";
+  const color = params.color ?? "color-mix(in srgb, currentcolor 16%, transparent)";
   const disable = params.disable ?? false;
   if (disable) {
     return;

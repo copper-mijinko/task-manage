@@ -5,6 +5,7 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { workspace_graph_store } from "@features/workspace/stores/graph";
   import * as platform from "@lib/ipc/platform";
+  import HelpMark from "@features/help/components/HelpMark.svelte";
   import { openWorkspace, showOpenedWorkspace } from "../application/open_workspace";
 
   interface Props {
@@ -108,7 +109,10 @@
 
 <Modal {show} {toggle} width="33rem" height="auto">
   <div class="container">
-    <div class="header">ワークスペース管理</div>
+    <div class="header">
+      ワークスペース管理
+      <HelpMark label="ワークスペースの管理" section="workspace" spread />
+    </div>
 
     <div class="body">
       <!-- Registered workspaces -->
@@ -175,11 +179,6 @@
 
       <p class="section-label">旧形式から変換して書き出す</p>
       <div class="migrate-area">
-        <p class="migrate-note">
-          旧形式（メモを別ファイルで持つ形）のフォルダーを、別の空のフォルダーへ書き出します。メモが
-          1
-          つだけで名前が「memo」、かつ親の本文が空のものは、親の本文にまとめます。元のフォルダーは変更しません。
-        </p>
         <button class="secondary-btn" disabled={convertBusy} onclick={convertLegacy}>
           {convertBusy ? "変換中..." : "旧形式のフォルダーを変換..."}
         </button>
@@ -189,10 +188,6 @@
       {#if activeWorkspacePath}
         <p class="section-label">ディスクから読み込み直す</p>
         <div class="migrate-area">
-          <p class="migrate-note">
-            ワークスペースのフォルダーの Markdown ファイルを、アプリの外（エディターや AI
-            など）で書き換えたときや、旧形式のプロジェクトのフォルダーを置いたときに使います。画面はディスクの内容になります。
-          </p>
           <button class="secondary-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
             {reloadBusy ? "読み込み中..." : "読み込み直す"}
           </button>
@@ -217,6 +212,10 @@
     overflow: hidden;
   }
   .header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--sp2);
     padding: var(--sp3) var(--sp4);
     font-weight: bold;
     font-size: 1.05rem;
@@ -287,8 +286,8 @@
     font-size: var(--font-label-md);
     padding: 0.075rem var(--sp2);
     border-radius: var(--shape-xs);
-    background-color: var(--theme-color-Primary-dark);
-    color: white;
+    background-color: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
   }
   .add-area {
     display: flex;

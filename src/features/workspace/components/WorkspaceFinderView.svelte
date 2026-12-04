@@ -101,8 +101,8 @@
     text-align: left;
   }
   .column button.selected {
-    background: var(--theme-color-Primary-main);
-    color: white;
+    background: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
   }
   .column button.reference {
     font-style: italic;

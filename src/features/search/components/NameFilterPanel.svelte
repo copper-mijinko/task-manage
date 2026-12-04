@@ -95,7 +95,7 @@
     z-index: 99999999;
     background: var(--theme-color-Main-main);
     border-radius: var(--shape-sm);
-    box-shadow: 0 0.15rem 0.375rem rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-popover);
     padding: 4px 0;
     min-width: 10.5rem;
     color: var(--theme-color-Sub-light);

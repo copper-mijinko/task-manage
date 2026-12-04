@@ -859,8 +859,8 @@
     align-items: center;
     justify-content: space-between;
     padding: var(--sp1) var(--sp3);
-    background-color: var(--theme-color-Error-main, #c0392b);
-    color: #fff;
+    background-color: var(--theme-color-Error-text);
+    color: var(--theme-color-Main-main);
     font-size: var(--font-body-md);
     flex-shrink: 0;
   }
@@ -868,7 +868,7 @@
   .error-banner button {
     background: none;
     border: none;
-    color: #fff;
+    color: inherit;
     cursor: pointer;
     font-size: 0.75rem;
     line-height: 1;
@@ -949,7 +949,7 @@
 
   .wrapper :global(.ql-toolbar .memo-table-picker:hover),
   .wrapper :global(.ql-toolbar .memo-table-picker:focus-within) {
-    color: #06c;
+    color: var(--theme-color-Primary-text);
   }
 
   .wrapper :global(.ql-toolbar .memo-toolbar-select option) {

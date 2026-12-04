@@ -16,9 +16,11 @@
    * @property {string} label 読み上げとツールチップの名前（例:「マップの操作」）
    * @property {import("@features/help/content").HelpSectionId} section ヘルプの章
    * @property {"start" | "end"} [align] 吹き出しをボタンのどちら側にそろえるか
+   * @property {boolean} [spread] 吹き出しをボタンでなく、位置を持つ親(position: relative)の幅いっぱいに出す。
+   *   ダイアログの見出しのように、ボタンの右に吹き出しの幅が残っていない場所で使う
    */
   /** @type {Props} */
-  let { label, section, align = "start" } = $props();
+  let { label, section, align = "start", spread = false } = $props();
   let items = $derived(briefItems(section));
   function more() {
     open = false;
@@ -54,7 +56,7 @@
   });
 </script>
 
-<span class="HelpMark" bind:this={root}>
+<span class="HelpMark" class:Spread={spread} bind:this={root}>
   <button
     type="button"
     class="HelpButton"
@@ -132,13 +134,22 @@
     border: 1px solid var(--border-default);
     border-radius: var(--shape-sm);
     background-color: var(--canvas-overlay, var(--canvas-subtle));
-    box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+    box-shadow: var(--shadow-popover);
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
     font-weight: 400;
     line-height: 1.6;
     text-align: left;
     white-space: normal;
+  }
+  .HelpMark.Spread {
+    position: static;
+  }
+  .Spread .HelpPopover {
+    top: calc(100% - var(--sp1));
+    right: var(--sp3);
+    left: var(--sp3);
+    width: auto;
   }
   .More {
     display: block;
@@ -147,7 +158,7 @@
     border: 0;
     border-radius: var(--shape-xs);
     background: transparent;
-    color: var(--theme-color-Primary-main);
+    color: var(--theme-color-Primary-text);
     font: inherit;
     cursor: pointer;
   }

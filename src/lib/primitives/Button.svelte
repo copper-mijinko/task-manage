@@ -52,9 +52,7 @@
     fcolor = disabled ? DISABLED_FG : "var(--theme-color-Main-light)";
     bgcolor = disabled ? DISABLED_BG : normalColor;
     bdcolor = disabled ? DISABLED_BD : "none";
-    shadow = disabled
-      ? "none"
-      : "0 0.15rem 0.375rem rgba(0,0,0,0.25), 0 .1em 0.1875rem rgba(0,0,0,0);";
+    shadow = disabled ? "none" : "var(--shadow-popover);";
 
     if (!disabled) {
       switch (variant) {
