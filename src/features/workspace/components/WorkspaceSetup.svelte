@@ -313,8 +313,8 @@
     color: var(--theme-color-Sub-main);
     width: 7.5rem;
   }
-  /* 主の操作（フォルダーを選ぶ・追加）は強調の面、ほかは枠だけ。どちらも地と文字の
-     コントラストを十分にとる（以前は紺の地や緑の地で、主の操作が沈んでいた）。 */
+  /* 主の操作（フォルダーを選ぶ・追加）はパレットの Primary の面、ほかは枠だけ。以前は補助の操作が
+     緑の面で、主の操作より目立っていた。 */
   .primary-btn,
   .secondary-btn {
     align-self: flex-start;
@@ -324,14 +324,20 @@
     font-size: var(--font-body-md);
     cursor: pointer;
   }
+  /* 主の操作は、パレットの「その上に文字を載せる塗り」用の Primary-text の面に Main-main の文字
+     （選択中の SegmentedControl と同じ組）。 */
   .primary-btn {
     border: none;
-    background-color: var(--accent-emphasis);
-    color: var(--accent-on-emphasis);
+    background-color: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
     font-weight: 700;
   }
   .primary-btn:hover {
-    filter: brightness(1.08);
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-Primary-text) 88%,
+      var(--theme-color-Sub-main)
+    );
   }
   .secondary-btn {
     border: 1px solid color-mix(in srgb, var(--fg-muted) 60%, transparent);

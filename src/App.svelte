@@ -459,20 +459,25 @@
     margin: var(--sp2) 0 var(--sp4);
     font-size: var(--font-body-md);
   }
-  /* はじめにすることはこれ 1 つなので、強調の面（地と文字の組で十分なコントラスト）で出す。 */
+  /* はじめにすることはこれ 1 つなので、パレットの「その上に文字を載せる塗り」用の
+     Primary-text の面で出す（文字は Main-main。選択中の SegmentedControl と同じ組）。 */
   .EmptyStart button {
     min-height: 2.25rem;
     padding: 0 var(--sp5);
     border: none;
     border-radius: var(--shape-sm);
-    color: var(--accent-on-emphasis);
-    background: var(--accent-emphasis);
+    color: var(--theme-color-Main-main);
+    background: var(--theme-color-Primary-text);
     font-size: var(--font-body-md);
     font-weight: 700;
     cursor: pointer;
   }
   .EmptyStart button:hover {
-    filter: brightness(1.08);
+    background: color-mix(
+      in srgb,
+      var(--theme-color-Primary-text) 88%,
+      var(--theme-color-Sub-main)
+    );
   }
   .EmptyStart button:focus-visible {
     outline: 2px solid var(--focus-ring-color);
