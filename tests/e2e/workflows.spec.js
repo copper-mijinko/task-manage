@@ -234,7 +234,8 @@ test("a project folder put in from outside appears after reloading from the disk
       task: "後のタスク",
     });
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await page.getByRole("button", { name: "ワークスペースを追加・切り替え", exact: true }).click();
+    await page.getByRole("button", { name: /^ワークスペース: / }).click();
+    await page.getByRole("menuitem", { name: "追加・管理…" }).click();
     await page.getByRole("button", { name: "読み込み直す", exact: true }).click();
     await expect(page.getByText("ディスクの内容を読み込み直しました。")).toBeVisible();
     await page.getByRole("button", { name: "閉じる", exact: true }).click();

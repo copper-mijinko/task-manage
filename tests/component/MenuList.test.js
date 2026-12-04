@@ -15,6 +15,7 @@ vi.mock("@lib/primitives/Dialog.svelte", async () => {
 import MenuList from "../../src/features/navigation/components/MenuList.svelte";
 import { active_tag, selected_id, selected_type, sidebarCollapsed, tag_index } from "@stores";
 import { workspace_store } from "@features/workspace/stores/workspace";
+import { showWorkspaceSetup } from "@stores/ui";
 import { workspace_graph_store } from "@features/workspace/stores/graph";
 import { TEST_WORKSPACE, graphFromTree, installGraphBackend } from "../helpers/graph_backend.js";
 
@@ -111,6 +112,27 @@ describe("MenuList project list", () => {
     expect(document.activeElement).toBe(picker);
   });
 
+  test("the workspace list also opens the workspace settings", async () => {
+    await seedProjects();
+    showWorkspaceSetup.set(false);
+    render(MenuList);
+    await fireEvent.click(screen.getByRole("button", { name: "ワークスペース: Workspace" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "追加・管理…" }));
+    expect(get(showWorkspaceSetup)).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+    showWorkspaceSetup.set(false);
+  });
+
+  test("without a workspace, the place of the name adds one", async () => {
+    await seedProjects();
+    workspace_store.set({ workspaces: [], activeWorkspacePath: null });
+    showWorkspaceSetup.set(false);
+    render(MenuList);
+    await fireEvent.click(screen.getByRole("button", { name: "ワークスペースを追加…" }));
+    expect(get(showWorkspaceSetup)).toBe(true);
+    showWorkspaceSetup.set(false);
+  });
+
   test("a click outside closes the workspace list", async () => {
     await seedProjects();
     render(MenuList);
@@ -172,9 +194,7 @@ describe("MenuList project list", () => {
     const group = screen.getByRole("group", { name: "ワークスペースの中" });
     await fireEvent.click(within(group).getByRole("button", { name: "Notes" }));
     expect(get(selected_id)).toBe("notes");
-    expect(
-      screen.getByRole("button", { name: "ワークスペースを追加・切り替え" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^ワークスペース: / })).toBeInTheDocument();
   });
 
   test("collapses and expands the workspace project list", async () => {
