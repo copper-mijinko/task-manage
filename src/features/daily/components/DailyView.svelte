@@ -141,9 +141,7 @@
           <span class="DayRelation">{RELATION[dayItem.relation]}</span>
         </h3>
         {#if dayItem.entries.length === 0}
-          <p class="Empty">
-            今日やるものはまだありません（行のメニューの「今日に入れる」で選べます）
-          </p>
+          <p class="Empty">今日やるものはありません。行のメニューの「今日に入れる」で足せます</p>
         {/if}
         {#if $daily_grouping === "project"}
           {#each groupByTop(dayItem.entries, $records ?? {}) as group (group.id)}

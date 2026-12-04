@@ -232,12 +232,22 @@
     return false;
   }
 
+  function isTextEntry(target) {
+    return (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.matches("input, textarea, select"))
+    );
+  }
+
   function handleKeydown(e) {
     if (handleEditKey(e)) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
+    // 名前などを入力している欄からの Space・矢印キーは、その欄の文字の操作に使う
+    // （行の選択・移動に取らない）。
+    if (e.target !== e.currentTarget && isTextEntry(e.target)) return;
     if (e.key === " ") {
       e.preventDefault();
       select(e);
@@ -512,8 +522,8 @@
           type="checkbox"
           class="RowCheckbox"
           checked={selected}
-          aria-label="一括操作の対象として選択"
-          title="一括操作の対象として選択"
+          aria-label="選択"
+          title="選択"
           tabindex={cellTabIndex}
           onclick={toggleCheckbox}
           onkeydown={(event) => event.stopPropagation()}
@@ -586,12 +596,7 @@
           </span>
         {:else if application.isInbox(id)}
           <!-- Inbox は入れたものの置き場で、ほかのノードと役割が違う。印でも分ける。 -->
-          <span
-            class="SharedMarkSingle InboxMark"
-            role="img"
-            aria-label="Inbox"
-            title="Inbox：とりあえず入れておく場所"
-          >
+          <span class="SharedMarkSingle InboxMark" role="img" aria-label="Inbox" title="Inbox">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
@@ -616,7 +621,7 @@
             class="SharedMarkSingle InboxMark"
             role="img"
             aria-label="ナレッジの置き場所"
-            title="ナレッジの置き場所：「ナレッジにも置く」でここにも置けます"
+            title="ナレッジの置き場所"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -665,8 +670,8 @@
         {#if node.cycleReference}<span
             class="cycle-reference"
             role="img"
-            aria-label="循環参照：この行は展開しません"
-            title="循環参照：この行は展開しません">↩</span
+            aria-label="循環参照"
+            title="循環参照">↩</span
           >{/if}
         {#if outsideFilter}
           <!-- 絞り込み中に追加した行。条件に合わなくても、解除するまで見せておく。
@@ -676,7 +681,7 @@
             role="img"
             data-testid={"outside-filter-" + id}
             aria-label="絞り込み外"
-            title="絞り込み外：条件に合いませんが、追加したので表示しています。絞り込みを解除すると普通の行に戻ります"
+            title="絞り込み外"
             ><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"
               ><path
                 d="M4 5h16l-6 7v6l-4 2v-8L4 5z"
@@ -726,8 +731,8 @@
           <span
             class="StaleMark"
             role="img"
-            aria-label={`止まっています（${stale.days} 日触れていません）`}
-            title={`止まっています：${stale.days} 日触れていません（最後に触った日 ${stale.since}）`}
+            aria-label={`${stale.days} 日止まっています`}
+            title={`${stale.days} 日止まっています（最終 ${stale.since}）`}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2" />
@@ -1019,8 +1024,9 @@
     :global(.menu-button[data-task-menu-trigger]) {
     opacity: 0;
   }
-  /* Inbox の行の「移す…」も、同じく行に入ったときだけ出す（場所は取らない）。 */
-  .TableRow:not(:hover):not(.Selected):not(:focus-within) :global(.quick-move-button) {
+  /* Inbox の行の「移す…」は、ホバーしたときだけ出す（場所は取らない。キーボードでは
+     メニューの「移動…」）。 */
+  .TableRow:not(:hover) :global(.quick-move-button) {
     display: none;
   }
   .RowNumber {

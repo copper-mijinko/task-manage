@@ -56,9 +56,7 @@ describe("MenuList project list", () => {
     render(MenuList);
     expect(screen.queryByRole("button", { name: "ワークスペース全体" })).toBeNull();
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Workspace（ワークスペース全体を表示）" })
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
     await waitFor(() => expect(get(selected_id)).toBe("workspace-root"));
     expect(get(selected_type)).toBe("WorkspaceProject");
     expect(get(sidebarCollapsed)).toBe(true);
@@ -89,8 +87,36 @@ describe("MenuList project list", () => {
     const list = document.getElementById("workspace-project-list");
     expect(within(list).queryByText("Inbox")).toBeNull();
     expect(within(list).getByText("Workspace Alpha")).toBeInTheDocument();
-    await fireEvent.click(await screen.findByRole("button", { name: "Inbox（未整理 1 件）" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Inbox 1 件" }));
     expect(get(selected_id)).toBe("inbox");
+  });
+
+  // ナレッジの置き場所も Inbox と同じく、プロジェクトの一覧に混ぜず専用の行に出す。
+  test("the knowledge place has its own row, outside the project list", async () => {
+    backend = installGraphBackend(
+      graphFromTree(
+        [
+          { id: "workspace-alpha", data: { name: "Workspace Alpha" }, children: [] },
+          { id: "notes", data: { name: "Notes" }, children: [] },
+        ],
+        { knowledgeId: "notes" }
+      )
+    );
+    workspace_store.set({
+      workspaces: [{ path: TEST_WORKSPACE, label: "Workspace" }],
+      activeWorkspacePath: TEST_WORKSPACE,
+    });
+    await workspace_graph_store.load(TEST_WORKSPACE);
+    render(MenuList);
+
+    const list = document.getElementById("workspace-project-list");
+    expect(within(list).queryByText("Notes")).toBeNull();
+    const group = screen.getByRole("group", { name: "ワークスペースの中" });
+    await fireEvent.click(within(group).getByRole("button", { name: "Notes" }));
+    expect(get(selected_id)).toBe("notes");
+    expect(
+      screen.getByRole("button", { name: "ワークスペースを追加・切り替え" })
+    ).toBeInTheDocument();
   });
 
   test("collapses and expands the workspace project list", async () => {
@@ -120,9 +146,7 @@ describe("MenuList project list", () => {
     backend.api.wsOpenWorkspace = vi.fn().mockResolvedValue({ success: true });
     render(MenuList);
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "ワークスペースをファイルエクスプローラーで開く" })
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "フォルダーを開く" }));
 
     expect(backend.api.wsOpenWorkspace).toHaveBeenCalledWith(TEST_WORKSPACE);
   });

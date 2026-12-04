@@ -19,10 +19,9 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
-  import { daily_view, toggleDailyView } from "@features/daily/stores/daily";
+  import { closeDailyView, daily_view, toggleDailyView } from "@features/daily/stores/daily";
   import {
     openSearchView,
-    search_view,
     PAGE_SEARCH_PIN_LIMIT,
     pageSearchCountIsPartial,
     pageSearchQuery,
@@ -146,8 +145,22 @@
     $selected_type = "WorkspaceProject";
     $selected_id = $workspaceNavigation.rootId;
   }
+  /**
+   * Inbox の切り替え。開くと Inbox を出し（日ごとは閉じる）、開いているときにもう一度押すと
+   * 開く前に見ていた範囲へ戻る。
+   */
+  let beforeInbox = null;
   function openInboxView() {
     if (!$workspace_store.activeWorkspacePath) return;
+    if (inboxActive) {
+      const back = beforeInbox;
+      beforeInbox = null;
+      $selected_type = back?.type ?? "WorkspaceProject";
+      $selected_id = back?.id ?? $workspaceNavigation?.rootId;
+      return;
+    }
+    beforeInbox = { type: $selected_type, id: $selected_id };
+    closeDailyView();
     $selected_type = "WorkspaceProject";
     $selected_id = INBOX_SELECTED_ID;
   }
@@ -279,12 +292,8 @@
   <h1 class="Title">
     {#if $workspaceNavigation}
       <!-- アプリ名を押すとワークスペース全体へ戻る（どこからでも 1 手で全体へ）。 -->
-      <button
-        type="button"
-        class="TitleButton"
-        aria-label={`${title}（ワークスペース全体を表示）`}
-        title="ワークスペース全体を表示"
-        onclick={openWholeWorkspace}>{title}</button
+      <button type="button" class="TitleButton" title="全体を表示" onclick={openWholeWorkspace}
+        >{title}</button
       >
     {:else}
       {title}
@@ -294,12 +303,7 @@
   <!-- Page-search: highlight matches on screen only; does NOT filter rows. -->
   <!-- 一覧の絞り込み（行を減らす）と並ぶので、こちらは色を付けるだけだと
        文言とツールチップではっきりさせる。 -->
-  <label
-    class="SearchField"
-    aria-label="画面の検索（ハイライト）"
-    title="画面の文字に色を付けて探します（行は減りません）。編集中の本文は、本文の中で Ctrl+F"
-    data-page-search-skip
-  >
+  <label class="SearchField" aria-label="画面内を検索" title="画面内を検索" data-page-search-skip>
     <svg class="SearchIcon" viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="11" cy="11" r="7" />
       <path d="M21 21L16.5 16.5" />
@@ -312,7 +316,7 @@
       value={queryText}
       oninput={handleSearchInput}
       onkeydown={handleSearchKeydown}
-      aria-label="画面を検索してハイライト"
+      aria-label="画面内を検索"
     />
     {#if queryText}
       <span class="SearchCount" aria-live="polite">
@@ -383,17 +387,16 @@
     {/if}
   </label>
   {#if $workspaceNavigation}
-    <!-- 画面の検索（色を付けるだけ）とは別に、本文も含めて探して一覧で出す。 -->
-    <!-- 探す・日ごと・Inbox は「一覧のペインに何を出すか」の切り替え。同じ形（アイコン＋
-         短い名前）にそろえ、開いているものは同じ見た目で示す。 -->
-    <div class="HeaderTools" role="group" aria-label="一覧に出すもの">
+    <!-- 探す（モーダルを開く操作）・日ごと（一覧のペインの見方の切り替え）・Inbox（場所の
+         切り替え）。役割が違うので 1 つの選択肢の群にはせず、別々のボタンにする。日ごとと
+         Inbox は、もう一度押すと元に戻る（押している間は面の色で示す）。 -->
+    <div class="HeaderTools">
       <button
         type="button"
         class="HeaderTool"
-        aria-label="探す（本文も含めて、結果を一覧で出す）"
+        aria-label="探す"
         aria-keyshortcuts="Control+K"
-        class:Current={$search_view.open}
-        title="探す：名前・タグ・本文から探して、結果を一覧で出します（Ctrl+K）"
+        title="探す (Ctrl+K)"
         onclick={() => openSearchView($pageSearchQuery)}
       >
         <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
@@ -406,7 +409,7 @@
         type="button"
         class="HeaderTool"
         aria-pressed={$daily_view.open ? "true" : "false"}
-        title="日ごと：これからの予定・今日やるもの・これまでに完了したもの／入れたものを日付ごとに出します"
+        title="日ごと"
         onclick={toggleDailyView}
       >
         <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
@@ -435,7 +438,7 @@
       onclick={openAgendaView}
       aria-label="予定を開く"
       title={$workspace_store.activeWorkspacePath
-        ? "予定を開く（全プロジェクトの期限）"
+        ? "予定を開く"
         : "ワークスペースを設定すると予定が使えます"}
     >
       <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true">
@@ -469,9 +472,11 @@
       onclick={openInboxView}
       aria-label="Inboxを開く"
       aria-pressed={inboxActive}
-      title={$workspace_store.activeWorkspacePath
-        ? "Inboxを開く"
-        : "ワークスペースを設定するとInboxが使えます"}
+      title={!$workspace_store.activeWorkspacePath
+        ? "ワークスペースを設定するとInboxが使えます"
+        : inboxActive
+          ? "Inbox を閉じて、前に見ていた所へ戻る"
+          : "Inboxを開く"}
     >
       <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true">
         <path
@@ -494,7 +499,7 @@
     type="button"
     class="QuickAddButton"
     aria-label="クイック追加"
-    title="Inboxへクイック追加（Ctrl+N）"
+    title="Inbox へ追加 (Ctrl+N)"
     aria-keyshortcuts="Control+N"
     disabled={!$workspace_store.activeWorkspacePath}
     onclick={() => ($showQuickCapture = true)}
@@ -870,17 +875,17 @@
     fill: none;
   }
 
-  /* 一覧に出すものの切り替え（探す・日ごと・Inbox）。同じ高さ・余白・アイコンの大きさで
-     並べ、ふだんは帯になじむ薄い面、ホバーで一段明るく、開いているものは明るい面と
-     帯の上の文字と同じ色の下線で示す（3 つとも同じ示し方。強調色はライトでは帯に埋もれる）。 */
+  /* 探す・日ごと・Inbox。1 つの選択肢の群に見えないよう、それぞれ独立したボタンにして
+     間をあける。ふだんは帯になじむ薄い面、ホバーで一段明るく、押している（日ごと・Inbox を
+     開いている）ものは明るい面で示す（下線は付けない）。 */
   .HeaderTools {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--sp1);
     flex-shrink: 0;
     margin-left: var(--sp2);
-    padding: 2px;
-    border-radius: var(--shape-sm);
+  }
+  .HeaderTools .HeaderTool {
     background-color: var(--on-theme-surface);
   }
   .HeaderTool,
@@ -909,11 +914,14 @@
   .HeaderTool:hover:not(:disabled) {
     background-color: var(--on-theme-surface-hover);
   }
+  .HeaderTools .HeaderTool:hover:not(:disabled) {
+    background-color: var(--on-theme-surface-hover);
+  }
   .HeaderTool[aria-pressed="true"],
-  .HeaderTool.Current,
-  .HeaderTool.Active {
+  .HeaderTool.Active,
+  .HeaderTools .HeaderTool[aria-pressed="true"] {
     background-color: var(--on-theme-surface-active);
-    box-shadow: inset 0 -2px 0 var(--on-theme-text);
+    font-weight: 700;
   }
   .HeaderTool.Disabled,
   .QuickAddButton:disabled {
@@ -935,16 +943,18 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* クイック追加は帯の上の主な操作。明るい面に濃い文字で、ほかのボタンと分ける。 */
+  /* クイック追加は帯の上の主な操作。明るい面に濃い文字で、ほかのボタンと分ける。
+     帯はどちらのテーマでも濃紺なので、色はテーマに依らず固定する（テーマの色を使うと、
+     ダークでは文字が明るくなって明るい面に埋もれた）。 */
   .QuickAddButton {
     margin-left: var(--sp2);
     padding: 0 var(--sp3) 0 var(--sp2);
     background-color: var(--on-theme-text);
-    color: var(--theme-color-Primary-dark, #0d2a52);
-    font-weight: 600;
+    color: #0f2a66;
+    font-weight: 700;
   }
   .QuickAddButton:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--on-theme-text) 88%, var(--accent-fg));
+    background-color: #fff;
   }
   .QuickAddButton .HeaderToolIcon {
     stroke-width: 2.2;

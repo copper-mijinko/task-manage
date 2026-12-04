@@ -94,7 +94,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
   );
   let addToKnowledgeReason = $derived(
     !knowledgeId
-      ? "ナレッジの置き場所がまだありません（ナレッジにするノードのメニューで「ナレッジの置き場所にする」）"
+      ? "ナレッジの置き場所がありません"
       : isKnowledgePlace
         ? "このノードがナレッジの置き場所です"
         : inKnowledge
@@ -217,14 +217,13 @@ delete (= archive) ではなく restore / permanently delete を出す。
             path: "M12 19L18 13H14V5H10V13H6L12 19Z",
           },
         },
-        // 別の親の下へ。Inbox から振り分けるときの近道（以前は詳細ペインの
-        // 奥のメニューにしかなかった）。1 行ずつ行う操作。
+        // 別の親の下へ。複数選んでいれば、選んだもの（親子なら親）をまとめて移す。
         ...(!isRoot
           ? [
               {
-                title: "移動…",
+                title: `${countPrefix}移動…`,
                 action: "moveTo",
-                disabled: isMulti || archived,
+                disabled: archived,
                 icon: {
                   viewBox: "0 0 24 24",
                   path: "M4 6H11V8H4V6ZM4 11H9V13H4V11ZM4 16H11V18H4V16ZM15 8L20 12L15 16V13H12V11H15V8Z",
@@ -330,6 +329,16 @@ delete (= archive) ではなく restore / permanently delete を出す。
                   path: "M13.05 42q-1.25 0-2.125-.875T10.05 39V10.5H8v-3h9.4V6h13.2v1.5H40v3h-2.05V39q0 1.2-.9 2.1-.9.9-2.1.9Zm21.9-31.5h-21.9V39h21.9Zm-16.6 24.2h3V14.75h-3Zm8.3 0h3V14.75h-3Zm-13.6-24.2V39Z",
                 },
               },
+              // アーカイブせずに消す（確かめてから。元に戻すで戻せる）。複数選んでいれば、
+              // 選んだものをまとめて消す。
+              {
+                title: `${countPrefix}完全に削除`,
+                action: "permanentDeleteTask",
+                icon: {
+                  viewBox: "0 0 24 24",
+                  path: "M6 7h12l-1 13H7L6 7Zm3-3h6l1 2H8l1-2ZM10 10v7M14 10v7",
+                },
+              },
             ]
         : [],
     ])
@@ -422,8 +431,11 @@ delete (= archive) ではなく restore / permanently delete を出す。
    * 同じノードが複数経路に現れる場合に多重発火しないよう、拾った側が
    * すぐにストアを空に戻す。
    */
-  $effect.pre(() => {
+  // 一覧が隠れている（マップ・日ごとを出している）ときは拾わない。隠れた入力欄に
+  // フォーカスが行って、名前を入れられないまま見失うため（マップが拾う）。
+  $effect(() => {
     if (nodeId && $pending_rename_id === nodeId && !archived && !isEditing) {
+      if (input && !input.getClientRects().length) return;
       pending_rename_id.set(undefined);
       isEditing = true;
       void tick().then(() => {
@@ -636,7 +648,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
       type="button"
       class="quick-move-button"
       tabindex={cellTabIndex}
-      title="本来の置き場所へ移す（最近の置き場所から選べます）"
+      title="移す"
       onclick={() => onaction?.({ action: "moveTo" })}>移す…</button
     >
   {/if}

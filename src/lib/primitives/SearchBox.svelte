@@ -147,7 +147,7 @@
     backgroundColor: "var(--theme-color-Sub-main)",
     wrapped: true,
     force: true,
-    content: "ノードをフィルタ（行を絞り込む）",
+    content: "一覧を絞る",
   };
 </script>
 
@@ -203,7 +203,7 @@
       placeholder={terms.length === 0
         ? searchMode === "tags"
           ? "タグ名で一覧を絞り込み"
-          : "一覧を絞り込み（一致しない行を隠す）"
+          : "一覧を絞る"
         : ""}
       aria-label="ノード一覧を絞り込み"
       oninput={scheduleFilter}

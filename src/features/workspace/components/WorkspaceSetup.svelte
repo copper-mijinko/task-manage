@@ -162,7 +162,7 @@
         <button class="select-dir-btn" onclick={handleSelectDirectory}> フォルダを選択... </button>
         {#if pendingPath}
           <span class="pending-path">{pendingPath}</span>
-          <input class="label-input" bind:value={pendingLabel} placeholder="ラベル（省略可）" />
+          <input class="label-input" bind:value={pendingLabel} placeholder="ラベル" />
           <button class="action-btn confirm-btn" onclick={handleAdd}>追加</button>
         {/if}
       </div>

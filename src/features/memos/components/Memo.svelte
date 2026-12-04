@@ -17,6 +17,7 @@
     format?: MemoFormat | undefined;
     saveImage?: ((file: File) => Promise<string | null>) | undefined;
     resolveAsset?: ((relativePath: string) => Promise<string | null>) | undefined;
+    openAsset?: ((relativePath: string) => Promise<unknown>) | undefined;
   }
 
   let {
@@ -32,6 +33,7 @@
     format = undefined,
     saveImage = undefined,
     resolveAsset = undefined,
+    openAsset = undefined,
   }: Props = $props();
 
   // 保存先と下書きのキーは作成時のものに固定する（途中で別ノードに
@@ -143,6 +145,7 @@
         {openMemoLink}
         {saveImage}
         {resolveAsset}
+        {openAsset}
       />
     {/if}
   {:else if QuillMemo}

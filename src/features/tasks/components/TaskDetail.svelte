@@ -211,6 +211,7 @@
    */
   const assetSaver = (id) => (file) => application.saveAsset(id, file, "image");
   const assetResolver = (id) => (path) => application.resolveAsset(id, path);
+  const assetOpener = (id) => (path) => application.openAsset(id, path);
   // Capture the identity before an editor can finish an asynchronous save.
   const bodySaveCallback = (target) => (editedContent) => {
     if (!target) return false;
@@ -490,7 +491,7 @@
   let protectedReason = $derived(
     node && application.isProtected(node.id)
       ? application.isInbox(node.id)
-        ? "Inbox は移動・アーカイブできません（中のノードはできます）"
+        ? "Inbox は移動・アーカイブできません"
         : "ワークスペースのいちばん上は移動・アーカイブできません"
       : ""
   );
@@ -500,7 +501,7 @@
     !node
       ? ""
       : !$knowledgeStore
-        ? "ナレッジの置き場所がまだありません（ナレッジにするノードのメニューで「ナレッジの置き場所にする」）"
+        ? "ナレッジの置き場所がありません"
         : node.id === $knowledgeStore
           ? "このノードがナレッジの置き場所です"
           : application.isProtected(node.id)
@@ -664,7 +665,7 @@
     </div>
     {#if extraSelectedCount > 0}
       <div class="multi-select-indicator" role="status" aria-live="polite">
-        他 {extraSelectedCount} 件選択中（一括操作はバーから行えます）
+        他 {extraSelectedCount} 件選択中
       </div>
     {/if}
     <div class="task-detail-card-body">
@@ -866,8 +867,7 @@
               {#if node.data["completed"]}<span
                   >完了 {formatDateTimeValue(node.data["completed"], $date_time_format)}</span
                 >{/if}
-              {#if staleInfo}<span class="detail-stale"
-                  >止まっています（{staleInfo.days} 日触れていません）</span
+              {#if staleInfo}<span class="detail-stale">{staleInfo.days} 日止まっています</span
                 >{/if}
             </p>
           {/if}
@@ -1006,6 +1006,7 @@
                   draftKey={`${application.workspacePath}:${node.id}`}
                   saveImage={assetSaver(node.id)}
                   resolveAsset={assetResolver(node.id)}
+                  openAsset={assetOpener(node.id)}
                   saveMemo={bodySaveCallback(node)}
                   content={nodeBody}
                   readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}

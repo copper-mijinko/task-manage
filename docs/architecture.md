@@ -87,9 +87,9 @@ src/
 │   ├── inbox/                   # QuickCapture / inbox ストア（グラフから件数を派生）
 │   ├── agenda/                  # 予定ビューの選択状態
 │   ├── settings/                # SettingsModal
-│   ├── search/                  # PageSearchBox / 列フィルタパネル / search ストア / page_search_highlighter / 探す（SearchResults・find_nodes）/ 保存した検索（saved_searches）
+│   ├── search/                  # PageSearchBox / 列フィルタパネル / search ストア / page_search_highlighter / 探す（SearchPalette・find_nodes・recent_searches）/ 保存した検索（saved_searches）
 │   ├── daily/                   # 日ごとの一覧（DailyView・buildDaily・daily_view ストア）
-│   ├── overview/                # マップ（俯瞰。OverviewMap・buildOverview・expandLevel・list_view と map_filter_mode ストア）
+│   ├── overview/                # マップ（俯瞰。OverviewMap・buildOverview・expandLevel・list_view・map_filter_mode・map_trail ストア）
 │   ├── help/                    # ヘルプ（使い方の中身 content.ts・HelpModal・ペインの「?」の HelpMark・help_view ストア）
 │   └── navigation/              # Header / MenuList
 │

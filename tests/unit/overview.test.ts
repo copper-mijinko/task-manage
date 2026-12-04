@@ -172,4 +172,45 @@ describe("buildOverview（俯瞰マップ）", () => {
     expect(isAncestor(loop, "y", "x")).toBe(true);
     expect(isAncestor(loop, "missing", "x")).toBe(false);
   });
+
+  it("hideSettled は終わったものを出さない（子孫に終わっていないものがあれば道として残す）", () => {
+    const done = records(
+      node("p", ["root"]),
+      node("x", ["p"], { status: "Completed" }),
+      node("y", ["p"], { status: "Completed" }),
+      node("y1", ["y"], { status: "Open" })
+    );
+    const tree = buildOverview(done, "root", new Set(["p", "y"]), TODAY, { hideSettled: true })!;
+    const p = tree.children[0];
+    expect(p.children.map((child) => child.id)).toEqual(["y"]);
+    expect(p.children[0].children.map((child) => child.id)).toEqual(["y1"]);
+  });
+
+  it("pinned のノードは、子の数の上限・絞り込み・終わったものを隠す設定に関わらず出す", () => {
+    const many = records(
+      node("p", ["root"]),
+      ...Array.from({ length: 5 }, (_, i) => node(`k${i}`, ["p"])),
+      node("fresh", ["p"], { status: "Completed" })
+    );
+    const options = {
+      childLimit: 2,
+      hideSettled: true,
+      predicate: (id: string) => id === "k0",
+    };
+    const plain = buildOverview(many, "root", new Set(["p"]), TODAY, options)!;
+    expect(plain.children[0].children.map((child) => child.id)).toEqual(["k0"]);
+    const pinned = buildOverview(many, "root", new Set(["p"]), TODAY, {
+      ...options,
+      pinned: new Set(["fresh"]),
+    })!;
+    expect(pinned.children[0].children.map((child) => child.id).sort()).toEqual(["fresh", "k0"]);
+  });
+
+  it("predicate で、状態・文字など任意の条件で絞る", () => {
+    const tree = buildOverview(map, "root", new Set(["p"]), TODAY, {
+      predicate: (id) => id === "c",
+    })!;
+    expect(tree.matchCount).toBe(1);
+    expect(tree.children.map((child) => child.id)).toEqual(["p"]);
+  });
 });

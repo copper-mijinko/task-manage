@@ -185,6 +185,12 @@ test("completed nodes stay until their notice ends, then hide; the toggle is rem
     // 「表示する」で出し、その設定はプロジェクトごとに覚える。
     await hidden.getByRole("button", { name: "表示する" }).click();
     await expect(row(page, "root/work/spec")).toBeVisible();
+    // 表示しているときも、一覧の下に「表示中」と出して隠す側へ戻れる。
+    const shown = page.getByTestId("shown-settled");
+    await expect(shown).toContainText("完了・キャンセル 1 件を表示中");
+    await shown.getByRole("button", { name: "隠す" }).click();
+    await expect(row(page, "root/work/spec")).toHaveCount(0);
+    await hidden.getByRole("button", { name: "表示する" }).click();
     // 狭い窓ではツールバーのトグルは「表示と操作」メニューに入る。
     await page.getByRole("button", { name: "表示と操作", exact: true }).click();
     await expect(
@@ -253,36 +259,48 @@ test("the created-date column can be shown from the header's right end and sorts
   });
 });
 
-test("the find view searches bodies by default, shows where each hit is, and opens the chosen node", async () => {
+test("探す opens as a modal, searches bodies by default, shows where each hit is, and opens the chosen node", async () => {
   await run(createWorkspace(), async (app) => {
     const page = app.window;
     await page.getByRole("button", { name: /^探す/ }).click();
-    const input = page.getByRole("searchbox", { name: /ノードを探す/ });
+    const dialog = page.getByRole("dialog", { name: "探す" });
+    const input = dialog.getByRole("combobox", { name: "探す" });
     await expect(input).toBeFocused();
     // 「first draft」は Spec の本文にだけある。
     await input.fill("draft");
-    const results = page.getByRole("list", { name: "探した結果" });
-    await expect(results.getByRole("button")).toHaveCount(1);
+    const results = dialog.getByRole("listbox", { name: "探した結果" });
+    await expect(results.getByRole("option")).toHaveCount(1);
     await expect(results).toContainText("Spec");
     await expect(results).toContainText("Work");
     await expect(results.locator("mark")).toHaveText("draft");
     await results.getByRole("button", { name: /Spec/ }).click();
 
-    // 一覧に戻り、そのノードが選ばれている。
-    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+    // 閉じて、そのノードが選ばれている。
+    await expect(dialog).toHaveCount(0);
     await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
 
-    // Ctrl+K でも開け、Esc で戻る。
+    // Ctrl+K でも開け、語の候補を出し、Enter で先頭を開く。Esc で閉じる。
     await page.keyboard.press("Control+k");
-    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
+    await expect(input).toBeFocused();
+    await input.fill("Bui");
+    await expect(dialog.getByRole("group", { name: "探す語の候補" })).toContainText("Build");
+    await input.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(row(page, "root/work/build")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Control+k");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
 
     // 本文を書いている最中でも Ctrl+K で開ける（リンクの挿入は Ctrl+Shift+K）。
+    await page.keyboard.press("Control+k");
+    await input.fill("draft");
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    await input.press("Enter");
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
     await page.locator("#detail-panel-body .preview").dblclick();
     await page.locator("#detail-panel-body .cm-content").click();
     await page.keyboard.press("Control+k");
-    await expect(page.getByRole("searchbox", { name: /ノードを探す/ })).toBeFocused();
+    await expect(input).toBeFocused();
     await page.keyboard.press("Escape");
   });
 });

@@ -3,6 +3,7 @@ import type { SelectedType } from "@app-types/app";
 import { workspace_store } from "@features/workspace/stores/workspace";
 import { INBOX_SELECTED_ID } from "@features/inbox/stores/inbox";
 import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
+import { map_trail } from "@features/overview/stores/map_trail";
 import {
   selected_id,
   selected_type,
@@ -29,6 +30,8 @@ export interface NavigationEntry {
   workspacePath: string | null;
   tableSelectedId: string | undefined;
   occurrencePath?: string;
+  /** マップの中心までにたどった道（`/` でつないだ id）。マップで中心を移したら別のページ。 */
+  mapTrail?: string;
 }
 
 export interface NavigationHistoryState {
@@ -73,7 +76,8 @@ function pageEqual(a: NavigationEntry, b: NavigationEntry): boolean {
   return (
     a.selectedType === b.selectedType &&
     a.selectedId === b.selectedId &&
-    a.workspacePath === b.workspacePath
+    a.workspacePath === b.workspacePath &&
+    (a.mapTrail ?? "") === (b.mapTrail ?? "")
   );
 }
 
@@ -145,13 +149,26 @@ function createNavigationHistory(): NavigationHistoryStore {
   let pendingNavigation: NavigationEntry | null = null;
 
   function currentEntry(): NavigationEntry {
+    const selectedId = get(selected_id);
+    const mapState = get(map_trail);
     return {
       selectedType: get(selected_type),
-      selectedId: get(selected_id),
+      selectedId,
       workspacePath: get(workspace_store).activeWorkspacePath ?? null,
       tableSelectedId: get(table_selected_id),
       occurrencePath: get(active_row_path),
+      mapTrail:
+        mapState.scope === selectedId && mapState.trail.length
+          ? mapState.trail.join("/")
+          : undefined,
     };
+  }
+  /** 戻る・進むの行き先のマップの道に戻す。 */
+  function restoreMapTrail(target: NavigationEntry) {
+    map_trail.set({
+      scope: target.selectedId,
+      trail: target.mapTrail ? target.mapTrail.split("/") : [],
+    });
   }
 
   function commitRecord() {
@@ -251,6 +268,7 @@ function createNavigationHistory(): NavigationHistoryStore {
     internal.update((s) => ({ ...s, index: targetIndex }));
 
     pendingNavigation = target;
+    restoreMapTrail(target);
 
     // 同じページ内での移動（tableSelectedId だけが違う）は selected_id を
     // 動かさないので loader が起動しない。代わりに table_selected_id を
@@ -325,6 +343,7 @@ function createNavigationHistory(): NavigationHistoryStore {
       selected_id.subscribe(queueRecord);
       table_selected_id.subscribe(queueRecord);
       workspace_store.subscribe(queueRecord);
+      map_trail.subscribe(queueRecord);
     },
     back: () => {
       // 直前のユーザ遷移が microtask 待ちで未記録のまま戻る/進むが押されることがある。

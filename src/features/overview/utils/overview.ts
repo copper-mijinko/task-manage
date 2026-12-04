@@ -81,6 +81,17 @@ export interface OverviewOptions {
   statuses?: Set<keyof Breakdown>;
   /** 絞っているとき、子孫に一致が無い枝を出さない（既定）。false なら出す（薄くする）。 */
   prune?: boolean;
+  /**
+   * 一致するか（状態・文字などをまとめた条件）。渡したら `statuses` の代わりに使う。
+   */
+  predicate?: (id: string) => boolean;
+  /**
+   * 終わったノード（完了・キャンセル）を出さない。一覧と同じく、終わっていても子孫に
+   * 終わっていないものがあれば、そこへの道として残す。
+   */
+  hideSettled?: boolean;
+  /** 条件や子の数に関わらず出すノード（マップで足したばかりのノードなど）。 */
+  pinned?: Set<string>;
 }
 
 export const OVERVIEW_ROOT_LIMIT = 24;
@@ -132,15 +143,20 @@ export function buildOverview(
     maxDepth = OVERVIEW_MAX_DEPTH,
     statuses,
     prune = true,
+    predicate,
+    hideSettled = false,
+    pinned,
   }: OverviewOptions = {}
 ): OverviewNode | null {
   if (!records?.[rootId]) return null;
   const index = childIndex(records);
-  const filtering = !!statuses?.size && statuses.size < 4;
-  const matches = (id: string) => !filtering || statuses!.has(bucket(records[id]?.status));
+  const filtering = Boolean(predicate) || (!!statuses?.size && statuses.size < 4);
+  const matches = (id: string) =>
+    !filtering || (predicate ? predicate(id) : statuses!.has(bucket(records[id]?.status)));
+  const settled = (id: string) => bucket(records[id]?.status) === "done";
   const summaryCache = new Map<
     string,
-    { count: number; breakdown: Breakdown; matchCount: number }
+    { count: number; breakdown: Breakdown; matchCount: number; unsettled: number }
   >();
   /** 子孫の数と内訳（同じノードは 1 回。循環は 1 度だけたどる）。 */
   const summarize = (id: string) => {
@@ -151,6 +167,7 @@ export function buildOverview(
     const breakdown: Breakdown = { done: 0, doing: 0, waiting: 0, rest: 0 };
     let count = 0;
     let matchCount = 0;
+    let unsettled = 0;
     for (let head = 0; head < queue.length; head += 1) {
       for (const child of index.get(queue[head]) ?? []) {
         if (seen.has(child.id)) continue;
@@ -159,9 +176,10 @@ export function buildOverview(
         count += 1;
         breakdown[bucket(records[child.id]?.status)] += 1;
         if (filtering && matches(child.id)) matchCount += 1;
+        if (!settled(child.id)) unsettled += 1;
       }
     }
-    const value = { count, breakdown, matchCount };
+    const value = { count, breakdown, matchCount, unsettled };
     summaryCache.set(id, value);
     return value;
   };
@@ -180,7 +198,10 @@ export function buildOverview(
     const record = records[id];
     // 絞っているときは、一致するか一致を子孫に持つ子だけ。
     const children = (index.get(id) ?? []).filter(
-      (child) => !filtering || !prune || matches(child.id) || summarize(child.id).matchCount > 0
+      (child) =>
+        pinned?.has(child.id) ||
+        ((!hideSettled || !settled(child.id) || summarize(child.id).unsettled > 0) &&
+          (!filtering || !prune || matches(child.id) || summarize(child.id).matchCount > 0))
     );
     const { count, breakdown, matchCount } = summarize(id);
     const stale = staleSince(record, today);
@@ -209,7 +230,9 @@ export function buildOverview(
     const open = depth === 0 || (!deep && expanded.has(id));
     if (!open || !children.length) return deep && children.length ? { ...base, deep } : base;
     const limit = limits.get(id) ?? (depth === 0 ? rootLimit : childLimit);
-    const shownChildren = children.slice(0, limit);
+    const shownChildren = children.filter(
+      (child, position) => position < limit || pinned?.has(child.id)
+    );
     const next = new Map(ancestors).set(id, key);
     return {
       ...base,

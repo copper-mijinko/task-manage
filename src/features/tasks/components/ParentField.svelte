@@ -100,9 +100,7 @@
           aria-label={current.length <= 1
             ? `${nameById[id] ?? id} は唯一の親なので外せません`
             : `親 ${nameById[id] ?? id} を外す`}
-          title={current.length <= 1
-            ? "唯一の親は外せません（先に別の親を足してください）"
-            : "この親を外す"}
+          title={current.length <= 1 ? "唯一の親は外せません" : "この親を外す"}
           onclick={() => removeParent(id)}>×</button
         >
       </span>

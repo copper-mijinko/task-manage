@@ -1,5 +1,13 @@
-import { describe, expect, test } from "vitest";
-import { findNodes } from "@features/search/utils/find_nodes";
+import { describe, expect, it, test } from "vitest";
+import {
+  applySuggestion,
+  buildFindIndex,
+  findInIndex,
+  findNodes,
+  lastTerm,
+  suggestTerms,
+  type FindRecord,
+} from "@features/search/utils/find_nodes";
 
 /** 「探す」ビューの検索（specification.md § 5.3）。 */
 const records = {
@@ -81,5 +89,37 @@ describe("findNodes", () => {
 
   test("an empty query finds nothing", () => {
     expect(findNodes(records, undefined, "   ", { rootId: "root" })).toEqual([]);
+  });
+});
+
+describe("探す語の候補と索引", () => {
+  const records: Record<string, FindRecord> = {
+    root: { id: "root", name: "Root", parents: [] },
+    a: { id: "a", name: "見積書 v2", tags: ["営業"], parents: [{ id: "root" }] },
+    b: { id: "b", name: "見積の概算", tags: ["営業", "見積"], parents: [{ id: "root" }] },
+    c: { id: "c", name: "議事録", body: "見積について話した", parents: [{ id: "root" }] },
+  };
+
+  it("索引で探しても findNodes と同じ結果", () => {
+    const index = buildFindIndex(records, undefined, { rootId: "root" });
+    expect(findInIndex(index, records, "見積", { rootId: "root" })).toEqual(
+      findNodes(records, undefined, "見積", { rootId: "root" })
+    );
+  });
+
+  it("入力中の最後の語から、タグ・名前・最近の語を候補に出す（前から一致を先に）", () => {
+    expect(lastTerm("営業 見")).toBe("見");
+    expect(lastTerm("営業 ")).toBe("");
+    const suggestions = suggestTerms(records, "見", { extra: ["見積 2026"] });
+    expect(suggestions).toContain("見積");
+    expect(suggestions).toContain("見積書 v2");
+    expect(suggestions).toContain("見積 2026");
+    // 入れ終わった語は出さない。
+    expect(suggestTerms(records, "見積 ")).toEqual([]);
+  });
+
+  it('候補で最後の語を置き換える（空白を含む語は "…" で囲む）', () => {
+    expect(applySuggestion("営業 見", "見積")).toBe("営業 見積 ");
+    expect(applySuggestion("見", "見積書 v2")).toBe('"見積書 v2" ');
   });
 });

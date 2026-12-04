@@ -11,6 +11,11 @@ export const workspaceNavigation = derived(
     return {
       rootId: graph.rootId,
       inboxId: graph.inboxId,
+      // ナレッジの置き場所（`kind: knowledge`）。サイドバーでは Inbox と同じく専用の行に出す。
+      knowledgeId:
+        graph.knowledgeId && !graph.nodes[graph.knowledgeId]?.archived
+          ? graph.knowledgeId
+          : undefined,
       names: Object.fromEntries(Object.values(graph.nodes).map((n) => [n.id, n.name])),
       scopes: Object.values(graph.nodes)
         .filter((n) => !n.archived && n.parents.some((p) => p.id === graph.rootId))

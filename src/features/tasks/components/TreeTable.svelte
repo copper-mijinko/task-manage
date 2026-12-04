@@ -6,6 +6,7 @@
   const tree_data = application.tree;
   const filtered_data = application.filtered;
   const hidden_settled_count = application.hiddenSettledCount;
+  const shown_settled_count = application.shownSettledCount;
   const pinned_ids = application.pinnedIds;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
@@ -54,6 +55,7 @@
     areAllSiblings,
     isContiguousSiblingBlock,
     isNodeEffectivelyArchived,
+    getTopLevelSelection,
   } from "@features/tasks/utils/tree_control";
   import {
     clearSelection,
@@ -1076,6 +1078,11 @@
   /** 行メニューの「移動…」。移動先を選ぶダイアログを開く。 */
   let moveDialog = $state(null);
   function handleMoveTo(event) {
+    // 複数選んだ行で押したら、選んだものをまとめて移す。
+    if (isInMultiSelection(event.id)) {
+      handleBulkPlace();
+      return;
+    }
     moveDialog = { id: event.id, path: rowFor(event.id, event.path)?.path ?? event.path };
   }
   function closeMoveDialog() {
@@ -1128,10 +1135,15 @@
   const handleBulkDuplicate = () => application.copy();
   const handleBulkTags = ({ add, remove }) =>
     application.tagMany([...selectionSet], { add, remove });
-  /** 一括の「置き場所…」。行の経路は、表示している行（多親なら操作中の行）から。 */
+  /**
+   * 一括の「置き場所…」。選んだ中に親子があれば親だけを動かす（子は親と一緒に動く）。
+   * 行の経路は、表示している行（多親なら操作中の行）から。
+   */
   let bulkPlace = $state(null);
   const handleBulkPlace = () => {
-    bulkPlace = [...selectionSet].map((id) => ({ id, path: rowFor(id)?.path }));
+    const top = getTopLevelSelection($tree_data?.data, selectionSet);
+    const ids = top.length ? top : [...selectionSet];
+    bulkPlace = ids.map((id) => ({ id, path: rowFor(id)?.path }));
   };
 
   /**
@@ -1161,7 +1173,11 @@
     await application.createFromFiles(parentId, Array.from(event.dataTransfer?.files ?? []));
   }
 
-  function handleBulkDelete() {
+  /**
+   * まとめて消す。既定は自動振り分け（アーカイブしていないものはアーカイブ、アーカイブ済みは
+   * 完全削除）。`permanent` なら、選んだものをすべて完全削除する（確かめる）。
+   */
+  function handleBulkDelete(permanent = false) {
     if (!$tree_data?.data || selectionSize === 0) return;
     const rootId = $tree_data.data.id;
     const targetIds = Array.from(selectionSet).filter(
@@ -1174,7 +1190,7 @@
     for (const id of targetIds) {
       const n = getNode(id, $tree_data.data);
       if (!n) continue;
-      if (isNodeEffectivelyArchived(id, $tree_data.data)) permanentIds.push(id);
+      if (permanent || isNodeEffectivelyArchived(id, $tree_data.data)) permanentIds.push(id);
       else archiveIds.push(id);
     }
     // 完全削除が混ざらなければ確認せずにアーカイブする（通知から元に戻せる）。
@@ -1260,8 +1276,9 @@
 
   function requestRemoval(id, mode) {
     if (isInMultiSelection(id)) {
-      // bulk は自動振り分けに統一（active→archive、archived→完全削除）
-      handleBulkDelete();
+      // まとめての「削除」は自動振り分け（active→archive、archived→完全削除）。
+      // メニューの「完全に削除」は、選んだものをすべて完全削除する。
+      handleBulkDelete(mode === "permanent");
       return;
     }
     const node = getNode(id, $tree_data.data);
@@ -1680,11 +1697,19 @@
   {/if}
   {#if $hidden_settled_count > 0}
     <!-- 隠していることを一覧の側で言う。表示の切り替えはツールバーにもあるが、
-         隠れていると気づかなければ探しに行けない。 -->
+         隠れていると気づかなければ探しに行けない。一覧の下に固定して、スクロールしても
+         見えるようにする。表示しているときも「表示中」と出して、隠す側へ戻れるようにする。 -->
     <div class="SettledFooter" role="status" data-testid="hidden-settled">
       <span>完了・キャンセル {$hidden_settled_count} 件を非表示</span>
       <button type="button" class="SettledFooterAction" onclick={() => show_completed.set(true)}
         >表示する</button
+      >
+    </div>
+  {:else if $show_completed && $shown_settled_count > 0}
+    <div class="SettledFooter" role="status" data-testid="shown-settled">
+      <span>完了・キャンセル {$shown_settled_count} 件を表示中</span>
+      <button type="button" class="SettledFooterAction" onclick={() => show_completed.set(false)}
+        >隠す</button
       >
     </div>
   {/if}
@@ -1905,10 +1930,16 @@
     opacity: 0.6;
   }
   .SettledFooter {
+    position: sticky;
+    bottom: 0;
+    /* 行（選んだ行・メニューを開いた行は前に出る）より上に重ねる。 */
+    z-index: 9997;
     display: flex;
     align-items: center;
     gap: var(--sp2);
-    padding: var(--sp2) var(--sp3);
+    padding: var(--sp1) var(--sp3);
+    border-top: 1px solid var(--border-muted);
+    background-color: var(--canvas-default);
     color: var(--fg-muted);
     font-size: var(--font-label-md);
   }

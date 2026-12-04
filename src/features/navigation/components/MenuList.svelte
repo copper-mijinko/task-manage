@@ -324,9 +324,20 @@
       (scope) => scope.rootId === $workspaceNavigation?.inboxId
     )
   );
+  /**
+   * ナレッジの置き場所も Inbox と同じく、プロジェクトの一覧から外して専用の行に出す
+   * （ワークスペースのすぐ下でなくても出す）。
+   */
+  let knowledgeScope = $derived.by(() => {
+    const id = $workspaceNavigation?.knowledgeId;
+    if (!id) return undefined;
+    return { rootId: id, name: $workspaceNavigation?.names?.[id] ?? "ナレッジ" };
+  });
   let workspaceProjects = $derived(
     ($workspaceNavigation?.scopes ?? []).filter(
-      (scope) => scope.rootId !== $workspaceNavigation?.inboxId
+      (scope) =>
+        scope.rootId !== $workspaceNavigation?.inboxId &&
+        scope.rootId !== $workspaceNavigation?.knowledgeId
     )
   );
   let activeWorkspaceName = $derived(
@@ -383,9 +394,38 @@
 />
 
 <div class="Container">
-  <!-- 2 段だけ：見出し（ワークスペース・プロジェクト）と項目。項目の文字は
-       見出しの文字と同じ位置から始める（--menu-text-x）。 -->
-  <div class="Section">
+  <!-- 包含関係のとおりに段を付ける: ワークスペース（いちばん上）＞ Inbox・保存した検索・
+       プロジェクト ＞ 各プロジェクト。Inbox もプロジェクトも、いま開いているワークスペースの
+       中にある（ワークスペースをまたがない）。各段の文字は、親の段の文字と同じ位置から
+       アイコンを置き、その後ろに文字を置く（--menu-pad-x / --menu-text-x を段ごとに決め直す）。 -->
+  <div class="WorkspaceCaption">
+    <span class="TextOverFlow">ワークスペース</span>
+    <button
+      class="WorkspaceIconBtn"
+      type="button"
+      onclick={() => {
+        $showWorkspaceSetup = true;
+      }}
+      aria-label="ワークスペースを追加・切り替え"
+      use:tooltip={{
+        color: "var(--on-theme-tooltip-fg)",
+        backgroundColor: "var(--on-theme-tooltip-bg)",
+        content: "追加・切り替え",
+        force: true,
+      }}
+    >
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" />
+        <path
+          d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        />
+      </svg>
+    </button>
+  </div>
+  <div class="Section WorkspaceHeader" class:Selected={isWholeWorkspaceSelected}>
     <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path
         d="M3 7C3 5.89543 3.89543 5 5 5H9.58579C9.851 5 10.1054 5.10536 10.2929 5.29289L11.7071 6.70711C11.8946 6.89464 12.149 7 12.4142 7H19C20.1046 7 21 7.89543 21 9V17C21 18.1046 20.1046 19 19 19H5C3.89543 19 3 18.1046 3 17V7Z"
@@ -395,35 +435,33 @@
         stroke-linejoin="round"
       />
     </svg>
-    <span class="TextOverFlow">ワークスペース</span>
-  </div>
-  <div class="MenuRow WorkspaceRow" class:Selected={isWholeWorkspaceSelected}>
+
     {#if $workspace_store.activeWorkspacePath}
       <!-- ワークスペース名を押すと全体のツリーを出す（以前は名前の上に別の
            「ワークスペース全体」ボタンがあり、左端に接していた）。 -->
       <button
         type="button"
         class="ItemButton"
-        aria-label={`${activeWorkspaceName}（ワークスペース全体を表示）`}
+        aria-label={activeWorkspaceName}
         use:tooltip={{
           color: "var(--on-theme-tooltip-fg)",
           backgroundColor: "var(--on-theme-tooltip-bg)",
-          content: "ワークスペース全体を表示",
+          content: "全体を表示",
           force: true,
         }}
         onclick={showWholeWorkspace}
       >
-        <span class="ItemText TextOverFlow">{activeWorkspaceName}</span>
+        <span class="WorkspaceName TextOverFlow">{activeWorkspaceName}</span>
       </button>
       <button
         class="WorkspaceIconBtn"
         type="button"
         onclick={handleOpenActiveWorkspace}
-        aria-label="ワークスペースをファイルエクスプローラーで開く"
+        aria-label="フォルダーを開く"
         use:tooltip={{
           color: "var(--on-theme-tooltip-fg)",
           backgroundColor: "var(--on-theme-tooltip-bg)",
-          content: "ワークスペースをファイルエクスプローラーで開く",
+          content: "フォルダーを開く",
           force: true,
         }}
       >
@@ -446,246 +484,263 @@
     {:else}
       <span class="ItemText NoWorkspaceHint TextOverFlow">ワークスペース未設定</span>
     {/if}
-    <button
-      class="WorkspaceIconBtn"
-      type="button"
-      onclick={() => {
-        $showWorkspaceSetup = true;
-      }}
-      aria-label="ワークスペースを管理"
-      use:tooltip={{
-        color: "var(--on-theme-tooltip-fg)",
-        backgroundColor: "var(--on-theme-tooltip-bg)",
-        content: "ワークスペースを管理",
-        force: true,
-      }}
-    >
-      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" />
-        <path
-          d="M12 2v2M12 20v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M2 12h2M20 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-        />
-      </svg>
-    </button>
   </div>
-  {#if inboxScope}
-    <!-- Inbox は「とりあえず入れる」専用の場所。プロジェクトと並べず、アイコンと
+  <div class="WorkspaceChildren" role="group" aria-label="ワークスペースの中">
+    {#if inboxScope}
+      <!-- Inbox は「とりあえず入れる」専用の場所。プロジェクトと並べず、アイコンと
          未整理の件数を付けて、ワークスペースの直下に置く。 -->
-    <div
-      class="MenuRow InboxRow"
-      class:Selected={inboxScope.rootId === $selected_id && $selected_type === "WorkspaceProject"}
-    >
-      <button
-        type="button"
-        class="ItemButton"
-        aria-label={$inbox_count > 0 ? `Inbox（未整理 ${$inbox_count} 件）` : "Inbox"}
-        onclick={() => selectWorkspaceProject(inboxScope)}
+      <div
+        class="MenuRow InboxRow"
+        class:Selected={inboxScope.rootId === $selected_id && $selected_type === "WorkspaceProject"}
       >
-        <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M3 12H8L9.5 14H14.5L16 12H21"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        <span class="ItemText TextOverFlow">{inboxScope.name}</span>
-        {#if $inbox_count > 0}
-          <span class="SubsectionCount InboxCount">{$inbox_count}</span>
-        {/if}
-      </button>
-    </div>
-  {/if}
-  {#if $saved_searches.length > 0}
-    <!-- 保存した検索（「探す」で保存した語）。押すと、その語で探す。 -->
-    <div class="SavedSearches" role="group" aria-label="保存した検索">
-      <div class="SavedSearchesHeading">保存した検索</div>
-      {#each $saved_searches as item (item.query)}
-        <div class="MenuRow SavedSearchRow">
-          <button
-            type="button"
-            class="ItemButton"
-            title={`「${item.query}」で探す`}
-            onclick={() => openSearchView(item.query)}
-          >
-            <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
-              <path
-                d="M16 16L20 20"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              />
-            </svg>
-            <span class="ItemText TextOverFlow">{item.name}</span>
-          </button>
-          <button
-            type="button"
-            class="SavedSearchRemove"
-            aria-label={`保存した検索「${item.name}」を消す`}
-            title="保存した検索を消す（ノードは消えません）"
-            onclick={() => removeSavedSearch(item.query)}>×</button
-          >
-        </div>
-      {/each}
-    </div>
-  {/if}
-  {#if workspace_open_error}
-    <div class="WorkspaceOpenError" role="alert">{workspace_open_error}</div>
-  {/if}
-  <div class="ProjectSubsection" class:Expanded={workspaceProjectsExpanded}>
-    <div class="Section ProjectSectionHeader">
-      <button
-        class="SectionToggle"
-        type="button"
-        aria-expanded={workspaceProjectsExpanded}
-        aria-controls="workspace-project-list"
-        aria-label={workspaceProjectsExpanded ? "プロジェクトを折りたたむ" : "プロジェクトを展開"}
-        use:tooltip={{
-          color: "var(--on-theme-tooltip-fg)",
-          backgroundColor: "var(--on-theme-tooltip-bg)",
-          content:
-            "ワークスペースのフォルダーに保存されるプロジェクトです。本文や添付も同じフォルダーにまとめて保存されます。",
-          force: true,
-        }}
-        onclick={() => (workspaceProjectsExpanded = !workspaceProjectsExpanded)}
-      >
-        <svg class="Logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
-          ><path
-            d="M8 6H5c-.553 0-1-.448-1-1s.447-1 1-1h3c.553 0 1 .448 1 1s-.447 1-1 1zM13 10H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1zM13 14H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1z"
-          ></path><path
-            d="M18 2v8c0 .55-.45 1-1 1s-1-.45-1-1V2.5c0-.28-.22-.5-.5-.5h-13c-.28 0-.5.22-.5.5v19c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5V21c0-.55.45-1 1-1s1 .45 1 1v1c0 1.1-.9 2-2 2H2c-1.1 0-2-.9-2-2V2C0 .9.9 0 2 0h14c1.1 0 2 .9 2 2z"
-          ></path><path
-            d="M23.87 11.882c.31.54.045 1.273-.595 1.643l-9.65 5.57c-.084.05-.176.086-.265.11l-2.656.66c-.37.092-.72-.035-.88-.314-.162-.278-.09-.65.17-.913l1.907-1.958c.063-.072.137-.123.214-.167.004-.01.012-.015.012-.015l9.65-5.57c.64-.37 1.408-.234 1.72.305l.374.65z"
-          ></path></svg
+        <button
+          type="button"
+          class="ItemButton"
+          aria-label={$inbox_count > 0 ? `Inbox ${$inbox_count} 件` : "Inbox"}
+          onclick={() => selectWorkspaceProject(inboxScope)}
         >
-        <span class="TextOverFlow">プロジェクト</span>
-        <span class="SubsectionCount">{workspaceProjects.length}</span>
-        <svg
-          class="Chevron"
-          class:Collapsed={!workspaceProjectsExpanded}
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <path
-            d="M6 9L12 15L18 9"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
-      {#if $workspace_store.activeWorkspacePath}
-        <IconButton
-          tooltipContent="プロジェクトを追加"
-          ariaLabel="プロジェクトを追加"
-          variant="text"
-          normalColor="var(--fg-muted)"
-          activeColor="var(--fg-default)"
-          onclick={addWorkspaceProject}
-        >
-          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
-            ><path
-              d="M12 5V19M5 12H19"
+          <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M3 12H8L9.5 14H14.5L16 12H21"
+              fill="none"
               stroke="currentColor"
               stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
-            ></path></svg
-          >
-        </IconButton>
-      {/if}
-    </div>
-    {#if project_add_error}
-      <div class="ProjectAddError" role="alert">{project_add_error}</div>
-    {/if}
-    {#if workspaceProjectsExpanded}
-      <div id="workspace-project-list" class="Contents ProjectContents">
-        {#if workspaceProjects.length > 0}
-          {#each workspaceProjects as proj (proj.rootId)}
-            <div
-              class="MenuRow"
-              class:Selected={proj.rootId === $selected_id && $selected_type === "WorkspaceProject"}
-              data-id={proj.rootId}
-              data-section="WorkspaceProject"
-              use:projectDragAndDrop
-            >
-              {#if renamingProjectId === proj.rootId}
-                <input
-                  class="ProjectRenameInput"
-                  type="text"
-                  aria-label="プロジェクト名"
-                  bind:value={renameDraft}
-                  onkeydown={(event) => {
-                    if (event.isComposing || event.keyCode === 229) return;
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void finishProjectRename(true);
-                    } else if (event.key === "Escape") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void finishProjectRename(false);
-                    }
-                  }}
-                  onblur={() => void finishProjectRename(true)}
-                />
-              {:else}
-                <button
-                  type="button"
-                  class="ProjectSelectButton"
-                  use:ripple
-                  aria-label={proj.name}
-                  onclick={() => selectWorkspaceProject(proj)}
-                >
-                  <span
-                    class="ItemText TextOverFlow"
-                    use:tooltip={{
-                      color: "var(--on-theme-tooltip-fg)",
-                      backgroundColor: "var(--on-theme-tooltip-bg)",
-                      content: proj.name,
-                    }}>{proj.name}</span
-                  >
-                </button>
-              {/if}
-              <button
-                class="ui-action ProjectMenuTrigger"
-                aria-label={proj.name + "の操作"}
-                data-task-menu-trigger
-                onclick={(event) => openProjectMenu(event, proj, "WorkspaceProject")}>…</button
-              >
-            </div>
-          {/each}
-        {:else}
-          <div class="MenuRow EmptyProjectRow">
-            <span class="ItemText TextOverFlow">
-              {$workspace_store.activeWorkspacePath
-                ? "ワークスペースプロジェクトなし"
-                : "ワークスペース未設定"}
-            </span>
-          </div>
-        {/if}
+            />
+          </svg>
+          <span class="ItemText TextOverFlow">{inboxScope.name}</span>
+          {#if $inbox_count > 0}
+            <span class="SubsectionCount InboxCount">{$inbox_count}</span>
+          {/if}
+        </button>
       </div>
     {/if}
+    {#if knowledgeScope}
+      <!-- ナレッジの置き場所。Inbox と同じく、プロジェクトと並べずに専用の行に出す。 -->
+      <div
+        class="MenuRow KnowledgeRow"
+        class:Selected={knowledgeScope.rootId === $selected_id &&
+          $selected_type === "WorkspaceProject"}
+      >
+        <button
+          type="button"
+          class="ItemButton"
+          aria-label={knowledgeScope.name}
+          onclick={() => selectWorkspaceProject(knowledgeScope)}
+        >
+          <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+            <path d="M8 18h9M19 7v14H9" fill="none" stroke="currentColor" stroke-width="2" />
+          </svg>
+          <span class="ItemText TextOverFlow">{knowledgeScope.name}</span>
+        </button>
+      </div>
+    {/if}
+    {#if $saved_searches.length > 0}
+      <!-- 保存した検索（「探す」で保存した語）。押すと、その語で探す。 -->
+      <div class="SavedSearches" role="group" aria-label="保存した検索">
+        <div class="SavedSearchesHeading">保存した検索</div>
+        {#each $saved_searches as item (item.query)}
+          <div class="MenuRow SavedSearchRow">
+            <button
+              type="button"
+              class="ItemButton"
+              title={`「${item.query}」で探す`}
+              onclick={() => openSearchView(item.query)}
+            >
+              <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle
+                  cx="11"
+                  cy="11"
+                  r="6.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
+                <path
+                  d="M16 16L20 20"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <span class="ItemText TextOverFlow">{item.name}</span>
+            </button>
+            <button
+              type="button"
+              class="SavedSearchRemove"
+              aria-label={`保存した検索「${item.name}」を消す`}
+              title="保存した検索を消す"
+              onclick={() => removeSavedSearch(item.query)}>×</button
+            >
+          </div>
+        {/each}
+      </div>
+    {/if}
+    {#if workspace_open_error}
+      <div class="WorkspaceOpenError" role="alert">{workspace_open_error}</div>
+    {/if}
+    <div class="ProjectSubsection" class:Expanded={workspaceProjectsExpanded}>
+      <div class="Section ProjectSectionHeader">
+        <button
+          class="SectionToggle"
+          type="button"
+          aria-expanded={workspaceProjectsExpanded}
+          aria-controls="workspace-project-list"
+          aria-label={workspaceProjectsExpanded ? "プロジェクトを折りたたむ" : "プロジェクトを展開"}
+          use:tooltip={{
+            color: "var(--on-theme-tooltip-fg)",
+            backgroundColor: "var(--on-theme-tooltip-bg)",
+            content:
+              "ワークスペースのフォルダーに保存されるプロジェクトです。本文や添付も同じフォルダーにまとめて保存されます。",
+            force: true,
+          }}
+          onclick={() => (workspaceProjectsExpanded = !workspaceProjectsExpanded)}
+        >
+          <svg
+            class="Logo"
+            viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+            ><path
+              d="M8 6H5c-.553 0-1-.448-1-1s.447-1 1-1h3c.553 0 1 .448 1 1s-.447 1-1 1zM13 10H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1zM13 14H5c-.553 0-1-.448-1-1s.447-1 1-1h8c.553 0 1 .448 1 1s-.447 1-1 1z"
+            ></path><path
+              d="M18 2v8c0 .55-.45 1-1 1s-1-.45-1-1V2.5c0-.28-.22-.5-.5-.5h-13c-.28 0-.5.22-.5.5v19c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5V21c0-.55.45-1 1-1s1 .45 1 1v1c0 1.1-.9 2-2 2H2c-1.1 0-2-.9-2-2V2C0 .9.9 0 2 0h14c1.1 0 2 .9 2 2z"
+            ></path><path
+              d="M23.87 11.882c.31.54.045 1.273-.595 1.643l-9.65 5.57c-.084.05-.176.086-.265.11l-2.656.66c-.37.092-.72-.035-.88-.314-.162-.278-.09-.65.17-.913l1.907-1.958c.063-.072.137-.123.214-.167.004-.01.012-.015.012-.015l9.65-5.57c.64-.37 1.408-.234 1.72.305l.374.65z"
+            ></path></svg
+          >
+          <span class="TextOverFlow">プロジェクト</span>
+          <span class="SubsectionCount">{workspaceProjects.length}</span>
+          <svg
+            class="Chevron"
+            class:Collapsed={!workspaceProjectsExpanded}
+            viewBox="0 0 24 24"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 9L12 15L18 9"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        {#if $workspace_store.activeWorkspacePath}
+          <IconButton
+            tooltipContent="プロジェクトを追加"
+            ariaLabel="プロジェクトを追加"
+            variant="text"
+            normalColor="var(--fg-muted)"
+            activeColor="var(--fg-default)"
+            onclick={addWorkspaceProject}
+          >
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
+              ><path
+                d="M12 5V19M5 12H19"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ></path></svg
+            >
+          </IconButton>
+        {/if}
+      </div>
+      {#if project_add_error}
+        <div class="ProjectAddError" role="alert">{project_add_error}</div>
+      {/if}
+      {#if workspaceProjectsExpanded}
+        <div id="workspace-project-list" class="Contents ProjectContents">
+          {#if workspaceProjects.length > 0}
+            {#each workspaceProjects as proj (proj.rootId)}
+              <div
+                class="MenuRow"
+                class:Selected={proj.rootId === $selected_id &&
+                  $selected_type === "WorkspaceProject"}
+                data-id={proj.rootId}
+                data-section="WorkspaceProject"
+                use:projectDragAndDrop
+              >
+                {#if renamingProjectId === proj.rootId}
+                  <input
+                    class="ProjectRenameInput"
+                    type="text"
+                    aria-label="プロジェクト名"
+                    bind:value={renameDraft}
+                    onkeydown={(event) => {
+                      if (event.isComposing || event.keyCode === 229) return;
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void finishProjectRename(true);
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void finishProjectRename(false);
+                      }
+                    }}
+                    onblur={() => void finishProjectRename(true)}
+                  />
+                {:else}
+                  <button
+                    type="button"
+                    class="ProjectSelectButton"
+                    use:ripple
+                    aria-label={proj.name}
+                    onclick={() => selectWorkspaceProject(proj)}
+                  >
+                    <span
+                      class="ItemText TextOverFlow"
+                      use:tooltip={{
+                        color: "var(--on-theme-tooltip-fg)",
+                        backgroundColor: "var(--on-theme-tooltip-bg)",
+                        content: proj.name,
+                      }}>{proj.name}</span
+                    >
+                  </button>
+                {/if}
+                <button
+                  class="ui-action ProjectMenuTrigger"
+                  aria-label={proj.name + "の操作"}
+                  data-task-menu-trigger
+                  onclick={(event) => openProjectMenu(event, proj, "WorkspaceProject")}>…</button
+                >
+              </div>
+            {/each}
+          {:else}
+            <div class="MenuRow EmptyProjectRow">
+              <span class="ItemText TextOverFlow">
+                {$workspace_store.activeWorkspacePath
+                  ? "ワークスペースプロジェクトなし"
+                  : "ワークスペース未設定"}
+              </span>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
   </div>
   <!-- いちばん下に「ヘルプ」（使い方・ショートカットキー）。ワークスペースを開く前も出す。 -->
   <div class="Footer">
     <div class="MenuRow HelpRow">
-      <button type="button" class="ItemButton" onclick={() => openHelp()} title="ヘルプ（F1）">
+      <button type="button" class="ItemButton" onclick={() => openHelp()} title="ヘルプ (F1)">
         <svg class="RowIcon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
           <path
@@ -813,6 +868,7 @@
   }
   /* 「プロジェクト」の見出しは、押すと畳める。見た目は「ワークスペース」の見出しと同じ。 */
   .ProjectSectionHeader {
+    margin-top: var(--sp4);
     padding-right: var(--sp1);
   }
   .SectionToggle {
@@ -883,9 +939,60 @@
     font-weight: 400;
     line-height: 1.125rem;
   }
-  .WorkspaceRow {
+  /* いちばん上の段: ワークスペース（名前を押すと全体を出す。右に開く・管理のボタン）。 */
+  .WorkspaceCaption {
+    display: flex;
+    align-items: center;
     gap: var(--sp1);
+    margin-top: var(--sp2);
+    padding: 0 var(--sp1) 0 var(--sp2);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    font-weight: 600;
   }
+  .WorkspaceCaption > span {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .WorkspaceCaption + .WorkspaceHeader {
+    margin-top: 0;
+  }
+  .WorkspaceHeader {
+    gap: var(--sp1);
+    padding-right: var(--sp1);
+    border-radius: 0 var(--shape-sm) var(--shape-sm) 0;
+  }
+  .WorkspaceHeader.Selected {
+    background-color: var(--hover-bg);
+  }
+  .WorkspaceHeader .ItemButton {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    font: inherit;
+    font-weight: 600;
+  }
+  .WorkspaceName {
+    font-size: var(--font-title-sm);
+  }
+  /* 2 段目（ワークスペースの中）: アイコンを親の段の文字の位置に、文字をその後ろに。 */
+  .WorkspaceChildren {
+    --menu-pad-x: calc(var(--sp2) + var(--menu-icon) + var(--sp2));
+    --menu-text-x: calc(var(--menu-pad-x) + var(--menu-icon) + var(--sp2));
+    display: flex;
+    flex-direction: column;
+  }
+  .WorkspaceChildren .Section {
+    font-size: var(--font-body-sm);
+    letter-spacing: 0;
+  }
+  /* まとまりごとに間をあける（近いものは同じ仲間に見える）: ワークスペース（見出しと名前）、
+     Inbox と保存した検索、プロジェクト。Inbox はワークスペースの名前と別の行き先なので、
+     名前にくっつけない。 */
+  .InboxRow {
+    margin-top: var(--sp2);
+  }
+
   /* 項目の文字の位置はそろえたまま、アイコンを見出しのアイコンの列に置く。 */
   .RowIcon {
     position: absolute;

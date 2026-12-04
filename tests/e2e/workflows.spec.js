@@ -234,7 +234,7 @@ test("a project folder put in from outside appears after reloading from the disk
       task: "後のタスク",
     });
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await page.getByRole("button", { name: "ワークスペースを管理", exact: true }).click();
+    await page.getByRole("button", { name: "ワークスペースを追加・切り替え", exact: true }).click();
     await page.getByRole("button", { name: "読み込み直す", exact: true }).click();
     await expect(page.getByText("ディスクの内容を読み込み直しました。")).toBeVisible();
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
@@ -504,6 +504,83 @@ test("help opens from the sidebar, F1, a pane's ? and settings, and closes one l
     await categories.getByRole("button", { name: /^ヘルプ/ }).click();
     await expect(page.getByRole("dialog", { name: "設定" })).toHaveCount(0);
     await expect(chapter()).toHaveText("ショートカットキー");
-    await expect(help).toContainText("名前・タグ・本文から探して");
+    await expect(help).toContainText("名前・タグ・本文から探す");
+  });
+});
+
+test("Inbox and 日ごと toggle back, and the map adds a node from its menu and hides completed ones", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    const heading = page.getByRole("navigation", { name: "いまの範囲" });
+
+    // Inbox は押し直すと前の範囲へ戻る。日ごとのあいだは一覧／マップを出さない。
+    await page.getByRole("button", { name: "Inboxを開く" }).click();
+    await expect(heading).toContainText("Inbox");
+    await page.getByRole("button", { name: "Inboxを開く" }).click();
+    await expect(heading).not.toContainText("Inbox");
+    await page.getByRole("button", { name: "日ごと", exact: true }).click();
+    await expect(page.getByRole("radiogroup", { name: "一覧の出し方" })).toHaveCount(0);
+    await page.getByRole("button", { name: "日ごと", exact: true }).click();
+    await expect(page.getByRole("radiogroup", { name: "一覧の出し方" })).toBeVisible();
+
+    // マップ: ラベルの「…」から子を足し、その場で名前を入れる。
+    await page.getByRole("radio", { name: "マップ" }).click();
+    const map = page.getByRole("tree", { name: "俯瞰マップ" });
+    const work = map.locator(".Node", {
+      has: page.getByRole("button", { name: "Work", exact: true }),
+    });
+    await work.hover();
+    await work.getByRole("button", { name: "Workの操作" }).click();
+    await page.getByRole("menuitem", { name: /子ノードを追加/ }).click();
+    const name = page.getByRole("textbox", { name: "新しいノードの名前" });
+    await expect(name).toBeFocused();
+    await name.fill("Map Child");
+    await name.press("Enter");
+    await expect.poll(() => childrenOf(app, "work")).toContain("Map Child");
+    await expect(map).toContainText("Map Child");
+
+    // 完了にしたものは、既定では出さない（「完了・キャンセルを表示」で出す）。
+    const done = page.getByRole("button", { name: "完了・キャンセルを表示" });
+    await expect(done).toHaveAttribute("aria-pressed", "false");
+    await work.getByRole("button", { name: "Workの操作" }).click();
+    await page.keyboard.press("Escape");
+  });
+});
+
+test("移動… on a multi-selection moves the selected nodes together, parents only", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    await select(page, "root/work", ["Control"]);
+    await row(page, "root/work").hover();
+    await row(page, "root/work").getByRole("button", { name: "ノード操作を開く" }).click();
+    await page.getByRole("menuitem", { name: /2件 移動…/ }).click();
+    const dialog = page.getByRole("dialog", { name: "置き場所を選ぶ" });
+    // 親子を選んだら、動かすのは親だけ（子は親と一緒に動く）。
+    await expect(dialog.getByRole("heading", { name: "1 件の置き場所" })).toBeVisible();
+    await dialog.getByRole("textbox", { name: "置き場所" }).fill("Home");
+    await dialog.getByRole("option", { name: /^Home/ }).click();
+    await dialog.getByRole("button", { name: "移す" }).click();
+    await expect.poll(() => childrenOf(app, "home")).toContain("Work");
+    expect(childrenOf(app, "work")).toContain("Spec");
+  });
+});
+
+test("完全に削除 works for several selected rows at once, with a confirmation and undo", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    await select(page, "root/work/build", ["Control"]);
+    await row(page, "root/work/build").hover();
+    await row(page, "root/work/build").getByRole("button", { name: "ノード操作を開く" }).click();
+    await page.getByRole("menuitem", { name: /2件 完全に削除/ }).click();
+    const dialog = page.getByRole("dialog", { name: "完全削除の確認" });
+    await expect(dialog).toContainText("2 件を完全削除");
+    await dialog.getByRole("button", { name: "完全に削除" }).click();
+    await expect.poll(() => childrenOf(app, "work")).not.toContain("Spec");
+    expect(childrenOf(app, "work")).not.toContain("Build");
+    expect(Object.values(graphOf(app).nodes).some((node) => node.name === "Spec")).toBe(false);
+    await page.getByRole("button", { name: "元に戻す" }).first().click();
+    await expect.poll(() => childrenOf(app, "work")).toContain("Spec");
   });
 });

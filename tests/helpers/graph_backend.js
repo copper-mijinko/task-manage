@@ -10,7 +10,7 @@ export const TEST_WORKSPACE = "/test/workspace";
  * format, tags, attachments }, children, archived }`。ルート（プロジェクト）は
  * ワークスペースのルート直下に置く。
  */
-export function graphFromTree(project, { rootId = "workspace-root", inboxId } = {}) {
+export function graphFromTree(project, { rootId = "workspace-root", inboxId, knowledgeId } = {}) {
   const nodes = {
     [rootId]: { id: rootId, name: "Workspace", parents: [], createdAt: "2026-01-01" },
   };
@@ -47,6 +47,7 @@ export function graphFromTree(project, { rootId = "workspace-root", inboxId } = 
   projects.forEach((item, index) => visit(rootOf(item), rootId, index));
   const graph = { schemaVersion: 1, workspaceId: "test", rootId, revision: 1, nodes };
   if (inboxId) graph.inboxId = inboxId;
+  if (knowledgeId) graph.knowledgeId = knowledgeId;
   engine.validateGraph(graph);
   return graph;
 }

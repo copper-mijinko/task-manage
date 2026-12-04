@@ -75,13 +75,17 @@ function filterProject(
   tag,
   { completed = true, keep, pinned = new Set() } = {}
 ) {
-  if (!project) return { node: undefined, hiddenSettled: new Set() };
+  if (!project) return { node: undefined, hiddenSettled: new Set(), shownSettled: 0 };
   let node = archived ? project.data : stripArchivedNodes(project.data);
   let hiddenSettled = new Set();
+  let shownSettled = 0;
   if (node && hidesSettled(filters, completed)) {
     const stripped = stripSettledNodes(node, keep);
     node = stripped.tree;
     hiddenSettled = stripped.hiddenIds;
+  } else if (node && completed) {
+    // 表示しているときも、隠せば何件消えるかを数えておく（一覧の下に「表示中」と出す）。
+    shownSettled = stripSettledNodes(node, keep).hiddenIds.size;
   }
   if (tag && node) {
     const prune = (item) => {
@@ -94,7 +98,7 @@ function filterProject(
     };
     node = prune(node);
   }
-  return { node: node ? filterTree(node, filters, [], pinned) : null, hiddenSettled };
+  return { node: node ? filterTree(node, filters, [], pinned) : null, hiddenSettled, shownSettled };
 }
 
 /**
@@ -133,12 +137,12 @@ export function createTreeGridApplication(workspacePath) {
   const projected = derived(
     [tree, filter, sort_state, show_archived, active_tag, show_completed, lingering, pinned],
     ([project, filters, sort, archived, tag, completed, keep, pinnedIds]) => {
-      const { node, hiddenSettled } = filterProject(project, filters, archived, tag, {
+      const { node, hiddenSettled, shownSettled } = filterProject(project, filters, archived, tag, {
         completed,
         keep,
         pinned: pinnedIds,
       });
-      return { node: node ? sortTree(node, sort) : node, hiddenSettled };
+      return { node: node ? sortTree(node, sort) : node, hiddenSettled, shownSettled };
     }
   );
   const filtered = derived(projected, (value) => value.node);
@@ -178,6 +182,8 @@ export function createTreeGridApplication(workspacePath) {
   );
   /** 隠している終わったノードの数（一覧の下に出す）。 */
   const hiddenSettledCount = derived(projected, (value) => value.hiddenSettled.size);
+  /** 表示している終わったノードの数（「完了・キャンセルを表示」のとき）。 */
+  const shownSettledCount = derived(projected, (value) => value.shownSettled ?? 0);
   const records = derived(workspace_graph, (graph) => graph?.nodes || {});
   const graphNow = () => get(workspace_graph);
   const occurrenceOf = (id) => {
@@ -581,6 +587,7 @@ export function createTreeGridApplication(workspacePath) {
     updateMany,
     /** 隠している終わったノードの数。 */
     hiddenSettledCount,
+    shownSettledCount,
     /** 絞り込み中に追加したので、条件に合わなくても残しているノード。 */
     pinnedIds: pinned,
     /**
@@ -713,7 +720,7 @@ export function createTreeGridApplication(workspacePath) {
         commands.push({ type: "move", childId: id, fromParentId, toParentId: targetId });
       }
       if (!commands.length) {
-        showNotice("置けるノードがありません（すでにその下にあるか、循環になります）");
+        showNotice("置けるノードがありません");
         return undefined;
       }
       const result = await dispatch(commands);
@@ -722,7 +729,7 @@ export function createTreeGridApplication(workspacePath) {
       notifyUndoable(
         result,
         `${commands.length} 件を「${place}」${mode === "link" ? "にも置きました" : "へ移しました"}` +
-          (skipped ? `（${skipped} 件は置けないので飛ばしました）` : "")
+          (skipped ? `（${skipped} 件は飛ばしました）` : "")
       );
       return result;
     },
@@ -877,7 +884,7 @@ export function createTreeGridApplication(workspacePath) {
       if (!clipboard.length) return;
       const first = graphNow()?.nodes?.[clipboard[0]]?.name || "（名前なし）";
       showNotice(
-        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}をコピーしました（Ctrl+V で選んだ行の子に貼り付け）`
+        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}をコピーしました`
       );
     },
     /**
@@ -900,7 +907,7 @@ export function createTreeGridApplication(workspacePath) {
       copied.set(clipboard);
       const first = graphNow()?.nodes?.[clipboard[0]]?.name || "（名前なし）";
       showNotice(
-        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}を切り取りました（Ctrl+V で選んだ行の子に移動）`
+        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}を切り取りました`
       );
     },
     paste: async (targetParentId = get(table_selected_id), mode = "subgraph") => {

@@ -233,15 +233,13 @@ describe("Header title", () => {
     selected_id.set("alpha");
     render(Header);
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Task Manage（ワークスペース全体を表示）" })
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "Task Manage" }));
     expect(get(selected_id)).toBe("workspace-root");
   });
 
   test("the app name is plain text when no workspace is open", () => {
     render(Header);
     expect(screen.getByRole("heading", { name: "Task Manage" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /ワークスペース全体を表示/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Task Manage" })).toBeNull();
   });
 });
