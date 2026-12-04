@@ -56,6 +56,7 @@
    * @property {string} [inheritedDueDate]
    * @property {string} [nodePath]
    * @property {number} [lineNumber]
+   * @property {boolean} [stickyCopy] 上に積んだ祖先の段として出す写し（経路・id を持たない）
    * @property {boolean} [animateEnter] - ツリーは見えている行だけを描くので、スクロールで現れた行は「新しい行」
 ではない。そのときに出現アニメーションを流すと、スクロールのたびに
 行がちらつく。本当に増えた行だけ true にする。
@@ -106,6 +107,7 @@
     inheritedDueDate = "",
     nodePath = "",
     lineNumber = 0,
+    stickyCopy = false,
     animateEnter = true,
     ariaRowIndex = undefined,
     bulkCanMove = false,
@@ -462,9 +464,9 @@
 </script>
 
 <div
-  id={isPrimaryOccurrence ? id : undefined}
-  data-node-id={id}
-  data-row-path={path}
+  id={isPrimaryOccurrence && !stickyCopy ? id : undefined}
+  data-node-id={stickyCopy ? undefined : id}
+  data-row-path={stickyCopy ? undefined : path}
   role="row"
   class:TableRow={true}
   class:Selected={selected}

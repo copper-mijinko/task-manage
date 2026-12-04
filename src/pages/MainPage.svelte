@@ -54,7 +54,13 @@
     can_undo_graph as canUndoGraph,
     can_redo_graph as canRedoGraph,
   } from "@features/workspace/stores/graph";
-  import { selected_ids, clearSelection, show_archived, show_completed } from "@stores/ui";
+  import {
+    selected_ids,
+    clearSelection,
+    reveal_selected_request,
+    show_archived,
+    show_completed,
+  } from "@stores/ui";
   import { showNotice, dismissNotice } from "@stores/notice";
 
   // ページ内検索はstoresから共有
@@ -1188,6 +1194,29 @@
                         stroke-width="2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
+                </div>
+                <span class="TbSep" aria-hidden="true"></span>
+                <div class="TbGroup">
+                  <IconButton
+                    tooltipContent="選んだ行へ"
+                    ariaLabel="選んだ行へ"
+                    variant="text"
+                    normalColor={"var(--theme-color-Sub-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    disabled={!$table_selected_id}
+                    onclick={() => reveal_selected_request.update((n) => n + 1)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <circle cx="12" cy="12" r="6" stroke="currentColor" stroke-width="2" />
+                      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                      <path
+                        d="M12 2v4M12 18v4M2 12h4M18 12h4"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
                       />
                     </svg>
                   </IconButton>

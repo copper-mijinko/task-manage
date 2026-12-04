@@ -290,6 +290,9 @@ export const showQuickCapture = writable(false);
  */
 export const pending_rename_id = writable<string | undefined>(undefined);
 
+/** 一覧で、選んでいる行を真ん中に出してほしいとき増やす（ツールバーの「選んだ行へ」）。 */
+export const reveal_selected_request = writable(0);
+
 /** 初期画面など、サイドバー外からWorkspace設定を開くための共有状態。 */
 export const showWorkspaceSetup = writable(false);
 

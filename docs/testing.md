@@ -51,12 +51,12 @@ Electron アプリ全体を起動して確認する。
 | `ipc-security.test.js` | `electron/ipc-security.js`：外部 URL とワークスペースパスの検証 |
 | `window-state.test.js` | `electron/window-state.js`：ウィンドウ状態の正規化・保存・復元 |
 | `performance-metrics.test.js` / `event-loop-probe.test.js` | 計測まわり |
-| `agent-debug.test.js` / `agent-ui-launch.test.js` / `agent-ui-runtime.test.js` | 開発用 CDP と Agent UI の起動・診断（本番では無効であること） |
+| `agent-debug.test.js` / `agent-ui-launch.test.js` / `agent-ui-runtime.test.js` | 開発用 CDP と Agent UI の起動・診断（本番では無効であること。使える X ディスプレイ番号の選び方） |
 | `workspace_graph_store.test.ts` | `@features/workspace/stores/graph`：読込・コマンド・差分の適用と取りこぼし時の読み直し・保存状態・CLI からの変更の通知と「元に戻す」 |
 | `workspace_store.test.ts` | `@features/workspace/stores/workspace` |
 | `graph_projection.test.ts` / `treegrid_projection.test.js` | グラフからツリー行への射影 |
-| `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・パンくず・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
-| `virtual_rows.test.ts` | 仮想スクロールの行計算 |
+| `tree_control.test.js` / `orphans.test.ts` / `archive.test.ts` / `settled.test.ts` / `no_status.test.ts` / `task_tags.test.js` | `tree_control.ts`：フィルタ・表示行・上の階層（パンくず・積む）・経路 API・アーカイブの表示・完了とキャンセルを隠す規則・ステータス「なし」・タグ |
+| `virtual_rows.test.ts` | 仮想スクロールの行計算・行へスクロールする位置（上下の帯に隠れない・まん中に出す） |
 | `column_settings.test.js` | 列の幅・順序・可視性（作成日の列は既定で非表示） |
 | `column_fit.test.ts` | 狭いときは名前の列より先に他の列を縮める（最小幅まで、広げれば戻る） |
 | `font-size-minimum.test.js` | 文字の大きさの下限（11px）を、部品のスタイルの直書きで割らない |
@@ -90,13 +90,13 @@ Electron アプリ全体を起動して確認する。
 
 | ファイル | 対象 |
 | --- | --- |
-| `OverviewMap.test.js` | マップ：中心の 1 段・畳んだ枝を開く・すべて畳む・状態の内訳の帯・ラベルを押すとノードを開く・選んだノードとダブルクリックで中心にする・たどった道から戻る・凡例で状態を絞る・一致しない枝の出し方・拡大縮小（ボタン・＋ − 0）・終わったものを隠す・文字で絞る・「…」から子を足してその場で名前を入れる |
+| `OverviewMap.test.js` | マップ：中心の 1 段・畳んだ枝を開く・すべて畳む・状態の内訳の帯・ラベルを押すとノードを開く・選んだノードとダブルクリックで中心にする・たどった道から戻る・凡例で状態を絞る・一致しない枝の出し方・拡大縮小（ボタン・＋ − 0）・終わったものを隠す・文字で絞る・「…」から子を足してその場で名前を入れる・一覧で選んでいたノードを切り替えたときに出す |
 | `SearchPalette.test.js` | 探す（モーダル）：打つと探す・語の候補・↑↓ と Enter で開いて閉じる・Tab で候補を入れる・Esc・マップでは開いたノードの親を中心にする |
 | `HelpMark.test.js` | ペインのタイトルの横の「?」：章の要点を出し、Esc・外を押すと閉じ、「ヘルプで詳しく」でその章を開く |
 | `HelpModal.test.js` | ヘルプ：指定の章で開く・章を切り替える・ショートカットキーの章は各章のキーを集める・閉じる |
 | `DailyView.test.js` | 日ごとの一覧：今日に入れたものを出し、押すと開いて一覧は開いたまま、空のときの案内、「探す」と同時に開かない、まとめ方の切り替えと設定に覚えること・探す（モーダル）を開いても日ごとはそのまま |
 | `App.test.js` / `AppWorkspaceProject.test.js` | ルート（保存エラーのバナー、ワークスペースを開く流れ） |
-| `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知、ナレッジにも置く・今日に入れる・一括でタグを足す外す・一括で置き場所を決める（循環は飛ばす）・ファイルから添付つきのノードを作ることも見る。`TreeTableRow.test.js` は止まっている印、`BulkActionBar.test.js` はタグと置き場所） |
+| `ProjectPage.test.js` / `TreeTable.test.js` / `TreeTableRow.test.js` / `TaskName.test.js` / `TaskMenu.test.js` / `BulkActionBar.test.js` | ツリーグリッド（`TreeTable.test.js` は完了を隠す表示と、アーカイブ・削除のあとの選択と通知、ナレッジにも置く・今日に入れる・一括でタグを足す外す・一括で置き場所を決める（循環は飛ばす）・ファイルから添付つきのノードを作る・「選んだ行へ」で選んだ行に移ることも見る。`TreeTableRow.test.js` は止まっている印、`BulkActionBar.test.js` はタグと置き場所） |
 | `TaskDetail.test.js` / `TaskAttachments.test.js` / `ParentField.test.js` / `StatusSelect.test.js` / `TagField.test.js` | ノード詳細（既定のタブは本文、概要のその場編集、本文のリンク、ペインのどこに落としても添付、添付のフォルダを開く） |
 | `Memo.test.js` | 本文エディタ（Markdown / Quill、画像の貼り付け、リンク、空の本文は編集で開く、プレビューのダブルクリック・Enter で編集） |
 | `GanttPanel.test.js` / `NodeGanttPanel.test.js` | ガント |

@@ -111,3 +111,29 @@ function createUiDensityStore(): UiDensityStore {
 
 // eslint-disable-next-line prefer-const
 export let ui_density: UiDensityStore = createUiDensityStore();
+
+/**
+ * 一覧をスクロールしたとき、いま見ている行の祖先をどう残すか。
+ * - `stack`（既定）: 祖先の行を、行と同じ形のまま見出しの下に 1 段ずつ積む
+ * - `trail`: 祖先の名前を 1 行のパンくずにまとめる
+ */
+export type TreeAncestors = "stack" | "trail";
+const TREE_ANCESTORS_KEY = "preferences.tree_ancestors";
+
+function createTreeAncestorsStore() {
+  const { subscribe, set } = writable<TreeAncestors>("stack");
+  return {
+    subscribe,
+    set: (value: TreeAncestors) => {
+      set(value);
+      platform.setMetaData(TREE_ANCESTORS_KEY, value);
+    },
+    init: () => {
+      platform.getMetaData(TREE_ANCESTORS_KEY).then((result) => {
+        if (result === "stack" || result === "trail") set(result);
+      });
+    },
+  };
+}
+
+export const tree_ancestors = createTreeAncestorsStore();

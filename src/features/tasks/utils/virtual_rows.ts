@@ -95,15 +95,24 @@ export function scrollTopToReveal(input: {
   rowHeight: number;
   rowsOffset: number;
   topInset: number;
+  /** 下に重なるもの（固定のフッターなど）の高さ。 */
+  bottomInset?: number;
+  /** `center` なら、見えていても真ん中へ寄せる。 */
+  align?: "nearest" | "center";
 }): number | null {
   const { index, scrollTop, viewportHeight, rowHeight, rowsOffset, topInset } = input;
+  const bottomInset = input.bottomInset ?? 0;
   if (!(viewportHeight > 0) || !(rowHeight > 0) || index < 0) return null;
   const rowTop = rowsOffset + index * rowHeight;
   const rowBottom = rowTop + rowHeight;
+  if (input.align === "center") {
+    const space = viewportHeight - rowsOffset - topInset - bottomInset;
+    return Math.max(0, rowTop - rowsOffset - topInset - Math.max(0, (space - rowHeight) / 2));
+  }
   const visibleTop = scrollTop + rowsOffset + topInset;
-  const visibleBottom = scrollTop + viewportHeight;
+  const visibleBottom = scrollTop + viewportHeight - bottomInset;
   if (rowTop < visibleTop) return Math.max(0, rowTop - rowsOffset - topInset);
-  if (rowBottom > visibleBottom) return Math.max(0, rowBottom - viewportHeight);
+  if (rowBottom > visibleBottom) return Math.max(0, rowBottom - viewportHeight + bottomInset);
   return null;
 }
 

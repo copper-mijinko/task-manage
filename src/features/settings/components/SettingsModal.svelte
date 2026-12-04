@@ -4,8 +4,10 @@
   import SegmentedControl from "@lib/primitives/SegmentedControl.svelte";
   import {
     date_time_format,
+    tree_ancestors,
     ui_density,
     type DateFormat,
+    type TreeAncestors,
     type UiDensity,
   } from "@stores/preferences";
   import { formatDate, formatTime } from "@lib/utils/datetime_shortcuts";
@@ -35,7 +37,7 @@
     {
       id: "appearance",
       label: "外観",
-      description: "表示密度・表示倍率",
+      description: "表示密度・上の階層・表示倍率",
     },
     {
       id: "datetime-format",
@@ -72,6 +74,13 @@
     date_time_format.set(event.value as DateFormat);
   }
 
+  const ancestorOptions = [
+    { value: "stack", label: "積む" },
+    { value: "trail", label: "パンくず" },
+  ];
+  function handleAncestorsChange(event: { value: string }) {
+    tree_ancestors.set(event.value as TreeAncestors);
+  }
   function handleDensityChange(event: { value: string }) {
     ui_density.set(event.value as UiDensity);
   }
@@ -158,6 +167,17 @@
               ariaLabel="表示密度"
               size="md"
               onchange={handleDensityChange}
+            />
+          </div>
+
+          <div class="Field">
+            <span class="FieldLabel">一覧の上の階層</span>
+            <SegmentedControl
+              options={ancestorOptions}
+              value={$tree_ancestors}
+              ariaLabel="一覧の上の階層"
+              size="md"
+              onchange={handleAncestorsChange}
             />
           </div>
 
