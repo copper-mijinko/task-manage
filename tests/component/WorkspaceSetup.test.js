@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import WorkspaceSetup from "@features/workspace/components/WorkspaceSetup.svelte";
 import { selected_id, selected_type } from "@stores/ui";
@@ -37,16 +37,17 @@ describe("WorkspaceSetup", () => {
     render(WorkspaceSetup, { props: { show: true, toggle } });
     // 見出しとボタンの名前が同じことを言わない（説明は各ボタンの「?」に）。
     expect(screen.queryByText("旧形式から変換して書き出す")).toBeNull();
-    for (const name of [
-      "登録済みワークスペースについて",
-      "フォルダーの追加について",
-      "旧形式の変換について",
-      "読み込み直しについて",
-    ])
+    for (const name of ["登録済みワークスペースについて", "旧形式の変換について"])
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "読み込み直しについて" }));
-    expect(screen.getByRole("note")).toHaveTextContent("画面をディスクの内容にする");
+    // 読み込み直しは、開いているワークスペースの行のアイコン。
+    const row = screen.getByText("使用中").closest("li");
+    expect(
+      within(row).getByRole("button", { name: "ディスクから読み込み直す" })
+    ).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "旧形式の変換について" }));
+    expect(screen.getByRole("note")).toHaveTextContent("今の形式で書き出す");
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("note")).toBeNull();
     expect(toggle).not.toHaveBeenCalled();

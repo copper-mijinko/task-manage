@@ -134,15 +134,51 @@
                     切り替え
                   </button>
                 {:else}
-                  <span class="active-badge">使用中</span>
+                  <!-- 押せる物と見分けるため、塗りも枠も付けない（印と色の文字だけ） -->
+                  <span class="active-badge"
+                    ><svg viewBox="0 0 24 24" aria-hidden="true"
+                      ><path d="M5 12.5l4.5 4.5L19 7.5" /></svg
+                    >使用中</span
+                  >
+                {/if}
+                <!-- 読み込み直しは開いているワークスペースへの操作なので、その行に置く。
+                     ほかの行は同じ幅を空けて、ごみ箱の位置をそろえる。 -->
+                {#if ws.path === $workspace_store.activeWorkspacePath}
+                  <IconButton
+                    ariaLabel="ディスクから読み込み直す"
+                    tooltipContent="ディスクから読み込み直す（アプリの外で書き換えたとき）"
+                    variant="text"
+                    style="height:1.5rem; width:1.5rem; margin:0; box-shadow:none;"
+                    normalColor="var(--fg-muted)"
+                    activeColor="var(--theme-color-Primary-text)"
+                    disabled={reloadBusy}
+                    onclick={reloadFromDisk}
+                  >
+                    <svg
+                      class:Spinning={reloadBusy}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </IconButton>
+                {:else}
+                  <span class="icon-slot" aria-hidden="true"></span>
                 {/if}
                 <IconButton
                   ariaLabel="削除"
                   tooltipContent="登録から外す（フォルダーは消さない）"
                   variant="text"
                   style="height:1.5rem; width:1.5rem; margin:0; box-shadow:none;"
-                  normalColor="var(--theme-color-Error-main)"
-                  activeColor="var(--theme-color-Error-dark)"
+                  normalColor="var(--fg-muted)"
+                  activeColor="var(--theme-color-Error-text)"
                   onclick={() => handleRemove(ws.path)}
                 >
                   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -159,6 +195,7 @@
             </li>
           {/each}
         </ul>
+        {#if reloadMessage}<p class="migrate-note" role="status">{reloadMessage}</p>{/if}
       {:else}
         <p class="empty-note">ワークスペースが未登録です。</p>
       {/if}
@@ -166,7 +203,6 @@
       <!-- Add new workspace -->
       <div class="add-area">
         <button class="primary-btn" onclick={handleSelectDirectory}>フォルダーを追加…</button>
-        <HelpMark label="フォルダーの追加について" section="workspace" item="add" spread />
         {#if pendingPath}
           <span class="pending-path">{pendingPath}</span>
           <input class="label-input" bind:value={pendingLabel} placeholder="ラベル" />
@@ -187,18 +223,6 @@
         </div>
         {#if convertMessage}<p class="migrate-note" role="status">{convertMessage}</p>{/if}
       </div>
-
-      {#if activeWorkspacePath}
-        <div class="migrate-area">
-          <div class="action-row">
-            <button class="secondary-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
-              {reloadBusy ? "読み込み中…" : "ディスクから読み込み直す"}
-            </button>
-            <HelpMark label="読み込み直しについて" section="workspace" item="reload" spread />
-          </div>
-          {#if reloadMessage}<p class="migrate-note" role="status">{reloadMessage}</p>{/if}
-        </div>
-      {/if}
     </div>
 
     <div class="footer">
@@ -222,7 +246,7 @@
     font-size: 1.05rem;
     color: var(--theme-color-Sub-main);
     background-color: var(--theme-color-Main-main);
-    border-bottom: 1px solid var(--theme-color-Sub-dark);
+    border-bottom: 1px solid var(--border-muted);
   }
   .body {
     padding: var(--sp4);
@@ -233,9 +257,8 @@
   .section-label {
     font-size: var(--font-body-md);
     font-weight: bold;
-    color: var(--theme-color-Sub-main);
+    color: var(--fg-muted);
     margin: var(--sp2) 0 var(--sp1);
-    opacity: 0.7;
   }
   .workspace-list {
     list-style: none;
@@ -243,21 +266,26 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--sp1);
+    gap: var(--sp2);
   }
   .workspace-item {
     display: flex;
     align-items: center;
-    padding: var(--sp2) var(--sp3);
+    min-height: 3rem;
+    padding: var(--sp2) var(--sp2) var(--sp2) var(--sp3);
+    border: 1px solid var(--border-muted);
+    border-radius: var(--shape-sm);
     background-color: var(--theme-color-Main-main);
-    border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
-    gap: var(--sp2);
+    gap: var(--sp3);
   }
-  .workspace-item:last-child {
-    border-bottom: none;
-  }
+  /* 使用中の行は、枠と淡い地で示す（バッジを塗ると、隣のボタンと見分けにくい）。 */
   .workspace-item.active {
-    border-left: 3px solid var(--theme-color-Primary-main);
+    border-color: var(--theme-color-Primary-text);
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-Primary-text) 8%,
+      var(--theme-color-Main-main)
+    );
   }
   .ws-info {
     display: flex;
@@ -266,13 +294,13 @@
     overflow: hidden;
   }
   .ws-label {
-    font-size: 0.75rem;
-    color: var(--theme-color-Sub-main);
+    font-size: var(--font-body-md);
+    color: var(--fg-default);
     font-weight: bold;
   }
   .ws-path {
     font-size: var(--font-label-md);
-    color: var(--theme-color-Sub-dark);
+    color: var(--fg-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -284,11 +312,39 @@
     flex-shrink: 0;
   }
   .active-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 5.5rem;
     font-size: var(--font-label-md);
-    padding: 0.075rem var(--sp2);
-    border-radius: var(--shape-xs);
-    background-color: var(--theme-color-Primary-text);
-    color: var(--theme-color-Main-main);
+    font-weight: 700;
+    color: var(--theme-color-Primary-text);
+  }
+  .icon-slot {
+    width: 1.5rem;
+    flex: none;
+  }
+  .Spinning {
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .Spinning {
+      animation: none;
+    }
+  }
+  .active-badge svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   /* 「?」の吹き出しは、この行の幅いっぱいに出す（HelpMark の spread）。 */
   .section-head,
@@ -384,7 +440,7 @@
     display: flex;
     justify-content: flex-end;
     padding: var(--sp3) var(--sp4);
-    border-top: 1px solid var(--theme-color-Sub-dark);
+    border-top: 1px solid var(--border-muted);
     background-color: var(--theme-color-Main-main);
   }
   .migrate-area {

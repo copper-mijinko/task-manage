@@ -30,8 +30,7 @@ describe("ヘルプの中身", () => {
       const keys = section.groups.flatMap((g) => g.items.flatMap((i) => (i.key ? [i.key] : [])));
       expect(new Set(keys).size).toBe(keys.length);
     }
-    for (const key of ["list", "add", "convert", "reload"])
-      expect(helpItem("workspace", key).does).toBeTruthy();
+    for (const key of ["list", "convert"]) expect(helpItem("workspace", key).does).toBeTruthy();
     expect(() => helpItem("workspace", "missing")).toThrow();
   });
 
