@@ -109,15 +109,15 @@
 
 <Modal {show} {toggle} width="33rem" height="auto">
   <div class="container">
-    <div class="header">
-      ワークスペース管理
-      <HelpMark label="ワークスペースの管理" section="workspace" spread />
-    </div>
+    <div class="header">ワークスペース管理</div>
 
     <div class="body">
       <!-- Registered workspaces -->
       {#if $workspace_store.workspaces.length > 0}
-        <p class="section-label">登録済みワークスペース</p>
+        <div class="section-head">
+          <p class="section-label">登録済みワークスペース</p>
+          <HelpMark label="登録済みワークスペースについて" section="workspace" item="list" spread />
+        </div>
         <ul class="workspace-list">
           {#each $workspace_store.workspaces as ws (ws.path)}
             <li
@@ -138,7 +138,7 @@
                 {/if}
                 <IconButton
                   ariaLabel="削除"
-                  tooltipContent="このワークスペースを削除"
+                  tooltipContent="登録から外す（フォルダーは消さない）"
                   variant="text"
                   style="height:1.5rem; width:1.5rem; margin:0; box-shadow:none;"
                   normalColor="var(--theme-color-Error-main)"
@@ -164,9 +164,9 @@
       {/if}
 
       <!-- Add new workspace -->
-      <p class="section-label">追加</p>
       <div class="add-area">
-        <button class="primary-btn" onclick={handleSelectDirectory}>フォルダーを選択…</button>
+        <button class="primary-btn" onclick={handleSelectDirectory}>フォルダーを追加…</button>
+        <HelpMark label="フォルダーの追加について" section="workspace" item="add" spread />
         {#if pendingPath}
           <span class="pending-path">{pendingPath}</span>
           <input class="label-input" bind:value={pendingLabel} placeholder="ラベル" />
@@ -177,20 +177,25 @@
         <p class="error">{errorMessage}</p>
       {/if}
 
-      <p class="section-label">旧形式から変換して書き出す</p>
-      <div class="migrate-area">
-        <button class="secondary-btn" disabled={convertBusy} onclick={convertLegacy}>
-          {convertBusy ? "変換中..." : "旧形式のフォルダーを変換..."}
-        </button>
+      <!-- 手入れの操作。見出しは置かず、ボタンの名前と「?」で足りるようにする -->
+      <div class="migrate-area tools">
+        <div class="action-row">
+          <button class="secondary-btn" disabled={convertBusy} onclick={convertLegacy}>
+            {convertBusy ? "変換中…" : "旧形式のフォルダーを変換…"}
+          </button>
+          <HelpMark label="旧形式の変換について" section="workspace" item="convert" spread />
+        </div>
         {#if convertMessage}<p class="migrate-note" role="status">{convertMessage}</p>{/if}
       </div>
 
       {#if activeWorkspacePath}
-        <p class="section-label">ディスクから読み込み直す</p>
         <div class="migrate-area">
-          <button class="secondary-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
-            {reloadBusy ? "読み込み中..." : "読み込み直す"}
-          </button>
+          <div class="action-row">
+            <button class="secondary-btn" disabled={reloadBusy} onclick={reloadFromDisk}>
+              {reloadBusy ? "読み込み中…" : "ディスクから読み込み直す"}
+            </button>
+            <HelpMark label="読み込み直しについて" section="workspace" item="reload" spread />
+          </div>
           {#if reloadMessage}<p class="migrate-note" role="status">{reloadMessage}</p>{/if}
         </div>
       {/if}
@@ -212,10 +217,6 @@
     overflow: hidden;
   }
   .header {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: var(--sp2);
     padding: var(--sp3) var(--sp4);
     font-weight: bold;
     font-size: 1.05rem;
@@ -289,7 +290,22 @@
     background-color: var(--theme-color-Primary-text);
     color: var(--theme-color-Main-main);
   }
+  /* 「?」の吹き出しは、この行の幅いっぱいに出す（HelpMark の spread）。 */
+  .section-head,
+  .action-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
+  }
+  .section-head .section-label {
+    margin: 0;
+  }
+  .section-head {
+    margin: var(--sp2) 0 var(--sp1);
+  }
   .add-area {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -375,6 +391,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp1);
+  }
+  .tools {
+    margin-top: var(--sp2);
+    padding-top: var(--sp3);
+    border-top: 1px solid var(--border-muted);
   }
   .migrate-note {
     font-size: var(--font-body-sm);

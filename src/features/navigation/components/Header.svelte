@@ -531,8 +531,8 @@
       <ToggleSwitch
         left={"Dark"}
         right={"Light"}
-        leftColor="var(--theme-color-Theme-dark)"
-        rightColor="var(--on-theme-text)"
+        leftColor="var(--theme-color-Black-main)"
+        rightColor="var(--theme-color-White-main)"
         leftTextColor="var(--fg-muted)"
         rightTextColor="var(--fg-muted)"
         leftColorBack="var(--on-theme-surface-active)"
@@ -670,7 +670,7 @@
     --focus-ring-color: var(--on-theme-text);
     /* 押している間の層。帯の上の文字は白いので、文字色を重ねる共通の層だと面が
        明るくなり、文字との差が小さくなる。帯の上では薄い黒を重ね、押すと暗くする。 */
-    --pressed-layer: color-mix(in srgb, var(--theme-color-Theme-dark) 55%, transparent);
+    --pressed-layer: color-mix(in srgb, var(--theme-color-Black-main) 18%, transparent);
     color: var(--fg-default);
     position: sticky;
     top: 0;
@@ -680,7 +680,7 @@
   .Container :global(.ui-action) {
     background-color: transparent;
     color: var(--on-theme-text);
-    border-color: color-mix(in srgb, var(--on-theme-text) 35%, transparent);
+    border-color: color-mix(in srgb, var(--theme-color-White-main) 35%, transparent);
   }
   /* 上の透明の指定が、共通のホバー(.ui-action:hover)を打ち消していたので、
      帯の上用の面の色で、ホバーを指定し直す。押下は共通の層(--pressed-layer)で
@@ -954,7 +954,7 @@
     font-weight: 700;
   }
   .QuickAddButton:hover:not(:disabled) {
-    background-color: var(--on-theme-surface-strong);
+    background-color: var(--theme-color-White-main);
   }
   .QuickAddButton .HeaderToolIcon {
     stroke-width: 2.2;

@@ -19,6 +19,8 @@ export interface HelpItem {
   does: string;
   /** 「?」の吹き出しにも出す（章の要点）。 */
   brief?: true;
+  /** ボタン 1 つの横の「?」から、この項目だけを出すときの名前（`helpItem(section, key)`）。 */
+  key?: string;
 }
 
 export interface HelpGroup {
@@ -433,23 +435,24 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         items: [
           {
-            how: "フォルダーを選択…",
+            how: "フォルダーを追加…",
             does: "フォルダーを選び、名前を付けて「追加」でワークスペースとして登録して開く",
-            brief: true,
+            key: "add",
           },
           {
             how: "切り替え・ごみ箱",
             does: "登録したワークスペースを開く・登録から外す（フォルダーは消さない）",
+            key: "list",
           },
           {
             how: "旧形式のフォルダーを変換…",
             does: "メモを別ファイルで持つ旧形式のフォルダーを、別の空のフォルダーへ今の形式で書き出す（元のフォルダーは変えない。メモが 1 つだけで名前が「memo」、かつ親の本文が空なら、親の本文にまとめる）",
-            brief: true,
+            key: "convert",
           },
           {
-            how: "読み込み直す",
+            how: "ディスクから読み込み直す",
             does: "アプリの外（エディターや AI など）でフォルダーの Markdown を書き換えたときや、旧形式のプロジェクトのフォルダーを置いたときに、画面をディスクの内容にする",
-            brief: true,
+            key: "reload",
           },
         ],
       },
@@ -494,6 +497,15 @@ export function helpSection(id: HelpSectionId): HelpSection {
 }
 
 /** 「?」の吹き出しに出す、章の要点。 */
+/** 章の中の 1 項目（`key` で探す）。ボタン 1 つの横の「?」用。 */
+export function helpItem(id: HelpSectionId, key: string): HelpItem {
+  const item = helpSection(id)
+    .groups.flatMap((group) => group.items)
+    .find((candidate) => candidate.key === key);
+  if (!item) throw new Error(`unknown help item: ${id}/${key}`);
+  return item;
+}
+
 export function briefItems(id: HelpSectionId): HelpItem[] {
   return helpSection(id).groups.flatMap((group) => group.items.filter((item) => item.brief));
 }

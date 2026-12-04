@@ -31,6 +31,29 @@ describe("WorkspaceSetup", () => {
     expect(get(selected_id)).toBeUndefined();
   });
 
+  test("each action has its own help, and Escape closes only the help bubble", async () => {
+    workspace_store.set({ workspaces: [work], activeWorkspacePath: work.path });
+    const toggle = vi.fn();
+    render(WorkspaceSetup, { props: { show: true, toggle } });
+    // 見出しとボタンの名前が同じことを言わない（説明は各ボタンの「?」に）。
+    expect(screen.queryByText("旧形式から変換して書き出す")).toBeNull();
+    for (const name of [
+      "登録済みワークスペースについて",
+      "フォルダーの追加について",
+      "旧形式の変換について",
+      "読み込み直しについて",
+    ])
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "読み込み直しについて" }));
+    expect(screen.getByRole("note")).toHaveTextContent("画面をディスクの内容にする");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(toggle).not.toHaveBeenCalled();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
   test("opening a workspace from the empty start shows its tree", async () => {
     // まだ何も開いていない（はじめの画面）。ここから開くと一覧が出る。
     workspace_store.set({ workspaces: [home], activeWorkspacePath: null });

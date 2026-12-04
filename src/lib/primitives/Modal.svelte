@@ -27,6 +27,9 @@
 
   function handleKeydown(event) {
     if (show && !layer?.hasAttribute("inert") && event.key === "Escape") {
+      // 中で開いている吹き出し（「?」など）があれば、Esc はそちらを先に閉じる。
+      // この受け口は吹き出しより先に登録されているので、ここで譲る。
+      if (layer?.querySelector("[data-escape-first]")) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       toggle();
