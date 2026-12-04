@@ -31,7 +31,7 @@ describe("HelpMark", () => {
     render(HelpMark, { label: "旧形式の変換について", section: "workspace", item: "convert" });
     await fireEvent.click(screen.getByRole("button", { name: "旧形式の変換について" }));
     const note = screen.getByRole("note", { name: "旧形式の変換について" });
-    expect(note).toHaveTextContent("今の形式で書き出す");
+    expect(note).toHaveTextContent("今の形式にして");
     expect(note).not.toHaveTextContent("画面をディスクの内容にする");
     await fireEvent.click(screen.getByRole("button", { name: "ヘルプで詳しく" }));
     expect(get(help_view)).toEqual({ open: true, section: "workspace" });

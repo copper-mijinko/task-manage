@@ -37,8 +37,9 @@ describe("WorkspaceSetup", () => {
     render(WorkspaceSetup, { props: { show: true, toggle } });
     // 見出しとボタンの名前が同じことを言わない（説明は各ボタンの「?」に）。
     expect(screen.queryByText("旧形式から変換して書き出す")).toBeNull();
-    for (const name of ["登録済みワークスペースについて", "旧形式の変換について"])
-      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    // 「?」は説明の要る操作（旧形式の変換）にだけ置く。ほかはボタン名とツールチップで足りる。
+    const helpMarks = screen.getAllByRole("button", { name: /について$/ });
+    expect(helpMarks.map((b) => b.getAttribute("aria-label"))).toEqual(["旧形式の変換について"]);
 
     // 読み込み直しは、開いているワークスペースの行のアイコン。
     const row = screen.getByText("使用中").closest("li");
@@ -47,7 +48,7 @@ describe("WorkspaceSetup", () => {
     ).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "旧形式の変換について" }));
-    expect(screen.getByRole("note")).toHaveTextContent("今の形式で書き出す");
+    expect(screen.getByRole("note")).toHaveTextContent("今の形式にして");
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("note")).toBeNull();
     expect(toggle).not.toHaveBeenCalled();

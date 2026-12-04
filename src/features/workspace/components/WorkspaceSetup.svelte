@@ -114,10 +114,7 @@
     <div class="body">
       <!-- Registered workspaces -->
       {#if $workspace_store.workspaces.length > 0}
-        <div class="section-head">
-          <p class="section-label">登録済みワークスペース</p>
-          <HelpMark label="登録済みワークスペースについて" section="workspace" item="list" spread />
-        </div>
+        <p class="section-label">登録済みワークスペース</p>
         <ul class="workspace-list">
           {#each $workspace_store.workspaces as ws (ws.path)}
             <li
@@ -347,21 +344,13 @@
     stroke-linejoin: round;
   }
   /* 「?」の吹き出しは、この行の幅いっぱいに出す（HelpMark の spread）。 */
-  .section-head,
   .action-row {
     position: relative;
     display: flex;
     align-items: center;
     gap: var(--sp1);
   }
-  .section-head .section-label {
-    margin: 0;
-  }
-  .section-head {
-    margin: var(--sp2) 0 var(--sp1);
-  }
   .add-area {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
