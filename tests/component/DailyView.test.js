@@ -7,7 +7,7 @@ import {
   openDailyView,
   toggleDailyView,
 } from "@features/daily/stores/daily";
-import { openSearchView, search_view } from "@features/search/stores/search";
+import { openSearchView, closeSearchView, search_view } from "@features/search/stores/search";
 import { isoDate } from "@lib/utils/datetime_shortcuts";
 import { table_selected_id } from "@stores";
 import { clearSelection } from "@stores/ui";
@@ -57,15 +57,18 @@ describe("DailyView", () => {
     expect(screen.getByRole("region", { name: /今日$/ })).toHaveTextContent("今日に入れる");
   });
 
-  test("does not stay open together with 探す", () => {
+  test("stays open under the 探す modal, and toggles back to the list", () => {
     toggleDailyView();
     expect(get(daily_view).open).toBe(true);
+    // 探すはモーダルなので、日ごとはそのまま（閉じたら日ごとに戻る）。
     openSearchView("x");
-    expect(get(daily_view).open).toBe(false);
-    openDailyView();
-    expect(get(search_view).open).toBe(false);
+    expect(get(daily_view).open).toBe(true);
+    closeSearchView();
     toggleDailyView();
     expect(get(daily_view).open).toBe(false);
+    openDailyView();
+    expect(get(daily_view).open).toBe(true);
+    toggleDailyView();
   });
 
   test("groups a day by project when chosen, and remembers the choice", async () => {

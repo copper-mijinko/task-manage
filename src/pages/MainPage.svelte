@@ -29,7 +29,7 @@
     selected_type,
   } from "@stores";
   import { workspaceNavigation } from "@features/workspace/application/workspace";
-  import SearchResults from "@features/search/components/SearchResults.svelte";
+  import SearchPalette from "@features/search/components/SearchPalette.svelte";
   import { search_view } from "@features/search/stores/search";
   import DailyView from "@features/daily/components/DailyView.svelte";
   import OverviewMap from "@features/overview/components/OverviewMap.svelte";
@@ -848,36 +848,37 @@
                 {/if}
               {/each}
             </nav>
-            {#if $list_view === "map" && !$search_view.open && !$daily_view.open}
+            {#if $list_view === "map" && !$daily_view.open}
               <HelpMark label="マップの操作" section="map" />
             {/if}
-            <!-- 一覧（ツリー）か、俯瞰マップか。範囲（パンくず）はどちらも同じ。 -->
-            <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
-              {#each LIST_VIEWS as option (option.value)}
-                <button
-                  type="button"
-                  role="radio"
-                  class="ViewOption"
-                  aria-checked={$list_view === option.value ? "true" : "false"}
-                  title={option.title}
-                  onclick={() => list_view.set(option.value)}>{option.label}</button
-                >
-              {/each}
-            </div>
+            <!-- 一覧（ツリー）か、俯瞰マップか。範囲（パンくず）はどちらも同じ。日ごとは別の見方
+                 なので、そのあいだは出さない。 -->
+            {#if !$daily_view.open}
+              <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
+                {#each LIST_VIEWS as option (option.value)}
+                  <button
+                    type="button"
+                    role="radio"
+                    class="ViewOption"
+                    aria-checked={$list_view === option.value ? "true" : "false"}
+                    title={option.title}
+                    onclick={() => list_view.set(option.value)}>{option.label}</button
+                  >
+                {/each}
+              </div>
+            {/if}
           </header>
           {#if $search_view.open}
-            <SearchResults />
-          {:else if $daily_view.open}
+            <SearchPalette />
+          {/if}
+          {#if $daily_view.open}
             <DailyView />
           {:else if $list_view === "map"}
             <OverviewMap />
           {/if}
           <!-- 探しているあいだ・日ごとの一覧のあいだもツリーは残しておく（閉じたら選択と
                スクロールのまま戻る）。 -->
-          <div
-            class="ListBody"
-            class:ListBodyHidden={$search_view.open || $daily_view.open || $list_view === "map"}
-          >
+          <div class="ListBody" class:ListBodyHidden={$daily_view.open || $list_view === "map"}>
             <div class="TaskListToolbar">
               <!-- Keep filter search on a separate row at narrow widths. -->
               <div class="TbRow TbButtonsRow" class:TbButtonsRowCompact={isCompact}>

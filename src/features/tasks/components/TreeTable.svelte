@@ -6,6 +6,7 @@
   const tree_data = application.tree;
   const filtered_data = application.filtered;
   const hidden_settled_count = application.hiddenSettledCount;
+  const shown_settled_count = application.shownSettledCount;
   const pinned_ids = application.pinnedIds;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
@@ -1680,11 +1681,19 @@
   {/if}
   {#if $hidden_settled_count > 0}
     <!-- 隠していることを一覧の側で言う。表示の切り替えはツールバーにもあるが、
-         隠れていると気づかなければ探しに行けない。 -->
+         隠れていると気づかなければ探しに行けない。一覧の下に固定して、スクロールしても
+         見えるようにする。表示しているときも「表示中」と出して、隠す側へ戻れるようにする。 -->
     <div class="SettledFooter" role="status" data-testid="hidden-settled">
       <span>完了・キャンセル {$hidden_settled_count} 件を非表示</span>
       <button type="button" class="SettledFooterAction" onclick={() => show_completed.set(true)}
         >表示する</button
+      >
+    </div>
+  {:else if $show_completed && $shown_settled_count > 0}
+    <div class="SettledFooter" role="status" data-testid="shown-settled">
+      <span>完了・キャンセル {$shown_settled_count} 件を表示中</span>
+      <button type="button" class="SettledFooterAction" onclick={() => show_completed.set(false)}
+        >隠す</button
       >
     </div>
   {/if}
@@ -1905,10 +1914,15 @@
     opacity: 0.6;
   }
   .SettledFooter {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: var(--sp2);
-    padding: var(--sp2) var(--sp3);
+    padding: var(--sp1) var(--sp3);
+    border-top: 1px solid var(--border-muted);
+    background-color: var(--canvas-default);
     color: var(--fg-muted);
     font-size: var(--font-label-md);
   }

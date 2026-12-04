@@ -211,6 +211,7 @@
    */
   const assetSaver = (id) => (file) => application.saveAsset(id, file, "image");
   const assetResolver = (id) => (path) => application.resolveAsset(id, path);
+  const assetOpener = (id) => (path) => application.openAsset(id, path);
   // Capture the identity before an editor can finish an asynchronous save.
   const bodySaveCallback = (target) => (editedContent) => {
     if (!target) return false;
@@ -1006,6 +1007,7 @@
                   draftKey={`${application.workspacePath}:${node.id}`}
                   saveImage={assetSaver(node.id)}
                   resolveAsset={assetResolver(node.id)}
+                  openAsset={assetOpener(node.id)}
                   saveMemo={bodySaveCallback(node)}
                   content={nodeBody}
                   readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}

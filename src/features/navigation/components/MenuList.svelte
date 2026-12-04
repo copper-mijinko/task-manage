@@ -886,6 +886,15 @@
   .WorkspaceRow {
     gap: var(--sp1);
   }
+  /* まとまりごとに間をあける（近いものは同じ仲間に見える）: ワークスペース（見出しと名前）、
+     Inbox と保存した検索、プロジェクト。Inbox はワークスペースの名前と別の行き先なので、
+     名前にくっつけない。 */
+  .InboxRow {
+    margin-top: var(--sp3);
+  }
+  .ProjectSectionHeader {
+    margin-top: var(--sp4);
+  }
   /* 項目の文字の位置はそろえたまま、アイコンを見出しのアイコンの列に置く。 */
   .RowIcon {
     position: absolute;

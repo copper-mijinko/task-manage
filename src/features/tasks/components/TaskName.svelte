@@ -330,6 +330,18 @@ delete (= archive) ではなく restore / permanently delete を出す。
                   path: "M13.05 42q-1.25 0-2.125-.875T10.05 39V10.5H8v-3h9.4V6h13.2v1.5H40v3h-2.05V39q0 1.2-.9 2.1-.9.9-2.1.9Zm21.9-31.5h-21.9V39h21.9Zm-16.6 24.2h3V14.75h-3Zm8.3 0h3V14.75h-3Zm-13.6-24.2V39Z",
                 },
               },
+              // アーカイブせずに消す（確かめてから。元に戻すで戻せる）。まとめての操作は
+              // アーカイブ済みとの振り分けになるので、1 行ずつ行う。
+              {
+                title: "完全に削除",
+                action: "permanentDeleteTask",
+                disabled: isMulti,
+                disabledReason: isMulti ? "1 行ずつ行います" : "",
+                icon: {
+                  viewBox: "0 0 24 24",
+                  path: "M6 7h12l-1 13H7L6 7Zm3-3h6l1 2H8l1-2ZM10 10v7M14 10v7",
+                },
+              },
             ]
         : [],
     ])

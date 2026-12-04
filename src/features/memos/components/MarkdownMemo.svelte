@@ -113,6 +113,8 @@
     openMemoLink?: ((title: string) => void) | undefined;
     saveImage?: ((file: File) => Promise<string | null>) | undefined;
     resolveAsset?: ((relativePath: string) => Promise<string | null>) | undefined;
+    /** 本文の画像を、OS の既定のプログラムで開く（ノードのフォルダーの中の画像）。 */
+    openAsset?: ((relativePath: string) => Promise<unknown>) | undefined;
   }
 
   let {
@@ -125,6 +127,7 @@
     openMemoLink = undefined,
     saveImage = undefined,
     resolveAsset = undefined,
+    openAsset = undefined,
   }: Props = $props();
 
   let container: HTMLElement | undefined = $state();
@@ -1337,6 +1340,8 @@
         }
 
         const resolved = await resolveAsset(src);
+        // 押したときに元のファイルを開けるよう、本文に書いた場所を残す。
+        image.setAttribute("data-asset-path", src);
         if (resolved) {
           image.setAttribute("src", resolved);
         } else {
@@ -2219,13 +2224,21 @@
       platform.openExternalLink(link.href);
       return;
     }
-    // Click an image in the rendered preview → open it in a dedicated
-    // BrowserWindow at its natural size. Skipped when the click came
-    // from inside a link (handled above) and skipped for missing/broken
-    // images so a placeholder doesn't pop a blank window.
+    // プレビューの画像を押したら、ノードのフォルダーの画像は OS の既定のプログラムで開く
+    // （以前は読み込んだ画像を埋め込んだアプリの窓で開いていて、大きい画像だと遅かった）。
+    // それ以外（外部の URL・埋め込みの画像）は従来どおり。リンクの中の画像（上で処理）と、
+    // 見つからない画像（白い窓が開くだけ）は開かない。
     const img = target?.closest("img") as HTMLImageElement | null;
     if (img?.src && img.dataset.missingImage !== "true") {
       e.preventDefault();
+      if (img.dataset.assetPath && openAsset) {
+        try {
+          await openAsset(img.dataset.assetPath);
+          return;
+        } catch {
+          // 開けなければ、下の従来の開き方にまかせる。
+        }
+      }
       const result = await platform.openImageExternal(img.src);
       if (!result.success && result.fallback) {
         platform.openImageWindow(img.src);

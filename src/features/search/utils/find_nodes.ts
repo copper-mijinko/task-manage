@@ -65,28 +65,53 @@ function snippetOf(text: string, token: string) {
   };
 }
 
+/** 探すための索引の 1 件（小文字にした名前・タグ・本文を持っておく）。 */
+interface FindEntry {
+  record: FindRecord;
+  name: string;
+  bodyText: string;
+  lowerName: string;
+  lowerTags: string;
+  lowerBody: string;
+}
+
 /**
- * @param records ノード（`id` → ノード）
- * @param bodies 読んだ本文（`id` → `{ body }`）。無いノードは record の body を使う
- * @param query 検索語（空白区切りで AND。`"…"` で空白を含む語）
+ * 探すための索引。本文を文字にして小文字にするのは重いので、ノードと本文が変わったときに
+ * 1 回だけ作り、入力のたびには作らない（入力をサクサクに保つ）。
  */
-export function findNodes(
+export function buildFindIndex(
   records: Record<string, FindRecord>,
   bodies: Record<string, { body?: unknown }> | undefined,
+  { rootId }: { rootId?: string } = {}
+): FindEntry[] {
+  const entries: FindEntry[] = [];
+  for (const record of Object.values(records ?? {})) {
+    if (!record || record.id === rootId || record.archived) continue;
+    const name = record.name ?? "";
+    const bodyText = memoContentForSearch(bodies?.[record.id]?.body ?? record.body ?? "");
+    entries.push({
+      record,
+      name,
+      bodyText,
+      lowerName: name.toLowerCase(),
+      lowerTags: (record.tags ?? []).join(" ").toLowerCase(),
+      lowerBody: bodyText.toLowerCase(),
+    });
+  }
+  return entries;
+}
+
+/** 索引から探す（`findNodes` と同じ結果）。 */
+export function findInIndex(
+  index: FindEntry[],
+  records: Record<string, FindRecord>,
   query: string,
   { rootId, limit = 200 }: { rootId?: string; limit?: number } = {}
 ): FindResult[] {
   const tokens = tokenizeFullTextQuery(query.trim()).map((token) => token.toLowerCase());
   if (!tokens.length) return [];
   const results: (FindResult & { score: number })[] = [];
-  for (const record of Object.values(records ?? {})) {
-    if (!record || record.id === rootId || record.archived) continue;
-    const name = record.name ?? "";
-    const tags = (record.tags ?? []).join(" ");
-    const bodyText = memoContentForSearch(bodies?.[record.id]?.body ?? record.body ?? "");
-    const lowerName = name.toLowerCase();
-    const lowerTags = tags.toLowerCase();
-    const lowerBody = bodyText.toLowerCase();
+  for (const { record, name, bodyText, lowerName, lowerTags, lowerBody } of index) {
     const all = tokens.every(
       (token) => lowerName.includes(token) || lowerTags.includes(token) || lowerBody.includes(token)
     );
@@ -122,4 +147,71 @@ export function findNodes(
     )
     .slice(0, limit)
     .map(({ score: _score, ...result }) => result);
+}
+
+/**
+ * @param records ノード（`id` → ノード）
+ * @param bodies 読んだ本文（`id` → `{ body }`）。無いノードは record の body を使う
+ * @param query 検索語（空白区切りで AND。`"…"` で空白を含む語）
+ */
+export function findNodes(
+  records: Record<string, FindRecord>,
+  bodies: Record<string, { body?: unknown }> | undefined,
+  query: string,
+  { rootId, limit = 200 }: { rootId?: string; limit?: number } = {}
+): FindResult[] {
+  return findInIndex(buildFindIndex(records, bodies, { rootId }), records, query, {
+    rootId,
+    limit,
+  });
+}
+
+/** 入力中の最後の語（空白で終わっていれば空）。 */
+export function lastTerm(query: string): string {
+  if (!query || /\s$/.test(query)) return "";
+  const match = query.match(/(?:^|\s)"?([^\s"]*)$/);
+  return match?.[1] ?? "";
+}
+
+/**
+ * 探す語の候補。入力中の最後の語から、タグ・ノードの名前（短いもの）・最近探した語・
+ * 保存した検索を出す（前から一致するものを先に）。
+ */
+export function suggestTerms(
+  records: Record<string, FindRecord>,
+  query: string,
+  { extra = [], limit = 6 }: { extra?: string[]; limit?: number } = {}
+): string[] {
+  const term = lastTerm(query).toLowerCase();
+  if (!term) return [];
+  const done = new Set(tokenizeFullTextQuery(query.trim()).map((token) => token.toLowerCase()));
+  const pool = new Map<string, number>();
+  const add = (candidate: string, weight: number) => {
+    const value = candidate.trim();
+    if (!value || value.length > 40) return;
+    const lower = value.toLowerCase();
+    if (lower === term || done.has(lower)) return;
+    const at = lower.indexOf(term);
+    if (at < 0) return;
+    const score = weight + (at === 0 ? 10 : 0);
+    if ((pool.get(value) ?? -1) < score) pool.set(value, score);
+  };
+  extra.forEach((value) => add(value, 3));
+  for (const record of Object.values(records ?? {})) {
+    if (!record || record.archived) continue;
+    (record.tags ?? []).forEach((tag) => add(tag, 2));
+    if ((record.name ?? "").length <= 24) add(record.name ?? "", 1);
+  }
+  return [...pool.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].length - b[0].length || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([value]) => value);
+}
+
+/** 最後の語を候補で置き換える（空白を含む語は `"…"` で囲む）。 */
+export function applySuggestion(query: string, suggestion: string): string {
+  const term = lastTerm(query);
+  const head = query.slice(0, query.length - term.length).replace(/"$/, "");
+  const value = /\s/.test(suggestion) ? `"${suggestion}"` : suggestion;
+  return `${head}${value} `;
 }
