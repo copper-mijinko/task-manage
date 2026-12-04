@@ -187,18 +187,10 @@
 
   /** 枝の色（1 段目ごと。子孫は受け継ぐ）。ダーク・ライトのどちらでも線として見える色。 */
   /**
-   * 36 色（色相 12 × 明るさ 3）。ダーク・ライトのどちらでも線として見える明るさにする。
+   * 36 色。色相環を 10 度刻み（鮮やかさ・明るさは一定。ダーク・ライトのどちらでも線として
+   * 見える明るさ）。
    */
-  const PALETTE = [
-    [70, 55],
-    [80, 68],
-    [60, 44],
-  ].flatMap(([saturation, lightness], tone) =>
-    Array.from(
-      { length: 12 },
-      (_, step) => `hsl(${(step * 30 + tone * 10) % 360} ${saturation}% ${lightness}%)`
-    )
-  );
+  const PALETTE = Array.from({ length: 36 }, (_, step) => `hsl(${step * 10} 72% 56%)`);
 
   /**
    * 1 段目の枝の色。並び順ではなくノードの id から決める（ノードを足しても、ほかの枝の
@@ -216,7 +208,7 @@
     const used = new Set();
     return children.map((child) => {
       let index = hashOf(child.id) % PALETTE.length;
-      // ぶつかったら、色相も明るさも離れた色へ飛ぶ（36 と互いに素な 13 ずつ）。
+      // ぶつかったら、色相の離れた色へ飛ぶ（36 と互いに素な 13 ずつ = 130 度）。
       for (let step = 0; step < PALETTE.length && used.has(index); step += 1)
         index = (index + 13) % PALETTE.length;
       if (used.size < PALETTE.length) used.add(index);
