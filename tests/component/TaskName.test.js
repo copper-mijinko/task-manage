@@ -219,7 +219,7 @@ describe("TaskName knowledge menu", () => {
     await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
     const item = await screen.findByRole("menuitem", { name: "ナレッジにも置く" });
     expect(item).toBeDisabled();
-    expect(item.getAttribute("title")).toMatch(/ナレッジの置き場所がまだありません/);
+    expect(item.getAttribute("title")).toMatch(/ナレッジの置き場所がありません/);
     expect(screen.getByRole("menuitem", { name: "ナレッジの置き場所にする" })).toBeEnabled();
   });
 });

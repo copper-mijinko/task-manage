@@ -720,7 +720,7 @@ export function createTreeGridApplication(workspacePath) {
         commands.push({ type: "move", childId: id, fromParentId, toParentId: targetId });
       }
       if (!commands.length) {
-        showNotice("置けるノードがありません（すでにその下にあるか、循環になります）");
+        showNotice("置けるノードがありません");
         return undefined;
       }
       const result = await dispatch(commands);
@@ -729,7 +729,7 @@ export function createTreeGridApplication(workspacePath) {
       notifyUndoable(
         result,
         `${commands.length} 件を「${place}」${mode === "link" ? "にも置きました" : "へ移しました"}` +
-          (skipped ? `（${skipped} 件は置けないので飛ばしました）` : "")
+          (skipped ? `（${skipped} 件は飛ばしました）` : "")
       );
       return result;
     },
@@ -884,7 +884,7 @@ export function createTreeGridApplication(workspacePath) {
       if (!clipboard.length) return;
       const first = graphNow()?.nodes?.[clipboard[0]]?.name || "（名前なし）";
       showNotice(
-        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}をコピーしました（Ctrl+V で選んだ行の子に貼り付け）`
+        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}をコピーしました`
       );
     },
     /**
@@ -907,7 +907,7 @@ export function createTreeGridApplication(workspacePath) {
       copied.set(clipboard);
       const first = graphNow()?.nodes?.[clipboard[0]]?.name || "（名前なし）";
       showNotice(
-        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}を切り取りました（Ctrl+V で選んだ行の子に移動）`
+        `${clipboard.length === 1 ? `「${first}」` : `${clipboard.length} 件`}を切り取りました`
       );
     },
     paste: async (targetParentId = get(table_selected_id), mode = "subgraph") => {

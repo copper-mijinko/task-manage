@@ -75,6 +75,28 @@ describe("TreeTableRow", () => {
     expect(onaddbelow).toHaveBeenCalledWith({ id: "task-1", path: "project-1/task-1" });
   });
 
+  // 名前の入力中は、Space・矢印キーを入力欄の操作に使う（行の選択・移動に取らない）。
+  test("leaves Space and arrow keys to a text field inside the row", async () => {
+    const onnavigate = vi.fn();
+    const props = createProps();
+    const { container } = renderWithApplicationStub(TreeTableRow, {
+      ...props,
+      row: { ...props.row, path: "project-1/task-1" },
+      onnavigate,
+    });
+    const row = container.querySelector('[role="row"]');
+    const input = row.querySelector("input:not([type=checkbox])");
+    for (const key of [" ", "ArrowLeft", "ArrowUp", "Home"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      input.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(onnavigate).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(row, { key: "ArrowDown" });
+    expect(onnavigate).toHaveBeenCalledTimes(1);
+  });
+
   // ナレッジの置き場所の行は、名前の前に本の印を出す（置き場所が変われば印も変わる）。
   test("marks the knowledge place row and follows changes of the place", async () => {
     const props = createProps();
@@ -96,9 +118,7 @@ describe("TreeTableRow", () => {
       updated: "2020-01-01T09:00:00+09:00",
     });
     renderWithApplicationStub(TreeTableRow, props);
-    expect(
-      screen.getByRole("img", { name: /止まっています（\d+ 日触れていません）/ })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /\d+ 日止まっています/ })).toBeInTheDocument();
   });
 
   test("does not mark a row touched recently or not in progress", () => {
@@ -152,7 +172,7 @@ describe("TreeTableRow", () => {
   test("checks the box for a selected row", () => {
     renderWithApplicationStub(TreeTableRow, { ...createProps(), selected: true });
 
-    expect(screen.getByRole("checkbox", { name: "一括操作の対象として選択" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "選択" })).toBeChecked();
   });
 
   test("checks the box after bulk selection is explicitly activated", () => {
@@ -162,7 +182,7 @@ describe("TreeTableRow", () => {
       bulkSelectionActive: true,
     });
 
-    expect(screen.getByRole("checkbox", { name: "一括操作の対象として選択" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "選択" })).toBeChecked();
   });
 
   test("uses border-box sizing for the selection checkbox column", () => {

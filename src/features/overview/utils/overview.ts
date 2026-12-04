@@ -90,6 +90,8 @@ export interface OverviewOptions {
    * 終わっていないものがあれば、そこへの道として残す。
    */
   hideSettled?: boolean;
+  /** 条件や子の数に関わらず出すノード（マップで足したばかりのノードなど）。 */
+  pinned?: Set<string>;
 }
 
 export const OVERVIEW_ROOT_LIMIT = 24;
@@ -143,6 +145,7 @@ export function buildOverview(
     prune = true,
     predicate,
     hideSettled = false,
+    pinned,
   }: OverviewOptions = {}
 ): OverviewNode | null {
   if (!records?.[rootId]) return null;
@@ -196,8 +199,9 @@ export function buildOverview(
     // 絞っているときは、一致するか一致を子孫に持つ子だけ。
     const children = (index.get(id) ?? []).filter(
       (child) =>
-        (!hideSettled || !settled(child.id) || summarize(child.id).unsettled > 0) &&
-        (!filtering || !prune || matches(child.id) || summarize(child.id).matchCount > 0)
+        pinned?.has(child.id) ||
+        ((!hideSettled || !settled(child.id) || summarize(child.id).unsettled > 0) &&
+          (!filtering || !prune || matches(child.id) || summarize(child.id).matchCount > 0))
     );
     const { count, breakdown, matchCount } = summarize(id);
     const stale = staleSince(record, today);
@@ -226,7 +230,9 @@ export function buildOverview(
     const open = depth === 0 || (!deep && expanded.has(id));
     if (!open || !children.length) return deep && children.length ? { ...base, deep } : base;
     const limit = limits.get(id) ?? (depth === 0 ? rootLimit : childLimit);
-    const shownChildren = children.slice(0, limit);
+    const shownChildren = children.filter(
+      (child, position) => position < limit || pinned?.has(child.id)
+    );
     const next = new Map(ancestors).set(id, key);
     return {
       ...base,

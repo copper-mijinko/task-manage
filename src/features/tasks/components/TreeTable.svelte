@@ -55,6 +55,7 @@
     areAllSiblings,
     isContiguousSiblingBlock,
     isNodeEffectivelyArchived,
+    getTopLevelSelection,
   } from "@features/tasks/utils/tree_control";
   import {
     clearSelection,
@@ -1077,6 +1078,11 @@
   /** 行メニューの「移動…」。移動先を選ぶダイアログを開く。 */
   let moveDialog = $state(null);
   function handleMoveTo(event) {
+    // 複数選んだ行で押したら、選んだものをまとめて移す。
+    if (isInMultiSelection(event.id)) {
+      handleBulkPlace();
+      return;
+    }
     moveDialog = { id: event.id, path: rowFor(event.id, event.path)?.path ?? event.path };
   }
   function closeMoveDialog() {
@@ -1129,10 +1135,15 @@
   const handleBulkDuplicate = () => application.copy();
   const handleBulkTags = ({ add, remove }) =>
     application.tagMany([...selectionSet], { add, remove });
-  /** 一括の「置き場所…」。行の経路は、表示している行（多親なら操作中の行）から。 */
+  /**
+   * 一括の「置き場所…」。選んだ中に親子があれば親だけを動かす（子は親と一緒に動く）。
+   * 行の経路は、表示している行（多親なら操作中の行）から。
+   */
   let bulkPlace = $state(null);
   const handleBulkPlace = () => {
-    bulkPlace = [...selectionSet].map((id) => ({ id, path: rowFor(id)?.path }));
+    const top = getTopLevelSelection($tree_data?.data, selectionSet);
+    const ids = top.length ? top : [...selectionSet];
+    bulkPlace = ids.map((id) => ({ id, path: rowFor(id)?.path }));
   };
 
   /**

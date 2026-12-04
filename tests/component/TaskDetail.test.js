@@ -182,7 +182,7 @@ describe("TaskDetail", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     const record = screen.getByLabelText("記録");
     expect(record.textContent).toContain("更新 2026/01/05 09:00");
-    expect(record.textContent).toMatch(/止まっています（\d+ 日触れていません）/);
+    expect(record.textContent).toMatch(/\d+ 日止まっています/);
   });
 
   test("opens the selected task detail from the card header action", async () => {

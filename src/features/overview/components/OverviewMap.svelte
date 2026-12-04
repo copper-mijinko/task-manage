@@ -14,6 +14,7 @@
   import { showNotice } from "@stores/notice";
   import { tooltip } from "@lib/actions";
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
+  import { map_layout } from "@features/overview/stores/map_layout";
   import { table_selected_id } from "@stores";
   import { pending_rename_id, show_completed } from "@stores/ui";
   import { map_trail } from "@features/overview/stores/map_trail";
@@ -40,6 +41,10 @@
   let expanded = $state(new Set());
   /** ノードごとの、出す子の数（「ほか N 件」で増やす）。 */
   let limits = $state(new Map());
+  /** マップで足したノード。条件や子の数に関わらず出す（名前をその場で入れるため）。 */
+  let pinned = $state(new Set());
+  /** いまマップで足している先（足したノードが見えないとき、ここを中心にする）。 */
+  let addingUnder = null;
   let scopeRoot = $derived(
     $scope || Object.values($records ?? {}).find((record) => !record.parents?.length)?.id
   );
@@ -121,13 +126,14 @@
           ? "waiting"
           : "rest";
   map_filter_mode.load();
+  map_layout.load();
   /** @type {{ value: import("@features/overview/stores/map_filter_mode").MapFilterMode, label: string, title: string }[]} */
   const FILTER_MODES = [
-    { value: "hide", label: "隠す", title: "一致が無い枝は出さない（数が減る）" },
+    { value: "hide", label: "隠す", title: "一致しない枝を隠す" },
     {
       value: "dim",
       label: "薄くする",
-      title: "何も消さずに、一致しないものを薄くする（全体の形を保つ）",
+      title: "一致しないものを薄くする",
     },
   ];
   let today = isoDate(new Date());
@@ -160,6 +166,7 @@
           predicate,
           prune: $map_filter_mode !== "dim",
           hideSettled: !$show_completed,
+          pinned,
         })
       : null
   );
@@ -218,7 +225,7 @@
 
   /**
    * 1 段目を左右に振り分ける。並びはそのままに、見えている数が釣り合うように前から順に
-   * 右・左へ置く（同じなら右）。
+   * 右・左へ置く（同じなら右）。「右だけ」ならすべて右。
    */
   let sides = $derived.by(() => {
     const right = [];
@@ -229,7 +236,7 @@
     (tree?.children ?? []).forEach((child, index) => {
       const item = { node: child, color: colors[index] };
       const weight = visibleCount(child);
-      if (rightWeight <= leftWeight) {
+      if ($map_layout === "right" || rightWeight <= leftWeight) {
         right.push(item);
         rightWeight += weight;
       } else {
@@ -624,7 +631,37 @@
   async function addNode(id, mode, parentId) {
     const openUnder = mode === "append" ? id : parentId;
     if (openUnder && openUnder !== rootId) expanded = new Set(expanded).add(openUnder);
+    addingUnder = openUnder ?? rootId;
     await application.add(id, mode, parentId ? `${parentId}/${id}` : id);
+  }
+  /**
+   * 足したノードが見えていないとき（子の数の上限・絞り込み・開ける深さの外）に出す。
+   * 足した先が開ける深さの端なら、そこを中心にする。
+   */
+  function revealAdded(id) {
+    const under = addingUnder;
+    addingUnder = null;
+    pinned = new Set(pinned).add(id);
+    if (!tree || under === rootId) return;
+    const chain = (node, trail) => {
+      if (node.id === under) return trail;
+      for (const child of node.children) {
+        const found = chain(child, [...trail, child.id]);
+        if (found) return found;
+      }
+      return null;
+    };
+    const found = chain(tree, []);
+    const target = found && findNode(tree, under);
+    if (found && target?.deep) setTrail([...path.slice(1), ...found]);
+  }
+  function findNode(node, id) {
+    if (node.id === id) return node;
+    for (const child of node.children) {
+      const hit = findNode(child, id);
+      if (hit) return hit;
+    }
+    return null;
   }
   function startRename(id) {
     renaming = id;
@@ -653,7 +690,12 @@
     const id = $pending_rename_id;
     if (!id || !tree) return;
     const find = (node) => node.id === id || node.children.some(find);
-    if (!find(tree)) return;
+    if (!find(tree)) {
+      // 効果の外で出す（ここで書き換えると、この効果が読み直されないことがある）。
+      if (addingUnder && $records?.[id]) queueMicrotask(() => revealAdded(id));
+      return;
+    }
+    addingUnder = null;
     pending_rename_id.set(undefined);
     startRename(id);
     void tick().then(() =>
@@ -771,7 +813,7 @@
       if (isAncestor($records ?? {}, targetId, nodeId))
         confirmation = {
           at,
-          message: `「${nameOf(targetId)}」は「${nameOf(nodeId)}」の祖先なので、輪（循環）になります`,
+          message: `「${nameOf(targetId)}」は「${nameOf(nodeId)}」の祖先なので、循環になります`,
           label: "それでもつなぐ",
           run,
         };
@@ -782,14 +824,12 @@
     if (!parentId) return;
     if (!targetId) {
       if (parentIds(nodeId).length < 2) {
-        showNotice(
-          `親が 1 つだけなので外せません（ほかの親へ付け替えるか、アーカイブしてください）`
-        );
+        showNotice(`親が 1 つだけなので外せません`);
         return;
       }
       confirmation = {
         at,
-        message: `「${nameOf(nodeId)}」を「${nameOf(parentId)}」から外します（ほかの親の下には残ります）`,
+        message: `「${nameOf(nodeId)}」を「${nameOf(parentId)}」から外します`,
         label: "外す",
         run: () =>
           application.connect(
@@ -812,7 +852,7 @@
     if (isAncestor($records ?? {}, nodeId, targetId))
       confirmation = {
         at,
-        message: `「${nameOf(targetId)}」は「${nameOf(nodeId)}」の子孫なので、輪（循環）になります`,
+        message: `「${nameOf(targetId)}」は「${nameOf(nodeId)}」の子孫なので、循環になります`,
         label: "それでも移す",
         run,
       };
@@ -840,14 +880,15 @@
   // 中心が変わったら、中心が見える位置へ。
   let canvas = $state();
   let centeredFor;
-  /** 中心のノードを視野の真ん中へ（並べ終わってから）。 */
+  /** 中心のノードを視野の真ん中へ（並べ終わってから）。「右だけ」なら左寄りに置く。 */
   function centerRoot() {
     tick().then(() => {
       const root = canvas?.querySelector('[data-key="root"]');
       if (!root) return;
       const a = canvas.getBoundingClientRect();
       const b = root.getBoundingClientRect();
-      canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+      if ($map_layout === "right") canvas.scrollLeft += b.left - (a.left + 24);
+      else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
       canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
     });
   }
@@ -856,6 +897,11 @@
     if (!canvas || !id || centeredFor === id) return;
     centeredFor = id;
     centerRoot();
+  });
+  // 置き方が変わったら（覚えた設定を読んだときも）、中心を置き直す。
+  $effect(() => {
+    void $map_layout;
+    untrack(() => canvas && centerRoot());
   });
   let observer;
   $effect(() => {
@@ -903,15 +949,15 @@
     <span
       class="Port In"
       aria-hidden="true"
-      title="線の端をドラッグして、ほかの親へ付け替える（何も無い所に落とすと外す）"
+      title="ドラッグで親を付け替える"
       onpointerdown={(event) => startConnect(event, "move", node.id, parentKey)}
     ></span>
     <button
       type="button"
       class="NodeName"
       title={node.cycle
-        ? `${node.name}\n祖先に戻る循環です（点線の先）。押すとそこへ移ります`
-        : `${node.name}\nほかの場所にも置いています（点線の先）。押すとそこへ移ります`}
+        ? `${node.name}\n祖先に戻る循環。押すとそこへ移ります`
+        : `${node.name}\nほかの場所にもあります。押すとそこへ移ります`}
       aria-label={`${node.name}（${node.cycle ? "循環。祖先" : "ほかの場所"}へ移る）`}
       onclick={() => reveal(node.targetKey)}
     >
@@ -979,13 +1025,13 @@
     <span
       class="Port In"
       aria-hidden="true"
-      title="線の端をドラッグして、ほかの親へ付け替える（何も無い所に落とすと外す）"
+      title="ドラッグで親を付け替える"
       onpointerdown={(event) => startConnect(event, "move", node.id, parentKey)}
     ></span>
     <span
       class="Port Out"
       aria-hidden="true"
-      title="ドラッグして、落とした先をこの子にする"
+      title="ドラッグで子をつなぐ"
       onpointerdown={(event) => startConnect(event, "link", node.id, null)}
     ></span>
     {#if renaming === node.id}
@@ -1018,8 +1064,7 @@
       <span class="Badge Warn" title={`未仕分け ${$inbox_count} 件`}>未仕分け {$inbox_count}</span>
     {/if}
     {#if node.staleDays}
-      <span class="Badge Warn" title={`止まっています（${node.staleDays} 日更新なし）`}
-        >{node.staleDays}日</span
+      <span class="Badge Warn" title={`${node.staleDays} 日止まっています`}>{node.staleDays}日</span
       >
     {/if}
     {#if node.matchCount && !node.expanded}
@@ -1035,7 +1080,7 @@
         type="button"
         class="Toggle Focus"
         aria-label={`${node.name}を中心にする（子 ${node.childCount} 件）`}
-        title="このノードを中心にして、その先を描き直す"
+        title="中心にする"
         onclick={() => focus(node.id)}>中心に +{node.childCount}</button
       >
     {:else if node.childCount}
@@ -1117,7 +1162,7 @@
       >
       <input
         type="search"
-        aria-label="マップを文字で絞る（名前・タグ・本文）"
+        aria-label="マップを絞る"
         placeholder="絞る"
         bind:value={text}
         onkeydown={(event) => {
@@ -1135,7 +1180,7 @@
           type="button"
           class="LegendItem"
           aria-pressed={statuses.has(segment.key) ? "true" : "false"}
-          use:tooltip={tip(`${segment.label}で絞る（もう一度押すと外す）`)}
+          use:tooltip={tip(`${segment.label}で絞る`)}
           onclick={() => toggleStatus(segment.key)}
           ><span class="Swatch" data-segment={segment.key}></span>{segment.label}</button
         >
@@ -1174,9 +1219,7 @@
           type="button"
           class="MapTool"
           aria-label={`${nameOf(selectedInMap)}を中心にする`}
-          use:tooltip={tip(
-            `「${nameOf(selectedInMap)}」を中心にする（ラベルのダブルクリックでも）`
-          )}
+          use:tooltip={tip(`「${nameOf(selectedInMap)}」を中心にする`)}
           onclick={() => focus(selectedInMap)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"
@@ -1191,15 +1234,27 @@
         class="MapTool"
         aria-label="完了・キャンセルを表示"
         aria-pressed={$show_completed ? "true" : "false"}
-        use:tooltip={tip(
-          $show_completed ? "完了・キャンセルを隠す" : "完了・キャンセルを表示（いまは隠している）"
-        )}
+        use:tooltip={tip($show_completed ? "完了・キャンセルを隠す" : "完了・キャンセルを表示")}
         onclick={() => show_completed.set(!$show_completed)}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true"
           ><circle cx="12" cy="12" r="8" /><path
             d="M8.5 12.5l2.5 2.5 4.5-5"
           />{#if !$show_completed}<path d="M4 20L20 4" />{/if}</svg
+        >
+      </button>
+      <button
+        type="button"
+        class="MapTool"
+        aria-label="右だけに広げる"
+        aria-pressed={$map_layout === "right" ? "true" : "false"}
+        use:tooltip={tip($map_layout === "right" ? "左右に広げる" : "右だけに広げる")}
+        onclick={() => map_layout.set($map_layout === "right" ? "both" : "right")}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          >{#if $map_layout === "right"}<path d="M5 12h4M9 12l10-6M9 12h10M9 12l10 6" />{:else}<path
+              d="M9 12h6M15 12l5-5M15 12l5 5M9 12L4 7M9 12l-5 5"
+            />{/if}</svg
         >
       </button>
       <span class="ToolSep" aria-hidden="true"></span>
@@ -1238,7 +1293,7 @@
           type="button"
           class="MapTool"
           aria-label="縮小"
-          use:tooltip={tip("縮小（Ctrl＋ホイール・ピンチ・−）")}
+          use:tooltip={tip("縮小")}
           onclick={() => zoomTo(zoom / 1.25)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"
@@ -1249,14 +1304,14 @@
           type="button"
           class="MapTool ZoomValue"
           aria-label={`拡大率 ${Math.round(zoom * 100)}%（押すと 100% に戻す）`}
-          use:tooltip={tip("100% に戻す（0）")}
+          use:tooltip={tip("100%")}
           onclick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button
         >
         <button
           type="button"
           class="MapTool"
           aria-label="拡大"
-          use:tooltip={tip("拡大（Ctrl＋ホイール・ピンチ・＋）")}
+          use:tooltip={tip("拡大")}
           onclick={() => zoomTo(zoom * 1.25)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"
@@ -1269,7 +1324,7 @@
           type="button"
           class="MapTool"
           aria-label="全体を収める"
-          use:tooltip={tip("全体をペインに収める（何も無い所をダブルクリックでも）")}
+          use:tooltip={tip("全体を収める")}
           onclick={fit}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"
@@ -1363,13 +1418,13 @@
                 <span
                   class="Port Out RootPort PortLeft"
                   aria-hidden="true"
-                  title="ドラッグして、落とした先をこの子にする"
+                  title="ドラッグで子をつなぐ"
                   onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
                 ></span>
                 <span
                   class="Port Out RootPort PortRight"
                   aria-hidden="true"
-                  title="ドラッグして、落とした先をこの子にする"
+                  title="ドラッグで子をつなぐ"
                   onpointerdown={(event) => startConnect(event, "link", tree.id, null)}
                 ></span>
                 {#if renaming === tree.id}

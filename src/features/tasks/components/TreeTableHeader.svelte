@@ -746,7 +746,7 @@
       type="button"
       class="ColumnSettingsButton"
       aria-label="列の設定"
-      title="列の設定（表示する列・並び・作成日の列など）"
+      title="列の設定"
       onclick={(event) => oncolumnsettings(event)}
     >
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -901,7 +901,7 @@
 
 {#if openTagPanel}
   <StatusFilterPanel
-    title="タグフィルター（いずれかに一致）"
+    title="タグで絞る"
     labels={{ "": "タグなし" }}
     showDots={false}
     selected={$filter.tags ?? []}

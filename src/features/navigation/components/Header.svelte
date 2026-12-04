@@ -292,12 +292,8 @@
   <h1 class="Title">
     {#if $workspaceNavigation}
       <!-- アプリ名を押すとワークスペース全体へ戻る（どこからでも 1 手で全体へ）。 -->
-      <button
-        type="button"
-        class="TitleButton"
-        aria-label={`${title}（ワークスペース全体を表示）`}
-        title="ワークスペース全体を表示"
-        onclick={openWholeWorkspace}>{title}</button
+      <button type="button" class="TitleButton" title="全体を表示" onclick={openWholeWorkspace}
+        >{title}</button
       >
     {:else}
       {title}
@@ -307,12 +303,7 @@
   <!-- Page-search: highlight matches on screen only; does NOT filter rows. -->
   <!-- 一覧の絞り込み（行を減らす）と並ぶので、こちらは色を付けるだけだと
        文言とツールチップではっきりさせる。 -->
-  <label
-    class="SearchField"
-    aria-label="画面の検索（ハイライト）"
-    title="画面の文字に色を付けて探します（行は減りません）。編集中の本文は、本文の中で Ctrl+F"
-    data-page-search-skip
-  >
+  <label class="SearchField" aria-label="画面内を検索" title="画面内を検索" data-page-search-skip>
     <svg class="SearchIcon" viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="11" cy="11" r="7" />
       <path d="M21 21L16.5 16.5" />
@@ -325,7 +316,7 @@
       value={queryText}
       oninput={handleSearchInput}
       onkeydown={handleSearchKeydown}
-      aria-label="画面を検索してハイライト"
+      aria-label="画面内を検索"
     />
     {#if queryText}
       <span class="SearchCount" aria-live="polite">
@@ -403,9 +394,9 @@
       <button
         type="button"
         class="HeaderTool"
-        aria-label="探す（名前・タグ・本文から）"
+        aria-label="探す"
         aria-keyshortcuts="Control+K"
-        title="探す：名前・タグ・本文から探して開きます（Ctrl+K）"
+        title="探す (Ctrl+K)"
         onclick={() => openSearchView($pageSearchQuery)}
       >
         <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
@@ -418,7 +409,7 @@
         type="button"
         class="HeaderTool"
         aria-pressed={$daily_view.open ? "true" : "false"}
-        title="日ごと：これからの予定・今日やるもの・これまでに完了したもの／入れたものを日付ごとに出します"
+        title="日ごと"
         onclick={toggleDailyView}
       >
         <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
@@ -447,7 +438,7 @@
       onclick={openAgendaView}
       aria-label="予定を開く"
       title={$workspace_store.activeWorkspacePath
-        ? "予定を開く（全プロジェクトの期限）"
+        ? "予定を開く"
         : "ワークスペースを設定すると予定が使えます"}
     >
       <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true">
@@ -508,7 +499,7 @@
     type="button"
     class="QuickAddButton"
     aria-label="クイック追加"
-    title="Inboxへクイック追加（Ctrl+N）"
+    title="Inbox へ追加 (Ctrl+N)"
     aria-keyshortcuts="Control+N"
     disabled={!$workspace_store.activeWorkspacePath}
     onclick={() => ($showQuickCapture = true)}

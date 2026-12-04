@@ -184,7 +184,7 @@ primitive (no Card chrome, no padding-aware layout).
           type="button"
           class="ui-action TodayToggle"
           aria-pressed={forToday ? "true" : "false"}
-          title="押しておくと、足したものを今日に入れます（日ごとの「今日」に出ます）"
+          title="今日に入れる"
           onclick={() => {
             forToday = !forToday;
             // 続けて Enter で足せるよう、入力欄に戻す。

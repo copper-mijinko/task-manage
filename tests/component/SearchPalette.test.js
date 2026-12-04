@@ -35,7 +35,7 @@ describe("SearchPalette", () => {
   test("finds as you type, suggests terms, and opens the chosen result with Enter", async () => {
     await renderWithGraph(SearchPalette, { tree: project() });
     const dialog = screen.getByRole("dialog", { name: "探す" });
-    const input = screen.getByRole("combobox", { name: /ノードを探す/ });
+    const input = screen.getByRole("combobox", { name: "探す" });
     await fireEvent.input(input, { target: { value: "見" } });
     await waitSearch();
     await settle();
@@ -57,7 +57,7 @@ describe("SearchPalette", () => {
 
   test("Tab puts the first suggestion into the query and Esc closes", async () => {
     await renderWithGraph(SearchPalette, { tree: project() });
-    const input = screen.getByRole("combobox", { name: /ノードを探す/ });
+    const input = screen.getByRole("combobox", { name: "探す" });
     await fireEvent.input(input, { target: { value: "議" } });
     await fireEvent.keyDown(input, { key: "Tab" });
     expect(input).toHaveValue("議事録 ");
@@ -71,7 +71,7 @@ describe("SearchPalette", () => {
     const nested = project();
     nested.data.children[2].children = [{ id: "d", data: { name: "深い議事" }, children: [] }];
     await renderWithGraph(SearchPalette, { tree: nested });
-    const input = screen.getByRole("combobox", { name: /ノードを探す/ });
+    const input = screen.getByRole("combobox", { name: "探す" });
     await fireEvent.input(input, { target: { value: "深い" } });
     await waitSearch();
     await fireEvent.keyDown(input, { key: "Enter" });

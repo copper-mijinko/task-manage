@@ -90,7 +90,7 @@
       >
     {:else if $filter.search_memo?.length && $bodies_status === "error"}
       <span class="BodyStatus BodyError" data-testid="body-search-error"
-        >本文を読めませんでした（結果に本文を含みません）
+        >本文を読めませんでした
         <button type="button" class="ClearAll" onclick={() => ensureAllBodies().catch(() => {})}
           >再読み込み</button
         ></span

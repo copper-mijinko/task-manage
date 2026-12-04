@@ -264,7 +264,7 @@ test("探す opens as a modal, searches bodies by default, shows where each hit 
     const page = app.window;
     await page.getByRole("button", { name: /^探す/ }).click();
     const dialog = page.getByRole("dialog", { name: "探す" });
-    const input = dialog.getByRole("combobox", { name: /ノードを探す/ });
+    const input = dialog.getByRole("combobox", { name: "探す" });
     await expect(input).toBeFocused();
     // 「first draft」は Spec の本文にだけある。
     await input.fill("draft");

@@ -320,7 +320,7 @@
     <IconButton
       variant="text"
       ariaLabel="コピー"
-      tooltipContent="クリップボードへコピー（右クリック→Ctrl+V でペースト）"
+      tooltipContent="コピー"
       onclick={() => onbulkcopy?.()}
       style="margin: 0; width: 1.5rem; height: 1.5rem; box-shadow: none;"
     >

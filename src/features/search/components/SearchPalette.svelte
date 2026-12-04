@@ -108,8 +108,7 @@
 
   let alreadySaved = $derived($saved_searches.some((item) => item.query === query.trim()));
   function save() {
-    if (saveSearch(query))
-      showNotice(`「${query.trim()}」を保存しました（サイドバーの「保存した検索」）`);
+    if (saveSearch(query)) showNotice(`「${query.trim()}」を保存しました`);
   }
   function suggest(value) {
     query = applySuggestion(query, value);
@@ -206,8 +205,8 @@
         aria-expanded={results.length ? "true" : "false"}
         aria-controls="search-results"
         aria-activedescendant={results.length ? `search-result-${active}` : undefined}
-        aria-label="ノードを探す（名前・タグ・本文）"
-        placeholder="名前・タグ・本文から探す（空白で区切るとすべてを含むもの）"
+        aria-label="探す"
+        placeholder="名前・タグ・本文"
         data-modal-autofocus
         bind:value={query}
         onkeydown={onKeydown}
@@ -216,9 +215,7 @@
         type="button"
         class="SaveButton"
         disabled={!query.trim() || alreadySaved}
-        title={alreadySaved
-          ? "この語は保存してあります（サイドバーの「保存した検索」）"
-          : "この語を保存して、サイドバーからすぐ探せるようにします"}
+        title={alreadySaved ? "保存済み" : "この語を保存して、サイドバーからすぐ探せるようにします"}
         onclick={save}>{alreadySaved ? "保存済み" : "保存"}</button
       >
     </div>
@@ -245,7 +242,7 @@
       {:else if loading && !results.length}
         本文を読み込みながら探しています…
       {:else}
-        {results.length} 件{#if results.length >= 200}（多いので最初の 200 件）{/if}{#if loading}（本文を読み込み中）{/if}
+        {results.length} 件{#if results.length >= 200}（先頭 200 件）{/if}{#if loading}・本文を読み込み中{/if}
       {/if}
     </p>
     <ul class="Results" id="search-results" role="listbox" aria-label="探した結果" bind:this={list}>

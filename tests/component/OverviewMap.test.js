@@ -4,6 +4,7 @@ import OverviewMap from "@features/overview/components/OverviewMap.svelte";
 import { table_selected_id } from "@stores";
 import { clearSelection, show_completed } from "@stores/ui";
 import { map_trail } from "@features/overview/stores/map_trail";
+import { map_layout } from "@features/overview/stores/map_layout";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 
 /** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノード・ダブルクリックで中心にする。 */
@@ -33,6 +34,7 @@ describe("OverviewMap", () => {
     show_completed.set(true);
     // 中心の道はアプリ全体で持つので、テストごとに戻す。
     map_trail.set({ scope: undefined, trail: [] });
+    map_layout.set("both");
   });
 
   test("shows the first level, opens a folded branch and opens a node from its card", async () => {
@@ -134,7 +136,7 @@ describe("OverviewMap", () => {
     expect(map).toHaveTextContent("Nested Task");
 
     // 文字で絞る（打つのが止まってから効く）。
-    const text = screen.getByRole("searchbox", { name: /マップを文字で絞る/ });
+    const text = screen.getByRole("searchbox", { name: "マップを絞る" });
     await fireEvent.input(text, { target: { value: "Nested" } });
     await new Promise((resolve) => setTimeout(resolve, 250));
     await settle();
@@ -155,5 +157,42 @@ describe("OverviewMap", () => {
     const names = Object.values(backend.graph().nodes).map((node) => node.name);
     expect(names).toContain("Map Child");
     expect(stage).toHaveTextContent("Map Child");
+  });
+
+  // 子の数の上限より後ろに足しても、名前の欄が出る（以前は見えないまま何も起きなかった）。
+  test("names a child added past the shown limit of a branch", async () => {
+    const tree = project();
+    tree.data.children[0].children = Array.from({ length: 14 }, (_, i) => ({
+      id: `many-${i}`,
+      data: { name: `Many ${i}`, status: "Open" },
+      children: [],
+    }));
+    await renderWithGraph(OverviewMap, { tree });
+    const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
+    await fireEvent.click(stage.querySelector('[aria-label="First Taskの操作"]'));
+    await fireEvent.click(screen.getByRole("menuitem", { name: /子ノードを追加/ }));
+    await settle();
+    const input = await screen.findByRole("textbox", { name: "新しいノードの名前" });
+    await fireEvent.input(input, { target: { value: "Past Limit" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await settle();
+    expect(stage).toHaveTextContent("Past Limit");
+  });
+
+  test("lays every first-level branch on the right in 右だけ mode", async () => {
+    const tree = project();
+    tree.data.children.push(
+      { id: "task-2", data: { name: "Second", status: "Open" }, children: [] },
+      { id: "task-3", data: { name: "Third", status: "Open" }, children: [] }
+    );
+    const { container } = await renderWithGraph(OverviewMap, { tree });
+    expect(container.querySelectorAll(".LeftBranch").length).toBeGreaterThan(0);
+    await fireEvent.click(screen.getByRole("button", { name: "右だけに広げる" }));
+    await settle();
+    expect(screen.getByRole("button", { name: "右だけに広げる" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(container.querySelectorAll(".LeftBranch").length).toBe(0);
   });
 });

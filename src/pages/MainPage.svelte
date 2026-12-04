@@ -580,8 +580,7 @@
   let protectedReason = $derived.by(() => {
     if (isMultiSelect || !$table_selected_id) return "";
     const id = $table_selected_id;
-    if (application.isInbox(id))
-      return "Inbox は移動・アーカイブできません（中のノードはできます）";
+    if (application.isInbox(id)) return "Inbox は移動・アーカイブできません";
     if ($workspaceNavigation?.rootId === id)
       return "ワークスペースのいちばん上は移動・アーカイブできません";
     if ($tree_data?.data && id === $tree_data.data.id)
@@ -809,11 +808,11 @@
   list_view.load();
   /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
   const LIST_VIEWS = [
-    { value: "tree", label: "一覧", title: "一覧（行で見て、編集する）" },
+    { value: "tree", label: "一覧", title: "一覧" },
     {
       value: "map",
       label: "マップ",
-      title: "マップ（左から右へ広げた全体。どこが進み・止まり・溜まっているかを見る）",
+      title: "マップ",
     },
   ];
 </script>
@@ -953,7 +952,7 @@
                       : anchorIsRoot
                         ? protectedReason || "このノードはアーカイブできません"
                         : isMultiSelect
-                          ? `${selectionSize}件を削除（アーカイブ／完全削除を自動振り分け） (Delete)`
+                          ? `${selectionSize}件を削除 (Delete)`
                           : anchorIsArchived
                             ? "完全に削除 (Delete)"
                             : "アーカイブ (Delete)"}

@@ -234,7 +234,7 @@ test("a project folder put in from outside appears after reloading from the disk
       task: "後のタスク",
     });
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await page.getByRole("button", { name: "ワークスペースを管理", exact: true }).click();
+    await page.getByRole("button", { name: "ワークスペースを追加・切り替え", exact: true }).click();
     await page.getByRole("button", { name: "読み込み直す", exact: true }).click();
     await expect(page.getByText("ディスクの内容を読み込み直しました。")).toBeVisible();
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
@@ -544,6 +544,25 @@ test("Inbox and 日ごと toggle back, and the map adds a node from its menu and
     await expect(done).toHaveAttribute("aria-pressed", "false");
     await work.getByRole("button", { name: "Workの操作" }).click();
     await page.keyboard.press("Escape");
+  });
+});
+
+test("移動… on a multi-selection moves the selected nodes together, parents only", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    await select(page, "root/work", ["Control"]);
+    await row(page, "root/work").hover();
+    await row(page, "root/work").getByRole("button", { name: "ノード操作を開く" }).click();
+    await page.getByRole("menuitem", { name: /2件 移動…/ }).click();
+    const dialog = page.getByRole("dialog", { name: "置き場所を選ぶ" });
+    // 親子を選んだら、動かすのは親だけ（子は親と一緒に動く）。
+    await expect(dialog.getByRole("heading", { name: "1 件の置き場所" })).toBeVisible();
+    await dialog.getByRole("textbox", { name: "置き場所" }).fill("Home");
+    await dialog.getByRole("option", { name: /^Home/ }).click();
+    await dialog.getByRole("button", { name: "移す" }).click();
+    await expect.poll(() => childrenOf(app, "home")).toContain("Work");
+    expect(childrenOf(app, "work")).toContain("Spec");
   });
 });
 
