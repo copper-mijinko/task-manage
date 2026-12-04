@@ -73,6 +73,8 @@ Electron アプリ全体を起動して確認する。
 | `graph_change.test.ts` | グラフの変更の取り込みと通知（`notice`） |
 | `node_search.test.js` | ノードの検索 |
 | `find_nodes.test.ts` | 「探す」ビューの検索（名前・タグ・本文、すべての語、所属・一致箇所、並び）・索引で探す・探す語の候補と置き換え |
+| `search_text.test.ts` | 探すための本文の文字（一覧の絞り込み・探す・マップで共有）：本文が同じあいだは使い回し、変わったら作り直す |
+| `cli-encoding.test.js` | CLI の文字コード：Windows のコンソール（932）から CP932、Git Bash・指定は UTF-8 など、CP932 で書く（半角カナ・－～・書けない文字は ?）、標準入力は UTF-8・CP932 のどちらでも読む、知らない指定は誤り |
 | `memo_links.test.ts` | 本文の `[[…]]` リンクの候補（全体から・所属・同名は `親/名前`）と行き先の決め方、リンク元（このノードを指している本文の行） |
 | `platform.test.ts` | レンダラーの IPC 境界（`platform.ts`） |
 | `status_labels.test.ts` | ステータスの選択肢と並べ替え |

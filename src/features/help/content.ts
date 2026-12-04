@@ -412,6 +412,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     intro: [
       "生成 AI などから、同じワークスペースを読み書きするためのコマンドです。アプリの実行ファイルに --cli を付けて使います（Windows では tm.cmd）。アプリが起動していれば、変更はアプリに渡り、画面にもすぐ出て「元に戻す」で戻せます。",
       "使い方の全体は tm help で出ます。",
+      "Windows のコマンドプロンプト・PowerShell では、そのときのコードページ（日本語版の既定は CP932）で書きます。生成 AI などから UTF-8 で読むときは --encoding utf8 を付けます（Git Bash からは UTF-8）。",
     ],
     groups: [
       {

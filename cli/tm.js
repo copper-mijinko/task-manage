@@ -16,6 +16,7 @@ const { loadWorkspace } = require("../core/store/loader");
 const { readBody, absoluteDir } = require("../core/store/body");
 const query = require("../core/query");
 const { applyOps, changeHistory, WriteError } = require("./write");
+const { cp932Available, decodeInput, encodeOutput, resolveEncoding } = require("./encoding");
 const { readRecentSteps } = require("../core/store/history");
 
 const EXIT = { OK: 0, ERROR: 1, USAGE: 2, NOT_FOUND: 3, AMBIGUOUS: 4, CONFLICT: 5 };
@@ -173,6 +174,10 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
 
 ■ 出力
   標準出力に JSON（既定）。--ndjson は 1 行 1 件、--pretty は人が読む形。
+  文字コードは UTF-8。Windows のコマンドプロンプト・PowerShell から tm で呼ぶと、そのときの
+  コードページ（日本語版の既定は CP932）で書く。--encoding utf8|cp932（環境変数 TM_ENCODING）で
+  決められる。生成 AI などから出力を UTF-8 で読むときは --encoding utf8 を付ける
+  （Git Bash からは既定で UTF-8）。標準入力は UTF-8・CP932 のどちらでも読む。
   --fields id,name,… で項目を絞る（find・children）
   要約の項目: id・name・path・file・parents[{id,name,order}]・children（子の数）・attachments（数）・
   status・tags・start・due・created（作成の日時）・completed（完了にした日時）・
@@ -894,8 +899,13 @@ function prettyLine(item) {
  */
 async function run(argv, io = {}) {
   const env = io.env ?? process.env;
-  const stdout = io.stdout ?? ((text) => process.stdout.write(text));
-  const stderr = io.stderr ?? ((text) => process.stderr.write(text));
+  // 出力の文字コード（Windows のコンソールから tm.cmd で呼ばれたら、そのコードページ）。
+  // `--encoding` は引数を読んでから決め直す。
+  let encoding = resolveEncoding({ env }) ?? "utf8";
+  const writeTo = (stream) => (text) =>
+    stream.write(encodeOutput(text, encoding === "cp932" && cp932Available() ? "cp932" : "utf8"));
+  const stdout = io.stdout ?? writeTo(process.stdout);
+  const stderr = io.stderr ?? writeTo(process.stderr);
   const runtime = { isPackaged: io.isPackaged, execPath: io.execPath };
   let format = "json";
   try {
@@ -904,6 +914,12 @@ async function run(argv, io = {}) {
       rest,
       new Set([...FLAGS, ...(COMMAND_FLAGS[name] ?? [])])
     );
+    if (options.encoding !== undefined) {
+      const asked = resolveEncoding({ option: options.encoding, env });
+      if (!asked)
+        throw new CliError("USAGE", `--encoding は utf8 か cp932 です: ${options.encoding}`);
+      encoding = asked;
+    }
     if (options.ndjson) format = "ndjson";
     if (options.pretty) format = "pretty";
     if (!name || name === "help" || name === "--help" || options.help) {
@@ -913,7 +929,7 @@ async function run(argv, io = {}) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null;
     if (!command) throw new CliError("USAGE", `知らないコマンドです: ${name}（tm help で一覧）`);
     const ctx = await openContext(options, env, runtime);
-    ctx.io = { readStdin: io.readStdin ?? (() => fs.readFileSync(0, "utf8")) };
+    ctx.io = { readStdin: io.readStdin ?? (() => decodeInput(fs.readFileSync(0))) };
     /** @type {string[]} */
     const warnings = [];
     ctx.warn = (message) => warnings.push(message);

@@ -1,5 +1,5 @@
 import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
-import { memoContentForSearch } from "@features/memos/utils/memo_utils";
+import { bodySearchText } from "@features/search/utils/search_text";
 
 /**
  * 「探す」ビューの検索。ワークスペース全体のノードから、名前・タグ・本文に
@@ -88,14 +88,15 @@ export function buildFindIndex(
   for (const record of Object.values(records ?? {})) {
     if (!record || record.id === rootId || record.archived) continue;
     const name = record.name ?? "";
-    const bodyText = memoContentForSearch(bodies?.[record.id]?.body ?? record.body ?? "");
+    // 本文の文字は一覧の絞り込み・マップと共有（本文が変わったノードだけ作り直す）。
+    const body = bodySearchText(record.id, bodies?.[record.id]?.body ?? record.body ?? "");
     entries.push({
       record,
       name,
-      bodyText,
+      bodyText: body.raw,
       lowerName: name.toLowerCase(),
       lowerTags: (record.tags ?? []).join(" ").toLowerCase(),
-      lowerBody: bodyText.toLowerCase(),
+      lowerBody: body.lower,
     });
   }
   return entries;

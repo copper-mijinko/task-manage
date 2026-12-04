@@ -1,4 +1,5 @@
-import { memoContentForSearch, type MemoFormat } from "@features/memos/utils/memo_utils";
+import { type MemoFormat } from "@features/memos/utils/memo_utils";
+import { bodySearchText } from "@features/search/utils/search_text";
 import type { SortState } from "@app-types/app";
 
 export type TaskStatus = "Open" | "Pending" | "In Progress" | "Completed" | "Canceled";
@@ -172,7 +173,8 @@ function fullTextMatches(
   data: TreeNodeData,
   ancestorNames: string[],
   keywords: string[],
-  includeBody: boolean
+  includeBody: boolean,
+  id?: string
 ): boolean {
   const pathText = ancestorNames.filter(Boolean).join(" ");
   // 本文は別枠で扱う（本文まで探すかは絞り込みの切り替えで決まる）。メモは
@@ -181,8 +183,9 @@ function fullTextMatches(
     .filter(([key]) => key !== "memo" && key !== "body")
     .map(([, value]) => valueForFullText(value))
     .join(" ");
-  const bodyText = includeBody ? memoContentForSearch(data.body) : "";
-  const text = `${pathText} ${fieldText} ${bodyText}`.toLowerCase();
+  // 本文の文字は「探す」・マップと共有して、ノードごとに覚えておく（入力のたびに作らない）。
+  const bodyText = includeBody ? bodySearchText(id, data.body).lower : "";
+  const text = `${`${pathText} ${fieldText}`.toLowerCase()} ${bodyText}`;
   const tokens = keywords.flatMap((keyword) => tokenizeFullTextQuery(keyword));
   if (tokens.length === 0) return true;
   return tokens.every((token) => text.includes(token.toLowerCase()));
@@ -226,7 +229,8 @@ export function filterTree(
         tree.data,
         ancestorNames,
         keywords,
-        (filter["search_memo"]?.length ?? 0) > 0
+        (filter["search_memo"]?.length ?? 0) > 0,
+        tree.id
       );
       fullTextFilterMatch = keyMatch;
     } else if (key === "name") {

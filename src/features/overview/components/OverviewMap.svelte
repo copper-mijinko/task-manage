@@ -19,7 +19,7 @@
   import { map_trail } from "@features/overview/stores/map_trail";
   import { inbox_count } from "@features/inbox/stores/inbox";
   import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
-  import { memoContentForSearch } from "@features/memos/utils/memo_utils";
+  import { bodySearchText } from "@features/search/utils/search_text";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import Dialog from "@lib/primitives/Dialog.svelte";
 
@@ -88,10 +88,11 @@
     const map = new Map();
     for (const record of Object.values($records ?? {})) {
       if (!record) continue;
-      const body = memoContentForSearch(bodies?.[record.id]?.body ?? record.body ?? "");
+      // 本文の文字は一覧の絞り込み・「探す」と共有（本文が変わったノードだけ作り直す）。
+      const body = bodySearchText(record.id, bodies?.[record.id]?.body ?? record.body ?? "");
       map.set(
         record.id,
-        `${record.name ?? ""}\n${(record.tags ?? []).join(" ")}\n${body}`.toLowerCase()
+        `${`${record.name ?? ""}\n${(record.tags ?? []).join(" ")}`.toLowerCase()}\n${body.lower}`
       );
     }
     return map;
