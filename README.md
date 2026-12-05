@@ -68,5 +68,6 @@ npm ci
 - [docs/cli.md](docs/cli.md) — CLI（`tm`）
 - [docs/testing.md](docs/testing.md) — テスト方針
 - [docs/ui-review-checklist.md](docs/ui-review-checklist.md) — 画面の見直しの決まり
+- [docs/features.md](docs/features.md) — 機能一覧（ID 付き）。見た目を直すときに損なってはいけない機能の基準
 - [docs/how-to-contribute.md](docs/how-to-contribute.md) — 開発と貢献の手順（リリースの手順は [Release](docs/how-to-contribute.md#release) 節）
 - [docs/agent-ui-development.md](docs/agent-ui-development.md) — Agent UI の開発手順
