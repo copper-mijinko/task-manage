@@ -18,7 +18,7 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
-  import { closeDailyView, daily_view, toggleDailyView } from "@features/daily/stores/daily";
+  import { closeDailyView } from "@features/daily/stores/daily";
   import {
     openSearchView,
     PAGE_SEARCH_PIN_LIMIT,
@@ -402,21 +402,6 @@
           ><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg
         >
         <span class="HeaderToolLabel">探す</span>
-      </button>
-      <!-- 日ごとの一覧（これからの予定・今日・これまでの記録）。もう一度押すと一覧に戻る。 -->
-      <button
-        type="button"
-        class="HeaderTool"
-        aria-pressed={$daily_view.open ? "true" : "false"}
-        title="日ごと"
-        onclick={toggleDailyView}
-      >
-        <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
-          ><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path
-            d="M8 3.5v4M16 3.5v4M4 10h16"
-          /><path d="M8.5 14h3" /></svg
-        >
-        <span class="HeaderToolLabel">日ごと</span>
       </button>
       {@render inboxButton()}
     </div>
@@ -891,9 +876,9 @@
     fill: none;
   }
 
-  /* 探す・日ごと・Inbox。1 つの選択肢の群に見えないよう、それぞれ独立したボタンにして
-     間をあける。ふだんは帯になじむ薄い面、ホバーで一段明るく、押している（日ごと・Inbox を
-     開いている）ものは明るい面で示す（下線は付けない）。 */
+  /* 探す・Inbox。1 つの選択肢の群に見えないよう、それぞれ独立したボタンにして間を
+     あける。ふだんは帯になじむ薄い面、ホバーで一段明るく、押している（Inbox を開いている）
+     ものは明るい面で示す（下線は付けない）。日ごとは見方なので一覧の「一覧の出し方」にある。 */
   .HeaderTools {
     display: inline-flex;
     align-items: center;

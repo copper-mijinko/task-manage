@@ -1,9 +1,10 @@
-const { BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, shell } = require("electron");
 const fs = require("fs");
 const { fileURLToPath } = require("url");
 const log = require("electron-log/main");
 const { parseAllowedExternalUrl } = require("../ipc-security");
 const { attachZoomControls } = require("../window-controls");
+const { writeDataImageToTemp } = require("../image-temp-file");
 
 /**
  * 外部リンクと画像を開く IPC。
@@ -25,14 +26,24 @@ function registerExternalIpc(ipc, workspaceAuthorizer) {
 
   // 描画した Markdown の画像を OS の既定アプリで開く。file:// は登録済み
   // ワークスペースの内側だけを許し、レンダラーが渡した任意のパスへ
-  // 出られないようにする。HTTP(S) は既定のブラウザに任せ、data URL は
-  // 内部ビューア（open-image-window）へ回す。
+  // 出られないようにする。HTTP(S) は既定のブラウザに任せる。本文に埋め込まれた
+  // 画像（data URL）も、一時ファイルに書き出して既定のプログラムで開く。開けない
+  // ときだけ内部ビューア（open-image-window）へ回す（fallback）。
   ipc.handle("open-image-external", async (_event, src) => {
     if (!src || typeof src !== "string") {
       return { success: false, fallback: true, error: "No image source was provided" };
     }
 
     try {
+      if (src.startsWith("data:")) {
+        const filePath = await writeDataImageToTemp(src, app.getPath("temp"));
+        if (!filePath) {
+          return { success: false, fallback: true, error: "Unsupported image source" };
+        }
+        const openError = await shell.openPath(filePath);
+        return openError ? { success: false, fallback: true, error: openError } : { success: true };
+      }
+
       const url = new URL(src);
       if (url.protocol === "http:" || url.protocol === "https:") {
         const safeUrl = parseAllowedExternalUrl(src);

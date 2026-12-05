@@ -556,3 +556,17 @@ test("the row menu opens that row's node in another window without selecting it 
     await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
   });
 });
+
+test("middle-clicking a row opens that row's node in another window", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const opened = app.electronApp.waitForEvent("window");
+    await row(page, "root/work/build").click({ button: "middle", position: { x: 80, y: 10 } });
+    const detailWindow = await opened;
+    await expect(
+      detailWindow.getByRole("region", { name: "ノード詳細" }).locator("h2")
+    ).toContainText("Build");
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+  });
+});

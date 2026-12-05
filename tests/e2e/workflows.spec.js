@@ -352,7 +352,7 @@ test("putting a node into today shows it under today in the daily list, which op
     await rowMenu(page, "root/work/spec", "今日に入れる");
     await expect.poll(() => graphOf(app).nodes.spec.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    await page.getByRole("button", { name: "日ごと" }).click();
+    await page.getByRole("radio", { name: "日ごと" }).click();
     const today = page.getByRole("region", { name: /今日$/ });
     await expect(today).toContainText("Spec");
     // 期限（2026-10-10）を過ぎているので、期限切れの印も付く。
@@ -364,9 +364,13 @@ test("putting a node into today shows it under today in the daily list, which op
     ).toHaveText("Spec");
     // 日ごとの一覧は開いたまま（今日のものを順に片付けられる）。
     await expect(page.getByRole("region", { name: "日ごと" })).toBeVisible();
-    // 一覧へはヘッダーの「日ごと」をもう一度押して戻る（「一覧に戻る」は置かない）。
+    // 一覧へは「一覧の出し方」の「一覧」で戻る（「一覧に戻る」は置かない）。
     await expect(page.getByRole("button", { name: "一覧に戻る" })).toHaveCount(0);
-    await page.getByRole("button", { name: "日ごと", exact: true }).click();
+    await expect(page.getByRole("radio", { name: "日ごと" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await page.getByRole("radio", { name: "一覧", exact: true }).click();
     await expect(row(page, "root/work/spec")).toBeVisible();
   });
 });
@@ -519,15 +523,19 @@ test("Inbox and 日ごと toggle back, and the map adds a node from its menu and
     const page = app.window;
     const heading = page.getByRole("navigation", { name: "いまの範囲" });
 
-    // Inbox は押し直すと前の範囲へ戻る。日ごとのあいだは一覧／マップを出さない。
+    // Inbox は押し直すと前の範囲へ戻る。日ごとは一覧・マップと並ぶ見方で、ヘッダーには置かない。
     await page.getByRole("button", { name: "Inboxを開く" }).click();
     await expect(heading).toContainText("Inbox");
     await page.getByRole("button", { name: "Inboxを開く" }).click();
     await expect(heading).not.toContainText("Inbox");
-    await page.getByRole("button", { name: "日ごと", exact: true }).click();
-    await expect(page.getByRole("radiogroup", { name: "一覧の出し方" })).toHaveCount(0);
-    await page.getByRole("button", { name: "日ごと", exact: true }).click();
-    await expect(page.getByRole("radiogroup", { name: "一覧の出し方" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "日ごと", exact: true })).toHaveCount(0);
+    await page.getByRole("radio", { name: "日ごと" }).click();
+    await expect(page.getByRole("region", { name: "日ごと" })).toBeVisible();
+    // 日ごとからマップへ直接切り替えられる（日ごとは閉じる）。
+    await page.getByRole("radio", { name: "マップ" }).click();
+    await expect(page.getByRole("region", { name: "日ごと" })).toHaveCount(0);
+    await expect(page.getByRole("tree", { name: "俯瞰マップ" })).toBeVisible();
+    await page.getByRole("radio", { name: "一覧", exact: true }).click();
 
     // マップ: ラベルの「…」から子を足し、その場で名前を入れる。
     await page.getByRole("radio", { name: "マップ" }).click();

@@ -189,19 +189,20 @@ primitive (no Card chrome, no padding-aware layout).
         >
         {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
       </div>
-      <div class="capture-actions">
-        <!-- 繰り返し使う「追加」(Enter) が主ボタン。「追加して閉じる」
-             (Shift+Enter) は副次。以前は逆で、たまにしか使わないほうが
-             青い主ボタンだった。 -->
+      <!-- ダイアログの下の操作の並び（.ui-dialog-actions: 右寄せ・間を空ける）。繰り返し使う
+           「追加」(Enter) が主の操作で右、「追加して閉じる」(Shift+Enter) は副で左。 -->
+      <div class="capture-actions ui-dialog-actions">
         <button
-          class="ui-action primary"
-          disabled={busy || !workspaceReady || !parsed.name}
-          onclick={() => handleAdd(false)}>追加</button
-        >
-        <button
+          type="button"
           class="ui-action"
           disabled={busy || !workspaceReady || !parsed.name}
           onclick={() => handleAdd(true)}>追加して閉じる</button
+        >
+        <button
+          type="button"
+          class="ui-action primary"
+          disabled={busy || !workspaceReady || !parsed.name}
+          onclick={() => handleAdd(false)}>追加</button
         >
       </div>
       {#if !workspaceReady || errorMessage}

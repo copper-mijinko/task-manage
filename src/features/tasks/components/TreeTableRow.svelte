@@ -437,6 +437,19 @@
   // ノード名の三点リーダメニューで選ばれた操作を、行の操作として親へ渡す。
   // 経路も渡す。多親ノードでは「この行（辺）だけ」を片付ける選択があるので、
   // どの親の下の行なのかが要る。
+  // マウスのホイール（中ボタン）を押すと、その行のノードを別のウィンドウで開く
+  // （ブラウザでリンクを新しいタブで開くのと同じ）。選択は変えない。
+  function preventMiddleScroll(event) {
+    // 中ボタンの自動スクロールに入らないようにする。
+    if (event.button === 1) event.preventDefault();
+  }
+  function openInWindowOnMiddleClick(event) {
+    if (event.button !== 1 || stickyCopy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    application.openDetail(id, data.name, path);
+  }
+
   function handleNameMenuAction({ action }) {
     const handlers = {
       addBelow: () => onaddbelow?.({ id, path }),
@@ -493,6 +506,8 @@
   aria-selected={selected}
   aria-expanded={hasChildren ? expanded : undefined}
   onclick={select}
+  onmousedown={preventMiddleScroll}
+  onauxclick={openInWindowOnMiddleClick}
   onkeydown={handleKeydown}
   ondragstart={dragStart}
   ondragend={dragEnd}

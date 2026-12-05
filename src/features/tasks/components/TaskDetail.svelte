@@ -1172,28 +1172,41 @@
     font-size: var(--font-title-md);
     font-weight: 600;
   }
+  /* ファイルのタブ。帯は一段沈んだ面にし、選んだタブだけページと同じ面にして下の線を
+     切る（タブとページがひと続きに見える）。上端の色の線で、いまのタブをはっきりさせる。 */
   .detail-tabs {
     display: flex;
-    gap: var(--sp2);
-    padding: 0 var(--sp4);
+    align-items: flex-end;
+    gap: var(--sp1);
+    padding: var(--sp1) var(--sp3) 0;
+    background: var(--canvas-subtle);
+    border-top: 1px solid var(--border-muted);
     border-bottom: 1px solid var(--border-muted);
   }
   .detail-tabs button {
+    position: relative;
     font: inherit;
     color: var(--fg-muted);
     background: transparent;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    padding: var(--sp2);
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--shape-sm) var(--shape-sm) 0 0;
+    padding: var(--sp1) var(--sp3);
+    margin-bottom: -1px;
     cursor: pointer;
+  }
+  .detail-tabs button:hover:not([aria-selected="true"]) {
+    color: var(--fg-default);
+    background: var(--hover-bg);
   }
   .detail-tabs button[aria-selected="true"] {
     color: var(--fg-default);
-    border-bottom-color: var(--accent-fg);
+    background: var(--canvas-default);
+    border-color: var(--border-muted);
+    /* 下の線を、ページと同じ色で上書きしてつなぐ。 */
+    padding-bottom: calc(var(--sp1) + 1px);
     font-weight: 600;
-  }
-  .detail-tabs button:hover {
-    background: var(--hover-bg);
+    box-shadow: inset 0 2px 0 var(--accent-fg);
   }
   .detail-pane,
   .attachment-pane {

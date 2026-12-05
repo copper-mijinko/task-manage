@@ -1077,6 +1077,16 @@
           .join("\n")}
         onclick={() => open(node.id)}
         ondblclick={() => focus(node.id)}
+        onmousedown={(event) => {
+          // 中ボタンの自動スクロールに入らないようにする。
+          if (event.button === 1) event.preventDefault();
+        }}
+        onauxclick={(event) => {
+          // ホイール（中ボタン）を押すと別のウィンドウで開く（一覧の行と同じ）。
+          if (event.button !== 1) return;
+          event.preventDefault();
+          application.openDetail(node.id, node.name, "");
+        }}
       >
         <span class="StatusDot" aria-hidden="true"></span>
         <span class="NameText">{node.name}</span>

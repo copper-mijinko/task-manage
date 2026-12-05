@@ -35,7 +35,7 @@
   import DailyView from "@features/daily/components/DailyView.svelte";
   import OverviewMap from "@features/overview/components/OverviewMap.svelte";
   import { list_view } from "@features/overview/stores/list_view";
-  import { daily_view } from "@features/daily/stores/daily";
+  import { closeDailyView, daily_view, openDailyView } from "@features/daily/stores/daily";
   import {
     convertMemoContent,
     isEmptyMemoContent,
@@ -771,14 +771,22 @@
 
   list_view.load();
   /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
+  // 一覧のペインの見方。日ごとも一覧・マップと同じ「見方」なので、ここに並べる
+  // （以前はヘッダーの「探す」「Inbox」と並ぶボタンだった）。
   const LIST_VIEWS = [
     { value: "tree", label: "一覧", title: "一覧" },
-    {
-      value: "map",
-      label: "マップ",
-      title: "マップ",
-    },
+    { value: "map", label: "マップ", title: "マップ" },
+    { value: "daily", label: "日ごと", title: "日ごと（今日・これからの予定・これまでの記録）" },
   ];
+  let currentListView = $derived($daily_view.open ? "daily" : $list_view);
+  function chooseListView(value) {
+    if (value === "daily") {
+      openDailyView();
+      return;
+    }
+    closeDailyView();
+    list_view.set(value);
+  }
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
@@ -814,22 +822,19 @@
             {#if $list_view === "map" && !$daily_view.open}
               <HelpMark label="マップの操作" section="map" />
             {/if}
-            <!-- 一覧（ツリー）か、俯瞰マップか。範囲（パンくず）はどちらも同じ。日ごとは別の見方
-                 なので、そのあいだは出さない。 -->
-            {#if !$daily_view.open}
-              <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
-                {#each LIST_VIEWS as option (option.value)}
-                  <button
-                    type="button"
-                    role="radio"
-                    class="ViewOption"
-                    aria-checked={$list_view === option.value ? "true" : "false"}
-                    title={option.title}
-                    onclick={() => list_view.set(option.value)}>{option.label}</button
-                  >
-                {/each}
-              </div>
-            {/if}
+            <!-- 一覧（ツリー）・俯瞰マップ・日ごと。範囲（パンくず）はどれも同じ。 -->
+            <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
+              {#each LIST_VIEWS as option (option.value)}
+                <button
+                  type="button"
+                  role="radio"
+                  class="ViewOption"
+                  aria-checked={currentListView === option.value ? "true" : "false"}
+                  title={option.title}
+                  onclick={() => chooseListView(option.value)}>{option.label}</button
+                >
+              {/each}
+            </div>
           </header>
           {#if $search_view.open}
             <SearchPalette />
