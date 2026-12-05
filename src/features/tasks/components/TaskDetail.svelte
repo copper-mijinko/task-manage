@@ -1172,16 +1172,17 @@
     font-size: var(--font-title-md);
     font-weight: 600;
   }
-  /* ファイルのタブ。帯は一段沈んだ面にし、選んだタブだけページと同じ面にして下の線を
-     切る（タブとページがひと続きに見える）。上端の色の線で、いまのタブをはっきりさせる。 */
+  /* ファイルのタブ。帯ははっきり沈んだ面にし、選んだタブだけページと同じ面にして下の線を
+     切る（タブとページがひと続きに見える。つなぎ目の角も丸める）。選んだかどうかは、面の差・タブの縁取り・文字の
+     濃さと太さで示す（角丸の縁に強調の色は入れない）。 */
   .detail-tabs {
     display: flex;
     align-items: flex-end;
     gap: var(--sp1);
     padding: var(--sp1) var(--sp3) 0;
-    background: var(--canvas-subtle);
+    background: color-mix(in srgb, var(--canvas-default), var(--fg-default) 9%);
     border-top: 1px solid var(--border-muted);
-    border-bottom: 1px solid var(--border-muted);
+    border-bottom: 1px solid var(--border-default);
   }
   .detail-tabs button {
     position: relative;
@@ -1202,11 +1203,42 @@
   .detail-tabs button[aria-selected="true"] {
     color: var(--fg-default);
     background: var(--canvas-default);
-    border-color: var(--border-muted);
-    /* 下の線を、ページと同じ色で上書きしてつなぐ。 */
+    border-color: var(--border-default);
+    /* 帯の下の線を、ページと同じ面で上書きしてつなぐ。 */
     padding-bottom: calc(var(--sp1) + 1px);
-    font-weight: 600;
-    box-shadow: inset 0 2px 0 var(--accent-fg);
+    font-weight: 700;
+  }
+  /* タブとページのつなぎ目も角を丸くする（外へ広がる内側の丸み）。正方形の中に、外側の角を
+     中心にした円で「帯の面・縁の線・ページの面」を描く。位置は縁の内側から測るので、ちょうど -r で円の端がタブの縁の線に重なる。 */
+  .detail-tabs button[aria-selected="true"]::before,
+  .detail-tabs button[aria-selected="true"]::after {
+    --tab-curve: var(--shape-sm);
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: var(--tab-curve);
+    height: var(--tab-curve);
+    pointer-events: none;
+  }
+  .detail-tabs button[aria-selected="true"]::before {
+    left: calc(-1 * var(--tab-curve));
+    background: radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--tab-curve) - 1px),
+      var(--border-default) calc(var(--tab-curve) - 1px),
+      var(--border-default) var(--tab-curve),
+      var(--canvas-default) calc(var(--tab-curve) + 0.5px)
+    );
+  }
+  .detail-tabs button[aria-selected="true"]::after {
+    right: calc(-1 * var(--tab-curve));
+    background: radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--tab-curve) - 1px),
+      var(--border-default) calc(var(--tab-curve) - 1px),
+      var(--border-default) var(--tab-curve),
+      var(--canvas-default) calc(var(--tab-curve) + 0.5px)
+    );
   }
   .detail-pane,
   .attachment-pane {
