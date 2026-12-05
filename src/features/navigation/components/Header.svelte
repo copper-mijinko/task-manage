@@ -542,11 +542,12 @@
     >
       <span class="ThemeKnob" aria-hidden="true"></span>
       <svg class="ThemeIcon Moon" viewBox="0 0 24 24" aria-hidden="true"
-        ><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /></svg
+        ><path d="M15 3a9 9 0 1 0 6 15.7A7.5 7.5 0 0 1 15 3Z" /></svg
       >
       <svg class="ThemeIcon Sun" viewBox="0 0 24 24" aria-hidden="true"
         ><circle cx="12" cy="12" r="4" /><path
-          d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+          class="Rays"
+          d="M12 2v1.5M12 20.5V22M2 12h1.5M20.5 12H22M4.9 4.9l1 1M18.1 18.1l1 1M4.9 19.1l1-1M18.1 5.9l1-1"
         /></svg
       >
     </button>
@@ -1092,13 +1093,17 @@
   }
   .ThemeIcon {
     position: relative;
-    width: 0.75rem;
-    height: 0.75rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    /* 線でなく塗りの形にして、小さくても読める単純な丸と三日月にする。 */
+    fill: currentcolor;
+    stroke: none;
+  }
+  .ThemeIcon .Rays {
     fill: none;
     stroke: currentcolor;
-    stroke-width: 2.2;
+    stroke-width: 2.4;
     stroke-linecap: round;
-    stroke-linejoin: round;
   }
   /* つまみの上のアイコン（いまのテーマ）は、つまみの色に対して読める色にする。 */
   .ThemeSwitch:not(.Light) .Moon {
