@@ -628,6 +628,7 @@
               action: "archive",
               disabled: archived,
               icon: MENU_ICON.archive,
+              caution: true,
             },
             { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
           ]),

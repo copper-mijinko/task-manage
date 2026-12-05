@@ -1799,6 +1799,7 @@
   content={deleteDialogContent}
   ok={deleteDialogOk}
   danger={deleteDialogDanger}
+  caution={true}
   callback={confirmDelete}
 />
 

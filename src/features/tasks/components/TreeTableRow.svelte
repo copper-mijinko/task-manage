@@ -458,6 +458,7 @@
       unsetToday: () => application.setToday([id], false),
       setKnowledge: () => application.setKnowledge(id),
       unsetKnowledge: () => application.setKnowledge(null),
+      openWindow: () => application.openDetail(id, data.name, path),
     };
     handlers[action]?.();
   }

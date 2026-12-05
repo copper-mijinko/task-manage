@@ -173,16 +173,19 @@ primitive (no Card chrome, no padding-aware layout).
       />
 
       <div class="CaptureExtras">
+        <!-- オン・オフの切り替えなので、ボタンでなくスイッチ（つまみが滑る形）で出す。 -->
         <button
           type="button"
-          class="ui-action TodayToggle"
-          aria-pressed={forToday ? "true" : "false"}
-          title="今日に入れる"
+          class="TodayToggle"
+          role="switch"
+          aria-checked={forToday ? "true" : "false"}
           onclick={() => {
             forToday = !forToday;
             // 続けて Enter で足せるよう、入力欄に戻す。
             inputEl?.focus();
-          }}><span class="TodayCheck" aria-hidden="true">{forToday ? "✓" : ""}</span>今日</button
+          }}
+          ><span class="TodayTrack" aria-hidden="true"><span class="TodayKnob"></span></span
+          >今日に入れる</button
         >
         {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
       </div>
@@ -246,23 +249,54 @@ primitive (no Card chrome, no padding-aware layout).
     gap: var(--sp2);
     margin-top: var(--sp2);
   }
-  /* オン・オフの切り替え。オンのときは面を塗り、チェックを付ける（淡い色の違いだけでは
-     オンかどうか分からなかった）。塗りは Primary.text、文字は Main.main（塗りの決まり）。 */
+  /* オン・オフの切り替え。つまみが滑るスイッチの形にする（ボタンの形ではオン・オフの
+     切り替えに見えなかった）。オンは帯を Primary.text で塗り、つまみが右へ寄る。 */
   .TodayToggle {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--sp2);
+    min-height: var(--tap-min);
+    padding: 0 var(--sp1);
+    border: none;
+    border-radius: var(--shape-sm);
+    background: transparent;
+    color: var(--fg-default);
+    font: inherit;
+    font-size: var(--font-label-md);
+    cursor: pointer;
   }
-  .TodayCheck {
-    display: inline-block;
-    width: 0.9em;
-    text-align: center;
-    font-weight: 700;
+  .TodayToggle:hover {
+    background-color: var(--hover-bg);
   }
-  .TodayToggle[aria-pressed="true"] {
-    border-color: var(--theme-color-Primary-text);
+  .TodayToggle:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .TodayTrack {
+    position: relative;
+    flex: none;
+    width: 2rem;
+    height: 1.125rem;
+    border-radius: 999px;
+    background-color: var(--border-default);
+    transition: background-color 0.2s ease;
+  }
+  .TodayKnob {
+    position: absolute;
+    top: 0.125rem;
+    left: 0.125rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 50%;
+    background-color: var(--theme-color-Main-main);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--theme-color-Black-main) 30%, transparent);
+    transition: left 0.2s ease;
+  }
+  .TodayToggle[aria-checked="true"] .TodayTrack {
     background-color: var(--theme-color-Primary-text);
-    color: var(--theme-color-Main-main);
+  }
+  .TodayToggle[aria-checked="true"] .TodayKnob {
+    left: calc(100% - 1rem);
   }
   .TagChip {
     padding: 0 var(--sp2);

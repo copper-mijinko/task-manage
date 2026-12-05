@@ -35,18 +35,22 @@ describe("TaskMenu", () => {
     );
   });
 
-  // 赤は元に戻せない操作だけ（完全に削除）。アーカイブは赤くしない。
+  // 完全に削除は赤（danger）、アーカイブは黄（caution）。
   test("only the irreversible item is marked as danger", () => {
     render(TaskMenu, {
       show: true,
       position: { x: 0, y: 0, position: "right" },
       menuItems: [
-        { title: "アーカイブ", action: "archive" },
+        { title: "名前を変更", action: "rename" },
+        { title: "アーカイブ", action: "archive", caution: true },
         { title: "完全に削除", action: "delete", danger: true },
       ],
     });
     expect(screen.getByRole("menuitem", { name: "完全に削除" })).toHaveClass("danger");
     expect(screen.getByRole("menuitem", { name: "アーカイブ" })).not.toHaveClass("danger");
+    // アーカイブは注意の操作（黄）。ふつうの項目には色を付けない。
+    expect(screen.getByRole("menuitem", { name: "アーカイブ" })).toHaveClass("caution");
+    expect(screen.getByRole("menuitem", { name: "名前を変更" })).not.toHaveClass("caution");
   });
 
   test("closes with Escape", async () => {

@@ -921,10 +921,10 @@
                     disabled={removeDisabled}
                     activeColor={anchorIsArchived
                       ? "var(--theme-color-Error-text)"
-                      : "var(--theme-color-Primary-text)"}
+                      : "var(--theme-color-Warning-text)"}
                     normalColor={anchorIsArchived
                       ? "var(--theme-color-Error-text)"
-                      : "var(--theme-color-Sub-main)"}
+                      : "var(--theme-color-Warning-text)"}
                     onclick={(e) => handleRemove(e, anchorIsArchived ? "permanent" : "archive")}
                   >
                     <!-- 行メニューと同じ形: アーカイブは箱、完全に削除はごみ箱（決まり H）。 -->
@@ -1420,6 +1420,7 @@
     content={confirmDialogContent}
     ok={confirmDialogOk}
     danger={confirmDialogDanger}
+    caution={true}
     callback={callback_confirm}
   />
   <ArchiveScopeDialog

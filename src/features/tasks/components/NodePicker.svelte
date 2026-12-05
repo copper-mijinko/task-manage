@@ -78,7 +78,11 @@
           role="option"
           aria-selected={candidate.id === value}
           {disabled}
-          onmouseenter={() => (activeIndex = index)}
+          onmousemove={() => {
+            // 実際にマウスを動かしたときだけ選び直す。開いた位置にたまたまマウスが
+            // あると、打って絞った候補ではなくその下の候補が Enter で選ばれていた。
+            if (activeIndex !== index) activeIndex = index;
+          }}
           onclick={() => pick(candidate.id)}
         >
           <span class="Name">{candidate.name || "（名前なし）"}</span>

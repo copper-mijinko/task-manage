@@ -15,6 +15,8 @@
    * @property {string} [cancel]
    * @property {boolean} [danger] - 取り消せない操作（完全削除など）の確認かどうか。true のとき確定ボタンを
 赤（.ui-action.danger）にして、通常の確認（.ui-action.primary）と見分けられるようにする。
+   * @property {boolean} [caution] - 注意の操作（アーカイブなど、消えるが戻せる）の確認。確定ボタンを黄
+（.ui-action.caution）にする。danger が優先。
    * @property {string} [width]
    * @property {string} [height]
    */
@@ -29,6 +31,7 @@
     ok = "実行",
     cancel = "キャンセル",
     danger = false,
+    caution = false,
     width = "24rem",
     height = "auto",
   } = $props();
@@ -55,7 +58,8 @@
           <button
             type="button"
             class="ui-action"
-            class:primary={!danger}
+            class:primary={!danger && !caution}
+            class:caution={caution && !danger}
             class:danger
             onclick={() => {
               callback();

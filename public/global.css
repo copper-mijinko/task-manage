@@ -397,6 +397,7 @@ button:not(:disabled):active,
  * - .ui-action          ダイアログ・フォームの操作。控えめな枠（キャンセル・副の操作）。
  *                       ダイアログの下の並びは .ui-dialog-actions に入れる
  * - .ui-action.primary  そのダイアログの主の操作。Primary.text の塗りに Main.main の文字
+ * - .ui-action.caution  注意の操作の確定（アーカイブ: 消えるが戻せる）。Warning.text の塗り
  * - .ui-action.danger   元に戻せない操作の確定（完全に削除など）。Error.text の塗り
  * - .ui-chip            押せる候補（最近の置き場所など）。枠の細い丸い小さな札
  * 塗りは「押せる主の操作」だけに使う。状態（選択中・オン）は SegmentedControl などの
@@ -448,7 +449,13 @@ button:not(:disabled):active,
   background-color: var(--theme-color-Error-text);
   color: var(--theme-color-Main-main);
 }
+.ui-action.caution {
+  border-color: var(--theme-color-Warning-text);
+  background-color: var(--theme-color-Warning-text);
+  color: var(--theme-color-Main-main);
+}
 .ui-action.primary:hover:not(:disabled),
+.ui-action.caution:hover:not(:disabled),
 .ui-action.danger:hover:not(:disabled) {
   background-image: linear-gradient(var(--hover-bg), var(--hover-bg));
 }

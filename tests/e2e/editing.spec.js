@@ -541,3 +541,18 @@ test("the Markdown toolbar overflows into ⋯ when narrow, and Esc closes only t
     await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
   });
 });
+
+test("the row menu opens that row's node in another window without selecting it first", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const opened = app.electronApp.waitForEvent("window");
+    await rowMenu(page, "root/work/build", "別のウィンドウで開く");
+    const detailWindow = await opened;
+    await expect(
+      detailWindow.getByRole("region", { name: "ノード詳細" }).locator("h2")
+    ).toContainText("Build");
+    // 本体の選択はそのまま。
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+  });
+});

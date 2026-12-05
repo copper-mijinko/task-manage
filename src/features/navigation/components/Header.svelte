@@ -542,12 +542,21 @@
     >
       <span class="ThemeKnob" aria-hidden="true"></span>
       <svg class="ThemeIcon Moon" viewBox="0 0 24 24" aria-hidden="true"
-        ><path d="M15 3a9 9 0 1 0 6 15.7A7.5 7.5 0 0 1 15 3Z" /></svg
+        ><path class="Round" d="M14.5 4.2A8 8 0 1 0 19.8 15.5 6.2 6.2 0 0 1 14.5 4.2Z" /></svg
       >
       <svg class="ThemeIcon Sun" viewBox="0 0 24 24" aria-hidden="true"
-        ><circle cx="12" cy="12" r="4" /><path
-          class="Rays"
-          d="M12 2v1.5M12 20.5V22M2 12h1.5M20.5 12H22M4.9 4.9l1 1M18.1 18.1l1 1M4.9 19.1l1-1M18.1 5.9l1-1"
+        ><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="3.2" r="1.4" /><circle
+          cx="12"
+          cy="20.8"
+          r="1.4"
+        /><circle cx="3.2" cy="12" r="1.4" /><circle cx="20.8" cy="12" r="1.4" /><circle
+          cx="5.8"
+          cy="5.8"
+          r="1.3"
+        /><circle cx="18.2" cy="18.2" r="1.3" /><circle cx="5.8" cy="18.2" r="1.3" /><circle
+          cx="18.2"
+          cy="5.8"
+          r="1.3"
         /></svg
       >
     </button>
@@ -1055,6 +1064,8 @@
     height: 0.825rem;
     fill: none;
   }
+  /* テーマのトグル。黒・白の硬い対比を避け、つまみは帯になじむ色、アイコンは丸い形と
+     やわらかい色（月は淡い黄、太陽は暖かい黄）にする。動きもゆっくり。 */
   .ThemeSwitch {
     position: relative;
     display: inline-flex;
@@ -1062,9 +1073,9 @@
     justify-content: space-between;
     flex-shrink: 0;
     width: 3.25rem;
-    height: 1.5rem;
+    height: 1.625rem;
     margin: 0 var(--sp1);
-    padding: 0 0.3rem;
+    padding: 0 0.375rem;
     box-sizing: border-box;
     border: none;
     border-radius: 999px;
@@ -1072,6 +1083,10 @@
     color: var(--on-theme-text-muted);
     cursor: pointer;
     -webkit-app-region: no-drag;
+    transition: background-color 0.3s ease;
+  }
+  .ThemeSwitch:hover {
+    background-color: var(--on-theme-surface-hover);
   }
   .ThemeSwitch:focus-visible {
     outline: 2px solid var(--focus-ring-color);
@@ -1079,38 +1094,51 @@
   }
   .ThemeKnob {
     position: absolute;
-    top: 0.125rem;
-    left: 0.125rem;
+    top: 0.1875rem;
+    left: 0.1875rem;
     width: 1.25rem;
     height: 1.25rem;
     border-radius: 50%;
-    background-color: var(--theme-color-Black-main);
-    transition: left 0.2s;
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-Black-main) 55%,
+      var(--theme-color-Theme-main)
+    );
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--theme-color-Black-main) 35%, transparent);
+    transition:
+      left 0.3s cubic-bezier(0.34, 1.3, 0.64, 1),
+      background-color 0.3s ease;
   }
   .ThemeSwitch.Light .ThemeKnob {
-    left: calc(100% - 1.375rem);
-    background-color: var(--theme-color-White-main);
+    left: calc(100% - 1.4375rem);
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-White-main) 92%,
+      var(--theme-color-Warning-main)
+    );
   }
   .ThemeIcon {
     position: relative;
     width: 0.875rem;
     height: 0.875rem;
-    /* 線でなく塗りの形にして、小さくても読める単純な丸と三日月にする。 */
     fill: currentcolor;
     stroke: none;
+    opacity: 0.7;
+    transition:
+      color 0.3s ease,
+      opacity 0.3s ease;
   }
-  .ThemeIcon .Rays {
-    fill: none;
+  /* 月の先を丸める（塗りと同じ色の太い線を角丸で重ねる）。 */
+  .ThemeIcon .Round {
     stroke: currentcolor;
-    stroke-width: 2.4;
-    stroke-linecap: round;
+    stroke-width: 2.5;
+    stroke-linejoin: round;
   }
-  /* つまみの上のアイコン（いまのテーマ）は、つまみの色に対して読める色にする。 */
-  .ThemeSwitch:not(.Light) .Moon {
-    color: var(--theme-color-White-main);
-  }
+  /* つまみの上のアイコン（いまのテーマ）だけ色を付けてはっきり出す。 */
+  .ThemeSwitch:not(.Light) .Moon,
   .ThemeSwitch.Light .Sun {
-    color: var(--theme-color-Black-main);
+    opacity: 1;
+    color: var(--theme-color-Warning-main);
   }
 
   /* Window controls (frameless window) */

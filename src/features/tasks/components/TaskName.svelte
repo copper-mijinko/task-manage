@@ -217,6 +217,14 @@ delete (= archive) ではなく restore / permanently delete を出す。
           icon: MENU_ICON.outdent,
         },
       ],
+      // 詳細を別のウィンドウで開く（詳細の「⋯」と同じ名前）。この行のノード 1 つ分。
+      [
+        {
+          title: "別のウィンドウで開く",
+          action: "openWindow",
+          icon: MENU_ICON.openWindow,
+        },
+      ],
       // 今日やるもの（期限を書かずに選ぶ）。日ごとの一覧の「今日」に出る。
       !isRoot && !archived && !application.isInbox(nodeId)
         ? [
@@ -276,6 +284,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
                 action: "deleteTask",
                 shortcut: "Delete",
                 icon: MENU_ICON.archive,
+                caution: true,
               },
               // アーカイブせずに消す（確かめてから。元に戻すで戻せる）。複数選んでいれば、
               // 選んだものをまとめて消す。
@@ -485,8 +494,12 @@ delete (= archive) ではなく restore / permanently delete を出す。
     if (menuEl) {
       const rect = menuEl.getBoundingClientRect();
       const viewportHeight = window.innerHeight;
-      if (rect.bottom > viewportHeight) {
-        const adjustedY = Math.max(0, menuPosition.y - (rect.bottom - viewportHeight));
+      const margin = 8;
+      if (rect.bottom > viewportHeight - margin) {
+        const adjustedY = Math.max(
+          margin,
+          menuPosition.y - (rect.bottom - viewportHeight + margin)
+        );
         menuPosition = { ...menuPosition, y: adjustedY };
       }
     }

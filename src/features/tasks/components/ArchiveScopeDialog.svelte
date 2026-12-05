@@ -41,7 +41,7 @@
     <div class="ArchiveScopeActions ui-dialog-actions">
       <button type="button" class="ui-action" onclick={() => oncancel?.()}>キャンセル</button>
       <button type="button" class="ui-action" onclick={() => onedge?.()}>この場所だけ</button>
-      <button type="button" class="ui-action primary" onclick={() => onnode?.()}>ノード全体</button>
+      <button type="button" class="ui-action caution" onclick={() => onnode?.()}>ノード全体</button>
     </div>
   </div>
 </Modal>

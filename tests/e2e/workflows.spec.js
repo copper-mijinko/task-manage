@@ -378,7 +378,7 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer a one-c
     const capture = page.getByRole("dialog", { name: "Inboxへクイック追加" });
     await capture.getByRole("textbox").fill("Call Bob #phone #urgent");
     await expect(capture.locator(".TagChip")).toHaveText(["#phone", "#urgent"]);
-    await capture.getByRole("button", { name: "今日" }).click();
+    await capture.getByRole("switch", { name: "今日に入れる" }).click();
     // 押したあとも入力欄に戻るので、続けて Shift+Enter で足せる。
     await page.keyboard.press("Shift+Enter");
     await expect(capture).toHaveCount(0);

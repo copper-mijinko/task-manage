@@ -549,6 +549,7 @@
             title: isArchived ? "完全に削除" : "アーカイブ",
             action: "danger",
             danger: isArchived,
+            caution: !isArchived,
             disabled: application.isProtected(node.id),
             disabledReason: protectedReason,
           },
@@ -1042,6 +1043,7 @@
     content={`「${dangerTarget?.name || ""}」を${dangerTarget?.permanent ? "完全削除" : "アーカイブ"}しますか？\n${dangerTarget?.permanent ? "ワークスペースの履歴に残っている間は「元に戻す」で復元できます。" : "後でアーカイブ表示から復元できます。"}`}
     ok={dangerTarget?.permanent ? "完全に削除" : "アーカイブする"}
     danger={Boolean(dangerTarget?.permanent)}
+    caution={!dangerTarget?.permanent}
     callback={confirmDanger}
   />
   <Dialog

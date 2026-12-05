@@ -196,6 +196,11 @@ describe("theme contrast", () => {
           WCAG_AA_NORMAL_TEXT
         );
       });
+      it("Warning.text carries Main-main text when used as a fill (caution button)", () => {
+        expect(contrastRatio(c.Warning.text, c.Main.main)).toBeGreaterThanOrEqual(
+          WCAG_AA_NORMAL_TEXT
+        );
+      });
       it("Error.text carries Main-main text when used as a fill (danger button)", () => {
         expect(contrastRatio(c.Error.text, c.Main.main)).toBeGreaterThanOrEqual(
           WCAG_AA_NORMAL_TEXT
