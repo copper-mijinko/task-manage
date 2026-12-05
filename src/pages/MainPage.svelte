@@ -773,12 +773,14 @@
   /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
   // 一覧のペインの見方。日ごとも一覧・マップと同じ「見方」なので、ここに並べる
   // （以前はヘッダーの「探す」「Inbox」と並ぶボタンだった）。
+  /** @type {{ value: "tree" | "map" | "daily"; label: string; title: string }[]} */
   const LIST_VIEWS = [
     { value: "tree", label: "一覧", title: "一覧" },
     { value: "map", label: "マップ", title: "マップ" },
     { value: "daily", label: "日ごと", title: "日ごと（今日・これからの予定・これまでの記録）" },
   ];
   let currentListView = $derived($daily_view.open ? "daily" : $list_view);
+  /** @param {"tree" | "map" | "daily"} value */
   function chooseListView(value) {
     if (value === "daily") {
       openDailyView();
