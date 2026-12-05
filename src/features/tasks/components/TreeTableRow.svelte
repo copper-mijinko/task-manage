@@ -530,9 +530,7 @@
       event.preventDefault();
     }}
   >
-    {#if lineNumber > 0}
-      <span class="RowNumber" aria-hidden="true" data-page-search-skip>{lineNumber}</span>
-    {/if}
+    <!-- 行番号は出さない（全行に数字が並んでうるさかった）。この欄はホバー・選択でチェックボックス。 -->
     {#if depth > 0}
       <!-- 当たり判定はセル全体、グリフは本文に見合う大きさ（.CheckboxHit）。 -->
       <label class="CheckboxHit">
@@ -921,9 +919,10 @@
     max-height: var(--tree-row-height, 36px);
     padding: 0;
     width: 100%;
-    /* 行の区切りだけを引く（セルの縦罫線は引かない）。薄くしすぎると行の
-       切れ目が読めないので、区切り線の標準色をそのまま使う。 */
-    border-bottom: 1px solid var(--border-muted);
+    /* 行の区切りだけを引く（セルの縦罫線は引かない）。標準色のままだと罫線が
+       文字より目立って表がうるさく見えたので少し弱める。消すと行の切れ目が
+       読めなくなるので、線そのものは残す。 */
+    border-bottom: 1px solid color-mix(in srgb, var(--border-muted) 60%, transparent);
     --backgroundColor: var(--canvas-default);
   }
   .TableRow.NoEnter {
@@ -1024,15 +1023,6 @@
   .TableRow:not(:hover) :global(.quick-move-button) {
     display: none;
   }
-  .RowNumber {
-    font-size: var(--font-label-sm);
-    line-height: 1;
-    color: var(--theme-color-Sub-dark);
-    opacity: 0.55;
-    user-select: none;
-    pointer-events: none;
-    font-variant-numeric: tabular-nums;
-  }
   /* 当たり判定 (SC 2.5.8 の 24px) はこの label、グリフは .RowCheckbox が持つ。
      input 自体を 24px にすると、14px の本文や 32px の行に対して
      チェックボックスだけが不釣り合いに大きくなる。 */
@@ -1056,11 +1046,7 @@
     cursor: pointer;
     accent-color: var(--theme-color-Primary-dark);
   }
-  /* チェックボックスを持つ行で hover / 選択中のとき、番号を隠してチェックボックスを出す */
-  .TableRow:hover .CheckboxCell.HasCheckbox .RowNumber,
-  .CheckboxCell.HasCheckbox.Visible .RowNumber {
-    display: none;
-  }
+  /* チェックボックスを持つ行で hover / 選択中のとき、チェックボックスを出す */
   .TableRow:hover .CheckboxCell.HasCheckbox .CheckboxHit,
   .CheckboxCell.HasCheckbox.Visible .CheckboxHit {
     display: flex;
@@ -1151,6 +1137,12 @@
     width: 0.85em;
     height: 0.85em;
     flex-shrink: 0;
+  }
+  /* 空の値の「—」は、ホバー中・選択中の行だけに出す（押せば入れられる場所の目印）。
+     全行に並ぶと表がダッシュで埋まって読みにくかった。 */
+  .TableRow:not(:hover):not(.Selected):not(:focus-within) :global(.Dash),
+  .TableRow:not(:hover):not(.Selected):not(:focus-within) .CountEmpty {
+    color: transparent;
   }
   .CountEmpty {
     color: var(--empty-dash);

@@ -253,6 +253,9 @@ test("focuses the page-search input with Ctrl+F and clears it on Escape", async 
   const app = await launchSeededApp();
 
   try {
+    // ふだんは出さない（「探す」と虫めがねが 2 つ並ばないように）。
+    const pageSearchInput = app.window.locator('input[placeholder="画面内を検索"]');
+    await expect(pageSearchInput).toBeHidden();
     await app.window.evaluate(() => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -263,13 +266,13 @@ test("focuses the page-search input with Ctrl+F and clears it on Escape", async 
       );
     });
 
-    const pageSearchInput = app.window.locator('input[placeholder="画面内を検索"]');
     await expect(pageSearchInput).toBeVisible();
     await expect(pageSearchInput).toBeFocused();
 
     await pageSearchInput.fill("First");
     await pageSearchInput.press("Escape");
     await expect(pageSearchInput).toHaveValue("");
+    await expect(pageSearchInput).toBeHidden();
   } finally {
     await closeSeededApp(app);
   }

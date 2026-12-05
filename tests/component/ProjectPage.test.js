@@ -165,49 +165,14 @@ describe("ProjectPage", () => {
     expect(screen.getByRole("button", { name: "アーカイブ" })).toBeDisabled();
   });
 
-  test("disables tree operations that cannot change the selected node", async () => {
-    project.data.children.push({
-      id: "task-2",
-      data: { name: "Last Task", status: "Open" },
-      children: [],
-    });
+  test("keeps reordering out of the toolbar (row menu, keys and drag cover it)", async () => {
     await renderPage();
     selectRow("task-1", "project-1/task-1");
     await tick();
 
-    expect(screen.getByRole("button", { name: "上に移動" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "下に移動" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "インデント" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "アウトデント" })).toBeDisabled();
-
-    selectRow("task-2", "project-1/task-2");
-    await tick();
-
-    expect(screen.getByRole("button", { name: "上に移動" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "下に移動" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "インデント" })).toBeEnabled();
-  });
-
-  test("keeps common tree operations visible and usable in compact mode", async () => {
-    project.data.children.push({
-      id: "task-2",
-      data: { name: "Last Task", status: "Open" },
-      children: [],
-    });
-    ui_density.set("compact");
-    await renderPage();
-    selectRow("task-1", "project-1/task-1");
-    await tick();
-
-    expect(screen.getByRole("button", { name: "上に移動" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "下に移動" })).toBeEnabled();
-
-    await fireEvent.click(screen.getByRole("button", { name: "下に移動" }));
-    await settle();
-
-    expect(backend.childrenOf("project-1")).toEqual(["task-2", "task-1"]);
-    expect(screen.getByRole("button", { name: "上に移動" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "下に移動" })).toBeDisabled();
+    for (const name of ["上に移動", "下に移動", "インデント", "アウトデント"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
   test("archives the selected node without a confirmation (delete button = archive)", async () => {

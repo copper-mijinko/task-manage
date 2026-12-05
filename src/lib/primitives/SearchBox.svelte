@@ -1,5 +1,4 @@
 <script>
-  import IconButton from "@lib/primitives/IconButton.svelte";
   import { tooltip } from "@lib/actions";
   import { filter } from "@stores";
   import { tag_index, active_tag } from "@features/memos/stores/tags";
@@ -224,29 +223,7 @@
       use:tooltip={params}
     />
   </div>
-  <IconButton
-    onclick={() => {
-      confirmChip();
-      search_box?.focus();
-    }}
-    ariaLabel="入力を絞り込み条件に追加"
-    tooltipContent="入力を絞り込み条件に追加"
-    variant="text"
-    use_ripple={true}
-    normalColor="var(--theme-color-Sub-main)"
-    activeColor="var(--theme-color-Sub-main)"
-    style={"margin: 0; box-shadow: none; width: var(--tap-min); height: var(--tap-min); --backgroundColor: transparent; flex-shrink: 0;"}
-  >
-    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
-      ><path
-        d="M15.7955 15.8111L21 21M18 10.5C18 14.6421 14.6421 18 10.5 18C6.35786 18 3 14.6421 3 10.5C3 6.35786 6.35786 3 10.5 3C14.6421 3 18 6.35786 18 10.5Z"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      ></path></svg
-    >
-  </IconButton>
+  <!-- 語は Enter で条件に入れる（虫めがねのボタンは置かない。ヘッダーの「探す」と紛れた）。 -->
   <!-- 本文も対象にするかの切り替え。絵（クリップボード）では意味が伝わらなかったので、
        「本文」と書いたオン・オフのボタンにする。オンは面と強調の色で示す。 -->
   <button
@@ -263,13 +240,22 @@
 </div>
 
 <style>
+  /* 対象（全文・タグ）は欄の中の小さな切り替え。箱にすると入力欄の中にもう 1 つ欄が
+     あるように見えた。 */
   .SearchMode {
-    color: var(--fg-default);
-    background: var(--canvas-default);
-    border: 1px solid var(--border-muted);
-    border-radius: var(--shape-sm);
+    flex: 0 0 auto;
     height: 1.5rem;
+    padding: 0 var(--sp1);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
     font: inherit;
+    font-size: var(--font-label-sm);
+    cursor: pointer;
+  }
+  .SearchMode:hover {
+    background-color: var(--hover-bg);
   }
   .SearchBoxRoot {
     width: clamp(6.75rem, 100%, 16.5rem);

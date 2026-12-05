@@ -1,7 +1,7 @@
 <script>
   import { showQuickCapture } from "@stores/ui";
   import { workspaceNavigation } from "@features/workspace/application/workspace";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import IconButton from "@lib/primitives/IconButton.svelte";
   import SettingsModal from "@features/settings/components/SettingsModal.svelte";
   import HelpModal from "@features/help/components/HelpModal.svelte";
@@ -42,6 +42,15 @@
   /** @type {Props} */
   let { title = "Task Manage" } = $props();
   let searchInputEl = $state();
+  // 画面内を検索は、ふだんは出さない（「探す」と虫めがねが 2 つ並んでいた）。Ctrl+F で開き、
+  // 語が空のまま欄を離れるか Esc で閉じる。
+  let findOpen = $state(false);
+  async function openFind() {
+    findOpen = true;
+    await tick();
+    searchInputEl?.focus();
+    searchInputEl?.select();
+  }
   let queryText = $state("");
   let isMaximized = $state(false);
   let showSettings = $state(false);
@@ -85,6 +94,7 @@
     if (e.key === "Escape") {
       applyQuery("");
       e.currentTarget.blur();
+      findOpen = false;
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (e.shiftKey) prevMatch();
@@ -110,8 +120,7 @@
     if (isInMarkdownEditor(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key === "f") {
       e.preventDefault();
-      searchInputEl?.focus();
-      searchInputEl?.select();
+      void openFind();
     }
     if (e.key === "F3" || ((e.ctrlKey || e.metaKey) && e.key === "g")) {
       // Browser-style "find next" shortcut.
@@ -300,13 +309,19 @@
   </h1>
 
   <!-- Page-search: highlight matches on screen only; does NOT filter rows. -->
-  <!-- 一覧の絞り込み（行を減らす）と並ぶので、こちらは色を付けるだけだと
-       文言とツールチップではっきりさせる。 -->
-  <!-- ふだんは小さく、入力中・語があるときだけ広げる。「探す」（窓で探して開く）と
-       並ぶので、こちらは「画面内を検索」と書いて役割を分ける。 -->
+  <!-- 画面内検索は Ctrl+F で開くときだけ出す。常に出すと「探す」と虫眼鏡が 2 つ並び、
+       どちらを使うか迷わせた。語が残っている間は出したままにする。 -->
   <label
     class="SearchField"
     class:Expanded={queryText}
+    class:Closed={!findOpen && !queryText}
+    onfocusout={(event) => {
+      if (
+        !queryText &&
+        !event.currentTarget.contains(/** @type {Node | null} */ (event.relatedTarget))
+      )
+        findOpen = false;
+    }}
     aria-label="画面内を検索"
     title="画面内を検索（Ctrl+F）"
     data-page-search-skip
@@ -389,8 +404,6 @@
           />
         </svg>
       </button>
-    {:else}
-      <span class="SearchShortcut" aria-hidden="true">Ctrl+F</span>
     {/if}
   </label>
   {#if $workspaceNavigation}
@@ -807,6 +820,9 @@
       border-color 0.12s ease;
     cursor: text;
   }
+  .SearchField.Closed {
+    display: none;
+  }
   .SearchField:hover {
     background-color: var(--on-theme-surface-hover);
   }
@@ -848,18 +864,6 @@
   }
   .SearchInput::-webkit-search-cancel-button {
     appearance: none;
-  }
-  .SearchShortcut {
-    font-size: var(--font-label-sm);
-    color: var(--fg-muted);
-    padding: 1px var(--sp1);
-    border: 1px solid var(--on-theme-surface-hover);
-    border-radius: var(--shape-xs);
-    font-family: "Consolas", "Courier New", monospace;
-    flex-shrink: 0;
-  }
-  .SearchField:focus-within .SearchShortcut {
-    display: none;
   }
   .SearchCount {
     flex-shrink: 0;
@@ -1201,9 +1205,6 @@
     }
     .SearchField {
       max-width: 10.5rem;
-    }
-    .SearchShortcut {
-      display: none;
     }
   }
   @media (max-width: 880px) {

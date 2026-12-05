@@ -42,16 +42,7 @@
     isEmptyMemoContent,
     normalizeMemoFormat,
   } from "@features/memos/utils/memo_utils";
-  import {
-    getNode,
-    getParent,
-    areAllSiblings,
-    isContiguousSiblingBlock,
-    isNodeEffectivelyArchived,
-    canIndentNode,
-    getNodeByPath,
-    parentPathOf,
-  } from "@features/tasks/utils/tree_control";
+  import { getNode, isNodeEffectivelyArchived } from "@features/tasks/utils/tree_control";
   import {
     can_undo_graph as canUndoGraph,
     can_redo_graph as canRedoGraph,
@@ -384,20 +375,9 @@
     return application.archive(undefined, false);
   }
 
-  // ツールバーとメニューの移動。複数選択なら選択全体を、いま操作している行の
-  // 経路を基準に動かす（application が決める）。
-  const moveSelection = (direction) => (e) => {
-    e?.stopPropagation?.();
-    return application.move(direction);
-  };
-  const handleMoveUp = moveSelection("up");
-  const handleMoveDown = moveSelection("down");
-  const handleIndent = moveSelection("indent");
-  const handleOutdent = moveSelection("outdent");
   const handleExpandAll = () => closed_row_paths.expandAll();
   const handleCollapseAll = () => closed_row_paths.collapseAll();
 
-  // Both row densities share one toolbar; secondary actions live in its menu.
   const isCompact = true;
   let showOverflowMenu = $state(false);
   let treeComponent = $state();
@@ -508,46 +488,6 @@
   // Reactive bulk-capability flags for the toolbar buttons.
   let selectionSize = $derived($selected_ids.size);
   let isMultiSelect = $derived(selectionSize > 1);
-  // 一括操作の基準の親は、ツリーでいま操作している行の親。
-  let bulkParentPath = $derived(parentPathOf($active_row_path ?? ""));
-  /**
-   * いま操作している行の親。多親ノードは同じ id の行が複数あるので、
-   * ボタンの活性判定も「最初に見つかった親」ではなく見ている行の側で見る
-   * （実際の移動・インデントは経路で動くので、ここがずれると見た目と
-   * 動作が食い違う）。
-   */
-  let activeParentNode = $derived(getNodeByPath($tree_data?.data, bulkParentPath));
-  // `$:` で作る。ふつうの関数にすると、これを呼ぶ側の `$:` が
-  // `activeParentNode` を依存として拾わず、行を移っても活性判定が
-  // 更新されないままになる。
-  let parentForRow = $derived(
-    (id) =>
-      (activeParentNode?.children?.some((child) => child.id === id)
-        ? activeParentNode
-        : undefined) ?? ($tree_data?.data ? getParent(id, $tree_data.data) : undefined)
-  );
-  /** 祖父。アウトデント可否に使う。ここも見ている行の側から辿る。 */
-  let grandParentForRow = $derived(
-    (parentId) =>
-      getNodeByPath($tree_data?.data, parentPathOf(bulkParentPath)) ??
-      ($tree_data?.data ? getParent(parentId, $tree_data.data) : undefined)
-  );
-  let canMultiSiblingMove = $derived(
-    isMultiSelect && isContiguousSiblingBlock($tree_data?.data, $selected_ids, bulkParentPath)
-  );
-  let canMultiTreeOp = $derived(
-    isMultiSelect && areAllSiblings($tree_data?.data, $selected_ids, bulkParentPath)
-  );
-  let canMultiOutdent = $derived(
-    (() => {
-      if (!canMultiTreeOp || !$tree_data?.data) return false;
-      const anyId = $selected_ids.values().next().value;
-      if (!anyId) return false;
-      const parent = parentForRow(anyId);
-      if (!parent) return false;
-      return !!grandParentForRow(parent.id);
-    })()
-  );
   // 選択中の anchor が archived かどうか（toolbar のアイコン切替に使う）
   let anchorIsArchived = $derived(
     (() => {
@@ -580,39 +520,6 @@
       return "いま開いている範囲のいちばん上は移動・アーカイブできません";
     return "";
   });
-  let selectionTreeCapabilities = $derived(
-    (() => {
-      const unavailable = { moveUp: false, moveDown: false, indent: false, outdent: false };
-      if (!$tree_data?.data || !$table_selected_id || anchorIsArchived || anchorIsRoot) {
-        return unavailable;
-      }
-
-      const ids = isMultiSelect ? $selected_ids : new Set([$table_selected_id]);
-      if (!areAllSiblings($tree_data.data, ids, bulkParentPath)) return unavailable;
-
-      const anyId = ids.values().next().value;
-      if (!anyId) return unavailable;
-      const parent = parentForRow(anyId);
-      if (!parent) return unavailable;
-
-      const indices = parent.children
-        .map((child, index) => (ids.has(child.id) ? index : -1))
-        .filter((index) => index >= 0);
-      if (indices.length !== ids.size) return unavailable;
-
-      const first = Math.min(...indices);
-      const last = Math.max(...indices);
-      const contiguous =
-        !isMultiSelect || isContiguousSiblingBlock($tree_data.data, ids, bulkParentPath);
-      return {
-        moveUp: contiguous && first > 0,
-        moveDown: contiguous && last < parent.children.length - 1,
-        // 直前の兄弟が自分の子孫なら循環するので、そこへは入れられない。
-        indent: first > 0 && canIndentNode(anyId, $tree_data.data, `${bulkParentPath}/${anyId}`),
-        outdent: !!grandParentForRow(parent.id),
-      };
-    })()
-  );
   $effect.pre(() => {
     const narrow = viewportWidth > 0 && viewportWidth < NARROW_LAYOUT_WIDTH;
     if (narrow && !narrowLayoutApplied) {
@@ -984,109 +891,8 @@
                 </div>
                 <span class="TbSep" aria-hidden="true"></span>
 
-                <!-- Moving tasks is a primary editing action in both density modes.
-                   Compact keeps these icon buttons visible instead of requiring
-                   the overflow menu for every reorder. At very narrow widths CSS
-                   leaves up/down visible and lets indent/outdent remain available
-                   from the overflow menu. -->
-                <div class="TbGroup" class:TbCompactTreeActions={isCompact}>
-                  <IconButton
-                    tooltipContent={isMultiSelect
-                      ? canMultiSiblingMove
-                        ? `${selectionSize}件 上に移動`
-                        : "同じ親の連続した兄弟のみ移動できます"
-                      : protectedReason || "上に移動 (Alt+↑)"}
-                    ariaLabel={isMultiSelect ? `${selectionSize}件 上に移動` : "上に移動"}
-                    variant="text"
-                    normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={!selectionTreeCapabilities.moveUp}
-                    onclick={handleMoveUp}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path
-                        d="M12 19V5M5 12L12 5L19 12"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </IconButton>
-                  <IconButton
-                    tooltipContent={isMultiSelect
-                      ? canMultiSiblingMove
-                        ? `${selectionSize}件 下に移動`
-                        : "同じ親の連続した兄弟のみ移動できます"
-                      : protectedReason || "下に移動 (Alt+↓)"}
-                    ariaLabel={isMultiSelect ? `${selectionSize}件 下に移動` : "下に移動"}
-                    variant="text"
-                    normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={!selectionTreeCapabilities.moveDown}
-                    onclick={handleMoveDown}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path
-                        d="M12 5V19M5 12L12 19L19 12"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </IconButton>
-                  <IconButton
-                    tooltipContent={isMultiSelect
-                      ? canMultiTreeOp && canMultiOutdent
-                        ? `${selectionSize}件 アウトデント`
-                        : canMultiTreeOp
-                          ? "これ以上アウトデントできません"
-                          : "同じ親の兄弟のみアウトデントできます"
-                      : protectedReason || "アウトデント (Shift+Tab)"}
-                    ariaLabel={isMultiSelect ? `${selectionSize}件 アウトデント` : "アウトデント"}
-                    variant="text"
-                    normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={!selectionTreeCapabilities.outdent}
-                    onclick={handleOutdent}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path
-                        d="M21 4H10M21 12H10M21 20H10M7 8L3 12L7 16"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </IconButton>
-                  <IconButton
-                    tooltipContent={isMultiSelect
-                      ? canMultiTreeOp
-                        ? `${selectionSize}件 インデント`
-                        : "同じ親の兄弟のみインデントできます"
-                      : protectedReason || "インデント (Tab)"}
-                    ariaLabel={isMultiSelect ? `${selectionSize}件 インデント` : "インデント"}
-                    variant="text"
-                    normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={!selectionTreeCapabilities.indent}
-                    onclick={handleIndent}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path
-                        d="M3 4H14M3 12H14M3 20H14M17 8L21 12L17 16"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </IconButton>
-                </div>
-                <span class="TbSep" aria-hidden="true"></span>
-
+                <!-- 並べ替え（上へ・下へ・インデント・アウトデント）はツールバーに置かない。
+                     行のメニュー・キー（Alt+↑↓・Tab・Shift+Tab）・ドラッグで足りる。 -->
                 {#if !isCompact}
                   <!-- Expand / Collapse -->
                   <div class="TbGroup">

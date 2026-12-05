@@ -338,18 +338,24 @@
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           const element = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
-          if (element) centerOn(element);
+          if (element && !inView(element)) centerOn(element);
         })
       );
     });
   });
+  /** 要素がマップの視野にすっかり入っているか。 */
+  function inView(element) {
+    const a = canvas.getBoundingClientRect();
+    const b = element.getBoundingClientRect();
+    return b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom;
+  }
   function centerOn(element) {
     const a = canvas.getBoundingClientRect();
     const b = element.getBoundingClientRect();
     canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
     canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
   }
-  /** 中心を置き直すとき、代わりに視野の真ん中へ置くノード（一覧から切り替えた直後）。 */
+  /** 一覧から切り替えた直後に見せるノード。木をふつうに置いて、見えなければ真ん中へ寄せる。 */
   let showOnCenter = null;
   function flash(element) {
     element.classList.remove("Flash");
@@ -904,29 +910,33 @@
     tick().then(() => {
       const shown =
         showOnCenter && canvas?.querySelector(`.Node:not(.Stub)[data-node-id="${showOnCenter}"]`);
+      if (shown) showOnCenter = null;
+      placeRoot();
+      // 見せたいノードは、木をふつうに置いたあとで視野に入っていなければ真ん中へ。
+      // いきなりそのノードを真ん中にすると、木全体が収まるときでも中心が端で切れた。
       if (shown) {
-        showOnCenter = null;
-        centerOn(shown);
+        if (!inView(shown)) centerOn(shown);
         flash(shown);
-        return;
       }
-      const root = canvas?.querySelector('[data-key="root"]');
-      if (!root) return;
-      const a = canvas.getBoundingClientRect();
-      const b = root.getBoundingClientRect();
-      if ($map_layout === "right") {
-        // 右だけ: 全体が視野に収まるなら、木全体を真ん中に（左に寄せると右が空く）。
-        // 収まらないときは、中心を左端寄りに置く。
-        let right = b.right;
-        for (const node of canvas.querySelectorAll(".Node")) {
-          right = Math.max(right, node.getBoundingClientRect().right);
-        }
-        const width = right - b.left;
-        if (width + 48 <= a.width) canvas.scrollLeft += b.left + width / 2 - (a.left + a.width / 2);
-        else canvas.scrollLeft += b.left - (a.left + 24);
-      } else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
-      canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
     });
+  }
+  function placeRoot() {
+    const root = canvas?.querySelector('[data-key="root"]');
+    if (!root) return;
+    const a = canvas.getBoundingClientRect();
+    const b = root.getBoundingClientRect();
+    if ($map_layout === "right") {
+      // 右だけ: 全体が視野に収まるなら、木全体を真ん中に（左に寄せると右が空く）。
+      // 収まらないときは、中心を左端寄りに置く。
+      let right = b.right;
+      for (const node of canvas.querySelectorAll(".Node")) {
+        right = Math.max(right, node.getBoundingClientRect().right);
+      }
+      const width = right - b.left;
+      if (width + 48 <= a.width) canvas.scrollLeft += b.left + width / 2 - (a.left + a.width / 2);
+      else canvas.scrollLeft += b.left - (a.left + 24);
+    } else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+    canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
   }
   $effect(() => {
     const id = rootId;
@@ -1220,15 +1230,17 @@
         }}
       />
     </label>
+    <!-- 凡例は色の点だけ（名前はツールチップとヘルプ）。4 つの語が並んでうるさかった。 -->
     <div class="Legend" role="group" aria-label="状態で絞る">
       {#each SEGMENTS as segment (segment.key)}
         <button
           type="button"
           class="LegendItem"
           aria-pressed={statuses.has(segment.key) ? "true" : "false"}
+          aria-label={segment.label}
           use:tooltip={tip(`${segment.label}で絞る`)}
           onclick={() => toggleStatus(segment.key)}
-          ><span class="Swatch" data-segment={segment.key}></span>{segment.label}</button
+          ><span class="Swatch" data-segment={segment.key}></span></button
         >
       {/each}
       {#if filtering}
@@ -1587,9 +1599,10 @@
   .LegendItem {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    min-width: calc(var(--tap-min) - 6px);
     min-height: calc(var(--tap-min) - 6px);
-    padding: 0 var(--sp1);
+    padding: 0;
     border: 1px solid transparent;
     border-radius: 999px;
     background: transparent;

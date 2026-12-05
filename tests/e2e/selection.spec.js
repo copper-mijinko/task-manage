@@ -1,7 +1,16 @@
 // 複数選択と一括操作。ヘッダの全選択・範囲選択・一括の状態/日付/コピー/
 // 移動と、アーカイブ済みを含む選択の削除を組み合わせて通す。
 import { test, expect } from "@playwright/test";
-import { childrenOf, createWorkspace, graphOf, overflow, row, run, select } from "./support.js";
+import {
+  childrenOf,
+  createWorkspace,
+  graphOf,
+  overflow,
+  row,
+  rowMenu,
+  run,
+  select,
+} from "./support.js";
 
 const bulkBar = (page) => page.getByRole("toolbar", { name: "一括操作" });
 
@@ -55,7 +64,8 @@ test("range selection drives bulk status, dates, move and copy, and one undo rev
     // 上の 2 行だけ選び直して、まとめて 1 つ下へ。
     await select(page, "root/work/spec");
     await select(page, "root/work/build", ["Shift"]);
-    await page.getByRole("button", { name: "2件 下に移動", exact: true }).click();
+    // 並べ替えはツールバーに置かない。選んだ行の「…」から、まとめて動かす。
+    await rowMenu(page, "root/work/spec", "2件 下に移動");
     await expect.poll(() => childrenOf(app, "work")).toEqual(["Release", "Spec", "Build"]);
 
     // まとめてコピーして、別のプロジェクトへ貼る。
