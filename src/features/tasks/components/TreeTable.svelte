@@ -18,7 +18,6 @@
   import { tag_index } from "@features/memos/stores/tags";
   import ArchiveScopeDialog from "@features/tasks/components/ArchiveScopeDialog.svelte";
   import Modal from "@lib/primitives/Modal.svelte";
-  import Button from "@lib/primitives/Button.svelte";
   import Dialog from "@lib/primitives/Dialog.svelte";
   import {
     table_selected_id,
@@ -84,7 +83,7 @@
 
   let table_root = $state(); // Bind
   let headerComponent = $state();
-  /** ツールバーの「…」メニュー、またはクリックイベントから開かれる。 */
+  /** ツールバーの右端の「列の設定」から開かれる。 */
   export function openColumns(anchor) {
     headerComponent?.openPanel(anchor);
   }
@@ -1608,7 +1607,6 @@
   <TreeTableHeader
     bind:this={headerComponent}
     oncolumnwidth={handleColumnWidth}
-    oncolumnsettings={(event) => headerComponent?.openPanel(event)}
     headers={visibleHeaders}
     {allHeaders}
     {selectedCount}
@@ -1816,20 +1814,22 @@
   <div class="DropChoice">
     <h2>ドロップ操作</h2>
     <p>選択した {pendingDrop?.draggedIds.length ?? 0} 件をどう配置しますか？</p>
-    <div class="DropActions">
-      <Button
-        content="キャンセル"
-        variant="text"
+    <div class="ui-dialog-actions">
+      <button
+        type="button"
+        class="ui-action"
         disabled={dropBusy}
-        onclick={() => (pendingDrop = null)}
-      />
-      <Button
-        content="子孫もコピー"
-        variant="outlined"
+        onclick={() => (pendingDrop = null)}>キャンセル</button
+      >
+      <button type="button" class="ui-action" disabled={dropBusy} onclick={() => finishDrop("copy")}
+        >子孫もコピー</button
+      >
+      <button
+        type="button"
+        class="ui-action primary"
         disabled={dropBusy}
-        onclick={() => finishDrop("copy")}
-      />
-      <Button content="移動" disabled={dropBusy} onclick={() => finishDrop("move")} />
+        onclick={() => finishDrop("move")}>移動</button
+      >
     </div>
   </div>
 </Modal>
@@ -1882,13 +1882,8 @@
   }
   .DropChoice h2 {
     margin: 0;
+    padding-right: var(--modal-close-space);
     font-size: var(--font-title-md);
-  }
-  .DropActions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp2);
-    justify-content: flex-end;
   }
   .TableRoot {
     display: flex;

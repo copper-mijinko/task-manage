@@ -6,20 +6,6 @@ import { renderWithApplicationStub } from "../helpers/application_stub";
 const headers = [{ name: "name" }, { name: "status" }];
 
 describe("TreeTableHeader", () => {
-  // 列の設定は、見出しの右端のボタンからも開ける。
-  test("the column settings button at the right end of the header asks to open the settings", async () => {
-    const oncolumnsettings = vi.fn();
-    renderWithApplicationStub(TreeTableHeader, {
-      headers,
-      allHeaders: headers,
-      selectableCount: 0,
-      selectedCount: 0,
-      oncolumnsettings,
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "列の設定" }));
-    expect(oncolumnsettings).toHaveBeenCalledTimes(1);
-  });
-
   test("the header checkbox selects every row, then clears the selection", async () => {
     const onselectall = vi.fn();
     const onclearselection = vi.fn();

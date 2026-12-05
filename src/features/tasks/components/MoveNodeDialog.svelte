@@ -79,7 +79,7 @@
         {#each recent as place (place.id)}
           <button
             type="button"
-            class="RecentPlace"
+            class="ui-chip RecentPlace"
             disabled={busy}
             title={place.path ? `${place.path} / ${place.name}` : place.name}
             onclick={() => moveToRecent(place.id)}>{place.name}</button
@@ -94,15 +94,19 @@
       disabled={busy}
       onchange={({ id }) => (target = id)}
     />
-    <div class="Actions">
+    <div class="Actions ui-dialog-actions">
       {#if canDetach}
-        <button type="button" class="Secondary" disabled={busy} onclick={detach}
+        <button type="button" class="ui-action" disabled={busy} onclick={detach}
           >この配置を外す</button
         >
       {/if}
       <span class="Spacer"></span>
-      <button type="button" disabled={busy} onclick={() => onclose?.()}>キャンセル</button>
-      <button type="button" class="Primary" disabled={busy || !target} onclick={move}>移動</button>
+      <button type="button" class="ui-action" disabled={busy} onclick={() => onclose?.()}
+        >キャンセル</button
+      >
+      <button type="button" class="ui-action primary" disabled={busy || !target} onclick={move}
+        >移動</button
+      >
     </div>
   </div>
 </Modal>
@@ -116,6 +120,7 @@
   }
   h2 {
     margin: 0;
+    padding-right: var(--modal-close-space);
     font-size: var(--font-title-md);
     overflow-wrap: anywhere;
   }
@@ -135,36 +140,7 @@
     font-size: var(--font-label-md);
     color: color-mix(in srgb, var(--theme-color-Sub-main) 75%, transparent);
   }
-  button.RecentPlace {
-    max-width: 12rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .Actions {
-    display: flex;
-    align-items: center;
-    gap: var(--sp2);
-  }
   .Spacer {
     flex: 1;
-  }
-  button {
-    min-height: var(--tap-min);
-    padding: 0 var(--sp3);
-    border: 1px solid var(--theme-color-Sub-dark);
-    border-radius: var(--shape-xs);
-    background: var(--theme-color-Main-light);
-    color: var(--theme-color-Sub-light);
-    cursor: pointer;
-  }
-  button.Primary {
-    border-color: var(--theme-color-Primary-main);
-    background: var(--theme-color-Primary-main);
-    color: var(--theme-color-Main-main);
-  }
-  button:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
 </style>

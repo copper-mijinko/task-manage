@@ -54,7 +54,7 @@
   {#if loading && !bodies}
     <p class="Muted">本文を読み込んでいます…</p>
   {:else if !backlinks.length}
-    <p class="Muted">このノードを本文の [[…]] で指しているノードはありません</p>
+    <p class="Muted">なし</p>
   {:else}
     <ul>
       {#each backlinks as link (link.id)}

@@ -92,7 +92,7 @@ test("deleting a mixed selection archives active rows and permanently deletes ar
     await expect.poll(() => graphOf(app).nodes.build.archived).toBe(true);
 
     await select(page, "root/work/build");
-    await page.getByRole("button", { name: "アーカイブから復元", exact: true }).click();
+    await page.getByRole("button", { name: "復元", exact: true }).click();
     await expect.poll(() => graphOf(app).nodes.build.archived).toBeFalsy();
     await overflow(page, "アーカイブ済みを表示", "menuitemcheckbox");
     await expect(row(page, "root/work/build")).toBeVisible();

@@ -23,14 +23,30 @@ describe("TaskMenu", () => {
           disabled: true,
           disabledReason: "Inbox は移動できません",
         },
-        { title: "コピー先を指定", action: "copy" },
+        { title: "別の場所にコピー…", action: "copy" },
       ],
     });
     expect(screen.getByRole("menuitem", { name: "移動…" })).toHaveAttribute(
       "title",
       "Inbox は移動できません"
     );
-    expect(screen.getByRole("menuitem", { name: "コピー先を指定" })).not.toHaveAttribute("title");
+    expect(screen.getByRole("menuitem", { name: "別の場所にコピー…" })).not.toHaveAttribute(
+      "title"
+    );
+  });
+
+  // 赤は元に戻せない操作だけ（完全に削除）。アーカイブは赤くしない。
+  test("only the irreversible item is marked as danger", () => {
+    render(TaskMenu, {
+      show: true,
+      position: { x: 0, y: 0, position: "right" },
+      menuItems: [
+        { title: "アーカイブ", action: "archive" },
+        { title: "完全に削除", action: "delete", danger: true },
+      ],
+    });
+    expect(screen.getByRole("menuitem", { name: "完全に削除" })).toHaveClass("danger");
+    expect(screen.getByRole("menuitem", { name: "アーカイブ" })).not.toHaveClass("danger");
   });
 
   test("closes with Escape", async () => {

@@ -232,7 +232,7 @@ body {
 }
 
 a {
-  color: var(--theme-color-Primary-main, #1976d2);
+  color: var(--theme-color-Primary-main);
   text-decoration: none;
 }
 
@@ -241,7 +241,7 @@ a:hover {
 }
 
 a:visited {
-  color: var(--theme-color-Primary-dark, #1565c0);
+  color: var(--theme-color-Primary-dark);
 }
 
 label {
@@ -378,19 +378,30 @@ button:not(:disabled):active,
    apply visible styling to those ranges without touching the DOM,
    so Quill, Markdown preview, the tree, etc. all light up.
    ============================================================ */
+/* 色はパレットから取る（Warning）。いまの一致は濃く塗り、文字は黒にして読めるようにする。 */
 ::highlight(page-search) {
-  background-color: color-mix(in srgb, #f5c518 55%, transparent);
+  background-color: color-mix(in srgb, var(--theme-color-Warning-main) 45%, transparent);
   color: inherit;
 }
 ::highlight(page-search-current) {
-  background-color: color-mix(in srgb, #ff8a3d 80%, transparent);
-  color: #1f1f1f;
+  background-color: var(--theme-color-Warning-main);
+  color: var(--theme-color-Black-main);
 }
 
 :where(button, input, select, textarea, a, [tabindex]):focus-visible {
   outline: 2px solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
 }
+/*
+ * ボタンの作りは性質ごとに 1 つずつ（決まり H。docs/ui-review-checklist.md）。
+ * - .ui-action          ダイアログ・フォームの操作。控えめな枠（キャンセル・副の操作）。
+ *                       ダイアログの下の並びは .ui-dialog-actions に入れる
+ * - .ui-action.primary  そのダイアログの主の操作。Primary.text の塗りに Main.main の文字
+ * - .ui-action.danger   元に戻せない操作の確定（完全に削除など）。Error.text の塗り
+ * - .ui-chip            押せる候補（最近の置き場所など）。枠の細い丸い小さな札
+ * 塗りは「押せる主の操作」だけに使う。状態（選択中・オン）は SegmentedControl などの
+ * 部品の側で出す。ヘッダーの帯の上のボタンは帯の色（--on-theme-*）で別に作る。
+ */
 .ui-action {
   color: var(--fg-default);
   /* background の一括指定は使わない(押下の層 --pressed-layer を消してしまう)。 */
@@ -401,17 +412,64 @@ button:not(:disabled):active,
   font: inherit;
   cursor: pointer;
 }
+/* ダイアログの下の操作の並び（右寄せ。主の操作をいちばん右に置く）。 */
+.ui-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp2);
+}
+.ui-dialog-actions .ui-action {
+  min-height: var(--tap-min);
+  padding: 0 var(--sp3);
+}
 /* 無効なボタンがホバーで明るくなると、薄いだけで押せるように見えてしまう。 */
 .ui-action:hover:not(:disabled) {
   background-color: var(--hover-bg);
 }
-.ui-action:disabled {
+.ui-action:focus-visible,
+.ui-chip:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+.ui-action:disabled,
+.ui-chip:disabled {
   opacity: 0.55;
   cursor: default;
 }
 .ui-action.primary {
-  background-color: var(--accent-emphasis);
-  color: var(--accent-on-emphasis);
+  border-color: var(--theme-color-Primary-text);
+  background-color: var(--theme-color-Primary-text);
+  color: var(--theme-color-Main-main);
+}
+.ui-action.danger {
+  border-color: var(--theme-color-Error-text);
+  background-color: var(--theme-color-Error-text);
+  color: var(--theme-color-Main-main);
+}
+.ui-action.primary:hover:not(:disabled),
+.ui-action.danger:hover:not(:disabled) {
+  background-image: linear-gradient(var(--hover-bg), var(--hover-bg));
+}
+.ui-chip {
+  max-width: 12rem;
+  min-height: var(--tap-min);
+  overflow: hidden;
+  padding: 0 var(--sp2);
+  border: 1px solid var(--border-muted);
+  border-radius: 999px;
+  background-color: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--font-label-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-chip:hover:not(:disabled) {
+  background-color: var(--hover-bg);
+  color: var(--fg-default);
 }
 
 /* 幅が足りないときにラベルを視覚的にだけ隠す。display:none と違い、

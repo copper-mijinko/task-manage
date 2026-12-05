@@ -38,12 +38,18 @@
   let barEl = $state();
   let barPlacement = $state("");
   function placeBar() {
-    const area = barEl?.closest?.(".TreeAndGantt")?.getBoundingClientRect?.();
+    const areaEl = barEl?.closest?.(".TreeAndGantt");
+    const area = areaEl?.getBoundingClientRect?.();
     if (!area || !area.width) {
       barPlacement = "";
       return;
     }
-    barPlacement = `left: ${area.left + area.width / 2}px; max-width: ${Math.max(0, area.width - 16)}px;`;
+    // 一覧の下端の「完了・キャンセル N 件を非表示」の帯には重ねない（その上に浮かべる）。
+    // 重ねると「表示する」が押せず、隠していることにも気づけなかった。
+    const footer = areaEl.querySelector?.(".SettledFooter")?.getBoundingClientRect?.();
+    const floor = footer?.height ? footer.top : Math.min(area.bottom, window.innerHeight);
+    const bottom = Math.max(0, window.innerHeight - floor) + 8;
+    barPlacement = `left: ${area.left + area.width / 2}px; max-width: ${Math.max(0, area.width - 16)}px; bottom: ${bottom}px;`;
   }
   $effect(() => {
     if (!barEl) return;
@@ -52,9 +58,25 @@
     const observer =
       typeof ResizeObserver === "function" && area ? new ResizeObserver(placeBar) : null;
     observer?.observe(area);
+    // 帯は出たり消えたりする（完了を表示・隠す）ので、一覧の直下の出入りでも置き直す
+    // （1 フレームに 1 回まで）。
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        placeBar();
+      });
+    };
+    const list = area?.querySelector(".TableRoot");
+    const mutations =
+      typeof MutationObserver === "function" && list ? new MutationObserver(schedule) : null;
+    mutations?.observe(list, { childList: true });
     window.addEventListener("resize", placeBar);
     return () => {
       observer?.disconnect();
+      mutations?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
       window.removeEventListener("resize", placeBar);
     };
   });

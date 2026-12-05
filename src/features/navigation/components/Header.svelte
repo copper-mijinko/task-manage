@@ -3,7 +3,6 @@
   import { workspaceNavigation } from "@features/workspace/application/workspace";
   import { onMount } from "svelte";
   import IconButton from "@lib/primitives/IconButton.svelte";
-  import ToggleSwitch from "@lib/primitives/ToggleSwitch.svelte";
   import SettingsModal from "@features/settings/components/SettingsModal.svelte";
   import HelpModal from "@features/help/components/HelpModal.svelte";
   import {
@@ -527,22 +526,31 @@
       >
     </div>
 
-    <div class="ToggleSwitchContainer">
-      <ToggleSwitch
-        left={"Dark"}
-        right={"Light"}
-        leftColor="var(--theme-color-Black-main)"
-        rightColor="var(--theme-color-White-main)"
-        leftTextColor="var(--fg-muted)"
-        rightTextColor="var(--fg-muted)"
-        leftColorBack="var(--on-theme-surface-active)"
-        rightColorBack="var(--on-theme-surface-active)"
-        checked={$theme == "light"}
-        onclick={() => {
-          $theme = $theme == "dark" ? "light" : "dark";
-        }}
-      />
-    </div>
+    <!-- テーマの切り替え。「Dark / Light」の英字の代わりに、いまのテーマを月・太陽の
+         アイコンで出す（押すともう一方へ）。設定の ⚙ と同じ作りのボタン。 -->
+    <button
+      type="button"
+      class="SettingsBtn ThemeBtn"
+      role="switch"
+      aria-checked={$theme == "light" ? "true" : "false"}
+      aria-label="ライトテーマ"
+      title={$theme == "light" ? "ライトテーマ（押すとダーク）" : "ダークテーマ（押すとライト）"}
+      onclick={() => {
+        $theme = $theme == "dark" ? "light" : "dark";
+      }}
+    >
+      {#if $theme == "light"}
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><circle cx="12" cy="12" r="4" /><path
+            d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+          /></svg
+        >
+      {:else}
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /></svg
+        >
+      {/if}
+    </button>
 
     <button
       type="button"
@@ -621,8 +629,8 @@
       <button
         type="button"
         class="WinCtrlBtn Close"
-        aria-label="閉じる"
-        title="閉じる"
+        aria-label="ウィンドウを閉じる"
+        title="ウィンドウを閉じる"
         onclick={handleClose}
       >
         <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -697,8 +705,7 @@
   .Container :global(input),
   .Container :global(label),
   .Container :global(select),
-  .Container :global(textarea),
-  .Container :global(.ToggleSwitchContainer) {
+  .Container :global(textarea) {
     -webkit-app-region: no-drag;
   }
   .Menu {
@@ -1021,15 +1028,6 @@
   .SaveIndicator.error {
     color: var(--on-theme-error-light);
   }
-  .ToggleSwitchContainer {
-    flex-shrink: 0;
-  }
-  .ToggleSwitchContainer :global(> div) {
-    margin: 0;
-  }
-  .ToggleSwitchContainer :global(span) {
-    margin: 0 var(--sp1);
-  }
   .SettingsBtn {
     display: inline-flex;
     align-items: center;
@@ -1056,6 +1054,14 @@
     width: 0.825rem;
     height: 0.825rem;
     fill: none;
+  }
+  .ThemeBtn svg {
+    width: 1rem;
+    height: 1rem;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* Window controls (frameless window) */
@@ -1129,10 +1135,6 @@
   @media (max-width: 800px) {
     .Container {
       gap: var(--sp1);
-    }
-    /* Dark / Light の文字ラベルを落としてスイッチ本体だけ残す。 */
-    .ToggleSwitchContainer :global(span) {
-      display: none;
     }
   }
 </style>

@@ -9,7 +9,7 @@
 
   /**
    * @typedef {Object} Props
-   * @property {any} [menuItems]
+   * @property {any} [menuItems] 項目。`icon` は menu_icons.ts の線のアイコン、`danger` は元に戻せない操作（赤）
    * @property {any} [position]
    * @property {boolean} [show]
    * @property {string} [taskText]
@@ -177,6 +177,7 @@
             <button
               class="task-menu-item"
               class:disabled={item.disabled}
+              class:danger={item.danger}
               class:has-children={item.children?.length > 0}
               disabled={item.disabled}
               role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
@@ -340,13 +341,21 @@
     font-weight: 700;
   }
 
+  /* 線のアイコン（menu_icons.ts）。塗らずに 2px の線で描き、文字と同じ色にする。 */
   .menu-icon {
-    width: 0.7125rem;
-    height: 0.7125rem;
+    width: 1rem;
+    height: 1rem;
     flex-shrink: 0;
-    fill: var(--theme-color-Sub-light);
-    stroke: var(--theme-color-Sub-light);
-    stroke-width: 1.5;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* 元に戻せない操作（完全に削除）だけ赤（決まり H）。 */
+  .task-menu-item.danger {
+    color: var(--theme-color-Error-text);
   }
 
   .submenu-arrow {

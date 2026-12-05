@@ -7,7 +7,6 @@
    * 出現が 2 つ以上あるときだけここで聞く（1 つしかなければ差が無いので出さない）。
    */
   import Modal from "@lib/primitives/Modal.svelte";
-  import Button from "@lib/primitives/Button.svelte";
 
   /**
    * @typedef {Object} Props
@@ -39,10 +38,10 @@
   <div class="ArchiveScope">
     <h2>アーカイブの範囲</h2>
     <p>{message}</p>
-    <div class="ArchiveScopeActions">
-      <Button content="キャンセル" variant="text" onclick={() => oncancel?.()} />
-      <Button content="この場所だけ" variant="outlined" onclick={() => onedge?.()} />
-      <Button content="ノード全体" onclick={() => onnode?.()} />
+    <div class="ArchiveScopeActions ui-dialog-actions">
+      <button type="button" class="ui-action" onclick={() => oncancel?.()}>キャンセル</button>
+      <button type="button" class="ui-action" onclick={() => onedge?.()}>この場所だけ</button>
+      <button type="button" class="ui-action primary" onclick={() => onnode?.()}>ノード全体</button>
     </div>
   </div>
 </Modal>
@@ -55,6 +54,7 @@
   }
   .ArchiveScope h2 {
     margin: 0 0 var(--sp2);
+    padding-right: var(--modal-close-space);
     font-size: var(--font-title-md);
   }
   .ArchiveScope p {
@@ -63,9 +63,6 @@
     line-height: 1.6;
   }
   .ArchiveScopeActions {
-    display: flex;
     flex-wrap: nowrap;
-    gap: var(--sp2);
-    justify-content: flex-end;
   }
 </style>

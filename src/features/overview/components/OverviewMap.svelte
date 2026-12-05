@@ -1,4 +1,6 @@
 <script>
+  import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { getContext, onDestroy, onMount, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import {
@@ -587,10 +589,12 @@
     const isToday = Boolean($records?.[node.id]?.today);
     const protectedNode = application.isProtected?.(node.id);
     const items = [
-      { title: "名前を変更", action: "rename", shortcut: "F2", icon: ICON.rename },
+      { title: "名前を変更", action: "rename", shortcut: "F2", icon: MENU_ICON.rename },
       { type: "separator" },
-      ...(isRoot ? [] : [{ title: "下にノードを追加", action: "addBelow", icon: ICON.add }]),
-      { title: "子ノードを追加", action: "addChild", icon: ICON.child },
+      ...(isRoot
+        ? []
+        : [{ title: "下にノードを追加", action: "addBelow", icon: MENU_ICON.addBelow }]),
+      { title: "子ノードを追加", action: "addChild", icon: MENU_ICON.addChild },
       { type: "separator" },
       ...(isRoot
         ? []
@@ -599,7 +603,7 @@
               title: "中心にする",
               action: "center",
               shortcut: "ダブルクリック",
-              icon: ICON.center,
+              icon: MENU_ICON.center,
             },
           ]),
       ...(protectedNode || isRoot
@@ -608,12 +612,12 @@
             {
               title: isToday ? "今日から外す" : "今日に入れる",
               action: isToday ? "unsetToday" : "setToday",
-              icon: ICON.today,
+              icon: MENU_ICON.today,
             },
-            { title: "ナレッジにも置く", action: "addToKnowledge", icon: ICON.knowledge },
+            { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
           ]),
       ...(node.parentCount > 1 && parentId
-        ? [{ title: "この親から外す", action: "detach", icon: ICON.detach }]
+        ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
         : []),
       ...(protectedNode || isRoot
         ? []
@@ -623,9 +627,9 @@
               title: "アーカイブ",
               action: "archive",
               disabled: archived,
-              icon: ICON.trash,
+              icon: MENU_ICON.archive,
             },
-            { title: "完全に削除", action: "delete", icon: ICON.trash },
+            { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
           ]),
     ];
     menu = {
@@ -743,31 +747,6 @@
         ?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
     );
   });
-  const ICON = {
-    rename: {
-      viewBox: "-4 -4 32 32",
-      path: "M18.111,2.293,9.384,11.021a.977.977,0,0,0-.241.39L8.052,14.684A1,1,0,0,0,9,16a.987.987,0,0,0,.316-.052l3.273-1.091a.977.977,0,0,0,.39-.241l8.728-8.727a1,1,0,0,0,0-1.414L19.525,2.293A1,1,0,0,0,18.111,2.293Z",
-    },
-    add: { viewBox: "0 0 24 24", path: "M12 5V19M5 12H19" },
-    child: { viewBox: "0 0 24 24", path: "M5 5V14H15M11 10L15 14L11 18M19 5V9M17 7H21" },
-    center: {
-      viewBox: "0 0 24 24",
-      path: "M11 2h2v3.1A7 7 0 0 1 18.9 11H22v2h-3.1A7 7 0 0 1 13 18.9V22h-2v-3.1A7 7 0 0 1 5.1 13H2v-2h3.1A7 7 0 0 1 11 5.1V2Zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z",
-    },
-    today: {
-      viewBox: "0 0 24 24",
-      path: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2Z",
-    },
-    knowledge: {
-      viewBox: "0 0 24 24",
-      path: "M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Zm2 2v11a1 1 0 0 0 1 1h7V7a1 1 0 0 0-1-1H7Zm13 1v14H9v-2h9V7h2Z",
-    },
-    detach: { viewBox: "0 0 24 24", path: "M4 11h16v2H4v-2Z" },
-    trash: {
-      viewBox: "0 0 48 48",
-      path: "M13.05 42q-1.25 0-2.125-.875T10.05 39V10.5H8v-3h9.4V6h13.2v1.5H40v3h-2.05V39q0 1.2-.9 2.1-.9.9-2.1.9Zm21.9-31.5h-21.9V39h21.9Zm-16.6 24.2h3V14.75h-3Zm8.3 0h3V14.75h-3Zm-13.6-24.2V39Z",
-    },
-  };
 
   // ── 線をつなぐ・付け替える・外す ──────────────────────────────────
   /**
@@ -1543,12 +1522,18 @@
       style:left={`${confirmation.at.x}px`}
       style:top={`${confirmation.at.y}px`}
     >
+      <CloseButton className="ConfirmClose" onclick={() => (confirmation = null)} />
       <p>{confirmation.message}</p>
-      <div class="ConfirmActions">
-        <button type="button" class="BarButton" bind:this={confirmButton} onclick={confirmConnect}
-          >{confirmation.label}</button
+      <!-- ほかのダイアログと同じ並び: キャンセルが左、主の操作が右（決まり H）。 -->
+      <div class="ui-dialog-actions">
+        <button type="button" class="ui-action" onclick={() => (confirmation = null)}
+          >キャンセル</button
         >
-        <button type="button" class="BarButton" onclick={() => (confirmation = null)}>やめる</button
+        <button
+          type="button"
+          class="ui-action primary"
+          bind:this={confirmButton}
+          onclick={confirmConnect}>{confirmation.label}</button
         >
       </div>
     </div>
@@ -1859,11 +1844,12 @@
   }
   .Confirm p {
     margin: 0 0 var(--sp2);
+    padding-right: var(--tap-min);
   }
-  .ConfirmActions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--sp2);
+  .Confirm :global(.ConfirmClose) {
+    position: absolute;
+    top: var(--sp1);
+    right: var(--sp1);
   }
   .Node.Unmatched {
     opacity: 0.4;
@@ -1877,30 +1863,17 @@
     opacity: 0.8;
   }
   .Badge.Match {
-    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 18%, transparent);
-    color: var(--theme-color-Primary-main);
+    color: var(--theme-color-Primary-text);
   }
   .Swatch {
     width: 10px;
     height: 10px;
     border-radius: 2px;
   }
-  .BarButton {
-    min-height: var(--tap-min);
-    padding: 0 var(--sp2);
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
-    background: transparent;
-    color: var(--fg-default);
-    font: inherit;
-    cursor: pointer;
-  }
-  .BarButton:hover,
   .NodeName:hover,
   .Toggle:hover {
     background-color: var(--hover-bg);
   }
-  .BarButton:focus-visible,
   .NodeName:focus-visible,
   .Toggle:focus-visible {
     outline: 2px solid var(--focus-ring-color);
@@ -2071,14 +2044,24 @@
       transparent
     );
   }
+  /* 名前と「…」を 1 段目に横に並べ、内訳の帯などはその下に全幅で置く。縦の flex
+     だった頃は「…」が名前の下の段に回り、名前の下に「…」が出ていた。 */
   .RootNode {
+    display: inline-grid;
+    grid-template-columns: auto auto;
+    place-items: center center;
+    gap: 4px 2px;
     padding: 6px 14px;
     border: 2px solid var(--border-default);
     border-radius: 999px;
     background-color: var(--canvas-subtle);
     font-weight: 700;
-    flex-direction: column;
-    gap: 4px;
+  }
+  .RootNode > :not(.NodeName, .RenameInput, .MenuButton, .Port) {
+    grid-column: 1 / -1;
+  }
+  .RootNode > .Breakdown {
+    justify-self: stretch;
   }
   .RootNode.Selected {
     border-color: var(--theme-color-Primary-main);
@@ -2134,17 +2117,17 @@
   }
   .Badge {
     flex: none;
-    padding: 0 4px;
-    border-radius: 999px;
+    padding: 0 2px;
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
     font-weight: 400;
     line-height: 1.4;
     white-space: nowrap;
   }
+  /* 押せない印なので塗らない（塗るとボタンに見えた）。色の文字だけにして、
+     色は文字に載せる *-text を使う（コントラストはテストで固定）。 */
   .Badge.Warn {
-    background-color: color-mix(in srgb, var(--theme-color-Warning-main) 18%, transparent);
-    color: var(--theme-color-Warning-main);
+    color: var(--theme-color-Warning-text);
   }
   /* 子孫の状態の内訳（畳んだ枝と根）。 */
   .Breakdown {

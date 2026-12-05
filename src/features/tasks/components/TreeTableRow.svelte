@@ -1026,7 +1026,7 @@
     :global(.menu-button[data-task-menu-trigger]) {
     opacity: 0;
   }
-  /* Inbox の行の「移す…」は、ホバーしたときだけ出す（場所は取らない。キーボードでは
+  /* Inbox の行の「移動…」アイコンは、ホバーしたときだけ出す（場所は取らない。キーボードでは
      メニューの「移動…」）。 */
   .TableRow:not(:hover) :global(.quick-move-button) {
     display: none;

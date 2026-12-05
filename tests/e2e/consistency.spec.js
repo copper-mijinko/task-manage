@@ -341,7 +341,7 @@ test("a node shown under two parents, the Inbox badge and the detail window stay
     await select(page, "root/home/shared");
     const opened = app.electronApp.waitForEvent("window");
     await page.getByRole("button", { name: "ノード詳細の操作" }).click();
-    await page.getByRole("menuitem", { name: "別Windowで開く", exact: true }).click();
+    await page.getByRole("menuitem", { name: "別のウィンドウで開く", exact: true }).click();
     const detailWindow = await opened;
     const other = detailWindow.getByRole("region", { name: "ノード詳細" });
     await overview(other);

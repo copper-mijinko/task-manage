@@ -1,4 +1,5 @@
 <script>
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { getContext, onDestroy } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import { search_view, closeSearchView } from "@features/search/stores/search";
@@ -216,8 +217,10 @@
         class="SaveButton"
         disabled={!query.trim() || alreadySaved}
         title={alreadySaved ? "保存済み" : "この語を保存して、サイドバーからすぐ探せるようにします"}
-        onclick={save}>{alreadySaved ? "保存済み" : "保存"}</button
+        onclick={save}>{alreadySaved ? "保存済みの検索" : "この検索を保存"}</button
       >
+      <!-- ほかのダイアログと同じ右上の ×（決まり H）。 -->
+      <CloseButton onclick={closeSearchView} />
     </div>
     {#if suggestions.length}
       <div class="Suggestions" role="group" aria-label="探す語の候補">
@@ -290,7 +293,6 @@
         <li class="More" bind:this={sentinel} aria-hidden="true">続きを読み込んでいます…</li>
       {/if}
     </ul>
-    <p class="Keys" aria-hidden="true">↑↓ で選ぶ・Enter で開く・Esc で閉じる</p>
   </div>
 </div>
 
@@ -391,13 +393,10 @@
     border-radius: 999px;
     line-height: 1.6;
   }
-  .SuggestionKey,
-  .Keys {
-    color: var(--fg-muted);
-    font-size: var(--font-label-sm);
-  }
   .SuggestionKey {
     margin-left: auto;
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
   }
   .Summary {
     display: flex;
@@ -464,10 +463,5 @@
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
     text-align: center;
-  }
-  .Keys {
-    margin: 0;
-    padding: var(--sp1) var(--sp3);
-    border-top: 1px solid var(--border-muted);
   }
 </style>

@@ -6,6 +6,7 @@
     workspaceNavigation,
   } from "@features/workspace/application/workspace";
   import { modalLayer } from "@lib/actions/modal_layer";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import HelpMark from "@features/help/components/HelpMark.svelte";
 
@@ -155,15 +156,7 @@ primitive (no Card chrome, no padding-aware layout).
         </svg>
         <span>Inboxへ追加</span>
         <HelpMark label="クイック追加の使い方" section="capture" />
-        <button
-          type="button"
-          class="CloseBtn"
-          data-testid="quick-capture-close"
-          onclick={close}
-          aria-label="閉じる"
-        >
-          ✕
-        </button>
+        <CloseButton className="CloseBtn" testid="quick-capture-close" onclick={close} />
       </div>
 
       <input
@@ -189,7 +182,7 @@ primitive (no Card chrome, no padding-aware layout).
             forToday = !forToday;
             // 続けて Enter で足せるよう、入力欄に戻す。
             inputEl?.focus();
-          }}>今日</button
+          }}><span class="TodayCheck" aria-hidden="true">{forToday ? "✓" : ""}</span>今日</button
         >
         {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
       </div>
@@ -253,9 +246,23 @@ primitive (no Card chrome, no padding-aware layout).
     gap: var(--sp2);
     margin-top: var(--sp2);
   }
+  /* オン・オフの切り替え。オンのときは面を塗り、チェックを付ける（淡い色の違いだけでは
+     オンかどうか分からなかった）。塗りは Primary.text、文字は Main.main（塗りの決まり）。 */
+  .TodayToggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .TodayCheck {
+    display: inline-block;
+    width: 0.9em;
+    text-align: center;
+    font-weight: 700;
+  }
   .TodayToggle[aria-pressed="true"] {
-    border-color: var(--theme-color-Primary-main);
-    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 18%, transparent);
+    border-color: var(--theme-color-Primary-text);
+    background-color: var(--theme-color-Primary-text);
+    color: var(--theme-color-Main-main);
   }
   .TagChip {
     padding: 0 var(--sp2);
@@ -289,20 +296,8 @@ primitive (no Card chrome, no padding-aware layout).
     color: var(--theme-color-Primary-main);
     flex-shrink: 0;
   }
-  .CloseBtn {
+  .QuickCaptureHeader :global(.CloseBtn) {
     margin-left: auto;
-    background: transparent;
-    border: none;
-    color: color-mix(in srgb, var(--theme-color-Sub-main) 70%, transparent);
-    font-size: 0.825rem;
-    cursor: pointer;
-    line-height: 1;
-    padding: 0.15rem var(--sp2);
-    border-radius: var(--shape-xs);
-  }
-  .CloseBtn:hover {
-    color: var(--theme-color-Sub-main);
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
   }
   .QuickCaptureInput {
     width: 100%;

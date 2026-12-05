@@ -10,11 +10,11 @@ import {
   graphOf,
   largeNodes,
   nodesNamed,
-  overflow,
   row,
   rowMenu,
   run,
   select,
+  columnSettings,
 } from "./support.js";
 
 const inboxBadge = (page) =>
@@ -58,7 +58,7 @@ test("density and column choices survive a restart", async () => {
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
     await page.getByRole("button", { name: "コンパクト", exact: true }).click();
     await page.keyboard.press("Escape");
-    await overflow(page, "列の設定");
+    await columnSettings(page);
     const dialog = page.getByRole("dialog", { name: "列の設定" });
     await dialog.getByRole("checkbox", { name: "タグ", exact: true }).check();
     await dialog.getByRole("checkbox", { name: "開始日", exact: true }).uncheck();
@@ -238,7 +238,7 @@ test("a project folder put in from outside appears after reloading from the disk
     await page.getByRole("menuitem", { name: "追加・管理…" }).click();
     await page.getByRole("button", { name: "ディスクから読み込み直す", exact: true }).click();
     await expect(page.getByText("ディスクの内容を読み込み直しました。")).toBeVisible();
-    await page.getByRole("button", { name: "閉じる", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(row(page, "root/later")).toBeVisible();
     await expect(row(page, "root/later/later-task")).toBeVisible();
     // 読み直したあとも、元に戻す履歴と編集はそのまま使える。
@@ -364,12 +364,14 @@ test("putting a node into today shows it under today in the daily list, which op
     ).toHaveText("Spec");
     // 日ごとの一覧は開いたまま（今日のものを順に片付けられる）。
     await expect(page.getByRole("region", { name: "日ごと" })).toBeVisible();
-    await page.getByRole("button", { name: "一覧に戻る" }).click();
+    // 一覧へはヘッダーの「日ごと」をもう一度押して戻る（「一覧に戻る」は置かない）。
+    await expect(page.getByRole("button", { name: "一覧に戻る" })).toHaveCount(0);
+    await page.getByRole("button", { name: "日ごと", exact: true }).click();
     await expect(row(page, "root/work/spec")).toBeVisible();
   });
 });
 
-test("sorting the Inbox: quick capture takes #tags and today, rows offer 移す…, and recent places move in one click", async () => {
+test("sorting the Inbox: quick capture takes #tags and today, rows offer a one-click 移動…, and recent places move in one click", async () => {
   await run(createWorkspace(), async (app) => {
     const page = app.window;
     await page.keyboard.press("Control+n");
@@ -385,10 +387,10 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer 移す�
       .toMatchObject({ tags: ["phone", "urgent"], today: expect.stringMatching(/^\d{4}-/) });
     const bobId = nodesNamed(app, "Call Bob")[0].id;
 
-    // Inbox の行には「移す…」がある（メニューを開かなくてよい）。
+    // Inbox の行には「移動…」のアイコンがある（メニューを開かなくてよい）。
     await page.getByRole("button", { name: "Inboxを開く" }).click();
     await row(page, `inbox/${bobId}`).click();
-    await row(page, `inbox/${bobId}`).getByRole("button", { name: "移す…" }).click();
+    await row(page, `inbox/${bobId}`).getByRole("button", { name: "移動…" }).click();
     const dialog = page.getByRole("dialog", { name: "移動先を選ぶ" });
     await dialog.getByRole("textbox", { name: "移動先の親" }).fill("home");
     await dialog.getByRole("textbox", { name: "移動先の親" }).press("Enter");
@@ -397,7 +399,7 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer 移す�
 
     // 次の項目では、いま使った置き場所が「最近の置き場所」に出て、押せばすぐ移る。
     await row(page, "inbox/idea").click();
-    await row(page, "inbox/idea").getByRole("button", { name: "移す…" }).click();
+    await row(page, "inbox/idea").getByRole("button", { name: "移動…" }).click();
     await dialog
       .getByRole("group", { name: "最近の置き場所" })
       .getByRole("button", { name: "Home" })
@@ -498,13 +500,16 @@ test("help opens from the sidebar, F1, a pane's ? and settings, and closes one l
     await page.keyboard.press("Escape");
     await expect(capture).toHaveCount(0);
 
-    // 設定にはショートカットの一覧を置かず、ヘルプのショートカットキーの章へ案内する。
+    // 設定にはヘルプへの入口を置かない（ヘルプはサイドバーと F1 から開く。重ねない）。
     await page.getByRole("button", { name: "設定を開く" }).click();
     const categories = page.getByRole("navigation", { name: "設定カテゴリ" });
+    await expect(categories).not.toContainText("ヘルプ");
     await expect(categories).not.toContainText("ショートカット一覧");
-    await categories.getByRole("button", { name: /^ヘルプ/ }).click();
-    await expect(page.getByRole("dialog", { name: "設定" })).toHaveCount(0);
-    await expect(chapter()).toHaveText("ショートカットキー");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("F1");
+    // F1 は前に見ていた章（直前のクイック追加の「?」）で開く。
+    await expect(chapter()).toHaveText("クイック追加");
+    await help.getByRole("button", { name: "ショートカットキー", exact: true }).click();
     await expect(help).toContainText("名前・タグ・本文から探す");
   });
 });

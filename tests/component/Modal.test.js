@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 
 import ModalHarness from "../mocks/ModalHarness.svelte";
@@ -31,5 +31,16 @@ describe("Modal", () => {
 
     expect(screen.queryByRole("dialog", { name: "テスト設定" })).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+
+  // どのダイアログにも右上の ×（閉じる）がある（決まり H）。
+  test("has a close button in the top-right that closes the dialog", async () => {
+    render(ModalHarness);
+    await fireEvent.click(screen.getByRole("button", { name: "設定を開く" }));
+    await tick();
+    const dialog = screen.getByRole("dialog", { name: "テスト設定" });
+    await fireEvent.click(within(dialog).getByRole("button", { name: "閉じる" }));
+    await tick();
+    expect(screen.queryByRole("dialog", { name: "テスト設定" })).toBeNull();
   });
 });

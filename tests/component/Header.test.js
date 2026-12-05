@@ -3,7 +3,7 @@ import { get } from "svelte/store";
 import { tick } from "svelte";
 
 import Header from "@features/navigation/components/Header.svelte";
-import { sidebarCollapsed, saveStatus, selected_id, selected_type } from "@stores";
+import { theme, sidebarCollapsed, saveStatus, selected_id, selected_type } from "@stores";
 import { workspace_store } from "@features/workspace/stores/workspace";
 import { workspace_graph_store } from "@features/workspace/stores/graph";
 import { TEST_WORKSPACE, graphFromTree, installGraphBackend } from "../helpers/graph_backend.js";
@@ -40,6 +40,19 @@ beforeEach(() => {
 });
 
 describe("Header", () => {
+  // テーマは月・太陽のアイコンの切り替え。オン（ライト）は aria-checked で分かる。
+  test("theme switch toggles light and dark", async () => {
+    theme.set("dark");
+    render(Header);
+    const sw = screen.getByRole("switch", { name: "ライトテーマ" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    await fireEvent.click(sw);
+    expect(get(theme)).toBe("light");
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(sw);
+    expect(get(theme)).toBe("dark");
+  });
+
   test("renders the page-search input with the highlight placeholder", () => {
     render(Header);
     expect(screen.getByPlaceholderText("画面を検索…")).toBeInTheDocument();
