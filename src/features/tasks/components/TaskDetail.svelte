@@ -1134,6 +1134,8 @@
     width: 100%;
     background: var(--canvas-default);
     color: var(--fg-default);
+    border-radius: var(--pane-radius);
+    box-shadow: var(--pane-shadow);
   }
   /* 題名の帯は一覧の帯と同じ高さで、下に区切りの線を引く（左右の帯がそろって見える）。 */
   .detail-header {
@@ -1389,6 +1391,8 @@
     height: 100%;
     padding: var(--sp6);
     box-sizing: border-box;
+    border-radius: var(--pane-radius);
+    box-shadow: var(--pane-shadow);
     background: var(--canvas-default);
     color: color-mix(in srgb, var(--theme-color-Sub-main) 70%, transparent);
     text-align: center;

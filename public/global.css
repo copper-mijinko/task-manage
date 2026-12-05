@@ -15,6 +15,13 @@
      詰める。36px では画面に入る行数が少なかった。 */
   --tree-row-height: 2rem;
   /* 標準: 本文と属性の欄はゆったり（案Bの余白）。コンパクトで詰める。 */
+  /* 標準: 一覧と詳細は角丸のカード。地（濃い面）との間に溝をあけ、薄い影で浮かせる。
+     コンパクト: カードをやめ、全面に並べて細い線で区切る。 */
+  --workspace-bg: var(--theme-color-Main-dark);
+  --pane-gap: var(--sp2);
+  --pane-radius: var(--shape-lg);
+  --pane-shadow: var(--elevation-1);
+  --pane-divider: transparent;
   --pane-title-h: 2.5rem;
   --doc-pad-y: var(--sp4);
   --doc-pad-x: 1.375rem;
@@ -202,6 +209,11 @@
    ============================================================ */
 .density-compact {
   --tree-row-height: 1.75rem;
+  --workspace-bg: var(--canvas-default);
+  --pane-gap: 0px;
+  --pane-radius: 0px;
+  --pane-shadow: none;
+  --pane-divider: var(--border-muted);
   --pane-title-h: 2rem;
   --doc-pad-y: var(--sp2);
   --doc-pad-x: var(--sp3);

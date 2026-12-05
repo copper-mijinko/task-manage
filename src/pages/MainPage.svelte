@@ -1165,6 +1165,8 @@
     min-height: 0;
     overflow: hidden;
     background: var(--canvas-default);
+    border-radius: var(--pane-radius);
+    box-shadow: var(--pane-shadow);
   }
   /* テーマカラーの濃い帯はウィンドウ上端のヘッダーだけに任せる。ここにも
      同じ色を敷くと帯が二本並んで境目が読めなくなるので、カード内の見出しは
@@ -1254,17 +1256,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* 一覧と詳細は全面に並べ、分割線で区切る（浮いたカードの余白をやめた）。 */
+  /* 標準は一覧と詳細をカードにして溝をあけ、コンパクトは全面に並べて線で区切る
+     （--pane-gap などは表示モードで切り替わる。public/global.css）。 */
   div.Content {
     display: flex;
     flex: 1;
     flex-direction: row;
     box-sizing: border-box;
     height: 100%;
-    background-color: var(--canvas-default);
+    background-color: var(--workspace-bg);
     margin: 0;
-    padding: 0;
+    padding: var(--pane-gap);
     overflow: auto;
+  }
+  div.Content > :global(.SplitPaneRoot) > :global(.Pane:not(.PaneCollapsed):not(.PaneMini)) {
+    padding: var(--pane-gap);
   }
   .TbGroup {
     display: flex;

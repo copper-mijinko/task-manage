@@ -360,7 +360,7 @@
     box-sizing: border-box;
     height: 100vh;
     width: 100vw;
-    background-color: var(--canvas-default);
+    background-color: var(--workspace-bg);
     margin: 0;
     padding: 0;
     overflow: hidden;

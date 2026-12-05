@@ -699,9 +699,9 @@
     left: 5px;
     width: 1px;
     height: 100%;
-    /* ペインは全面に並べるので、ふだんは細い線で区切る。ホバー・ドラッグ中は
-       強調の色の太い線にする。 */
-    background-color: var(--border-muted);
+    /* コンパクト（全面に並べる）はふだん細い線で区切る。標準はカードの溝で分かるので
+       線を引かない（--pane-divider）。ホバー・ドラッグ中は強調の色の太い線にする。 */
+    background-color: var(--pane-divider, var(--border-muted));
     border-radius: 1.5px;
     opacity: 0.85;
     transition:
