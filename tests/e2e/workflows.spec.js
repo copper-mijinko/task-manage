@@ -598,3 +598,25 @@ test("完全に削除 works for several selected rows at once, with a confirmati
     await expect.poll(() => childrenOf(app, "work")).toContain("Spec");
   });
 });
+
+test("the detail pane folds the list away to give the body the whole width, and brings it back", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const detail = page.getByRole("region", { name: "ノード詳細" });
+    const toggle = detail.getByRole("button", { name: "一覧をたたむ", exact: true });
+    const before = await detail.boundingBox();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(row(page, "root/work/spec")).toBeHidden();
+    await expect.poll(async () => (await detail.boundingBox()).width).toBeGreaterThan(before.width);
+    // 属性と本文はそのまま使える。
+    await expect(detail.getByRole("button", { name: "ノード名を変更（Spec）" })).toBeVisible();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(row(page, "root/work/spec")).toBeVisible();
+  });
+});

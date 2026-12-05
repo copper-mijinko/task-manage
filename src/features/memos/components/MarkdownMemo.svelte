@@ -1827,6 +1827,8 @@
       padding: "var(--sp3) var(--sp4)",
       caretColor: "var(--theme-color-Sub-light)",
       minHeight: "100%",
+      // 一覧をたたんで本文を広くしても、1 行が長くなりすぎないように（読みやすい行の長さ）。
+      maxWidth: "var(--memo-measure)",
     },
     ".cm-placeholder": {
       color: "color-mix(in srgb, var(--theme-color-Sub-main) 55%, transparent)",
@@ -3509,6 +3511,8 @@
   .preview {
     flex: 1 1 auto;
     min-height: 0;
+    /* 広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。 */
+    max-width: var(--memo-measure);
     padding: var(--sp2) var(--sp4);
     color: var(--theme-color-Sub-light);
     font-family: var(--memo-editor-font);

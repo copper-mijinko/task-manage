@@ -40,6 +40,8 @@
 
   /* 一覧の空きの印「—」。値ではないので、文字より十分に薄くする（日付・ステータス・
      添付数などで揃える）。 */
+  /* 本文の 1 行の長さの上限（読みやすい長さ。全角でおよそ 45 字）。 */
+  --memo-measure: 50rem;
   --empty-dash: color-mix(in srgb, var(--fg-muted) 40%, transparent);
 
   /* Shape */

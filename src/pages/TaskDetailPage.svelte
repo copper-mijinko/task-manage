@@ -105,7 +105,7 @@
         <p>対象のノードは削除されました。</p>
       </div>
     {:else}
-      <TaskDetail titleOverride={taskName} showOpenWindowAction={false} />
+      <TaskDetail titleOverride={taskName} showOpenWindowAction={false} showListToggle={false} />
     {/if}
   </div>
 </div>

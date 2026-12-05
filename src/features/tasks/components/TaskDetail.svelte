@@ -11,6 +11,7 @@
     selected_id,
     selected_type,
     table_selected_id,
+    listCollapsed,
   } from "@stores/ui";
   import { tag_index } from "@features/memos/stores/tags";
   import { theme } from "@stores/theme";
@@ -55,10 +56,11 @@
    * @typedef {Object} Props
    * @property {string} [titleOverride]
    * @property {boolean} [showOpenWindowAction]
+   * @property {boolean} [showListToggle] 一覧をたたむ切り替えを出す（本体の詳細ペインだけ）
    */
 
   /** @type {Props} */
-  let { titleOverride = "", showOpenWindowAction = true } = $props();
+  let { titleOverride = "", showOpenWindowAction = true, showListToggle = true } = $props();
 
   let relationTarget = $state("");
   let copyMode = $state("node");
@@ -649,6 +651,57 @@
           variant="text"
           normalColor="var(--fg-default)"
           activeColor="var(--accent-fg)"
+          ariaLabel={editingProperties ? "編集終了" : "編集"}
+          tooltipContent={editingProperties ? "編集終了" : "編集"}
+          style="margin:0; width:1.6875rem; height:1.6875rem;"
+          disabled={isArchived}
+          onclick={async () => {
+            if ((await memoEditor?.flush()) === false) return;
+            flushNameChange();
+            editingProperties = !editingProperties;
+          }}
+          ><svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            aria-hidden="true"
+            >{#if editingProperties}<path d="m5 12 4 4L19 6" />{:else}<path
+                d="m15 4 5 5-11 11H4v-5L15 4Z M13 6l5 5"
+              />{/if}</svg
+          ></IconButton
+        >
+        {#if showListToggle}
+          <!-- 本文を広く使う: 一覧をたたむ（分割線で一覧をたたむのと同じ）。 -->
+          <IconButton
+            variant="text"
+            normalColor="var(--fg-default)"
+            activeColor="var(--accent-fg)"
+            ariaLabel="一覧をたたむ"
+            tooltipContent={$listCollapsed ? "一覧を出す" : "一覧をたたんで本文を広く"}
+            ariaPressed={$listCollapsed ? "true" : "false"}
+            style="margin:0; width:1.6875rem; height:1.6875rem;"
+            onclick={() => listCollapsed.update((value) => !value)}
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              ><rect x="3" y="4" width="18" height="16" rx="2" /><path
+                d="M9 4v16"
+              />{#if $listCollapsed}<path d="m13 10 2 2-2 2" />{:else}<path
+                  d="m15 10-2 2 2 2"
+                />{/if}</svg
+            ></IconButton
+          >
+        {/if}
+        <IconButton
+          variant="text"
+          normalColor="var(--fg-default)"
+          activeColor="var(--accent-fg)"
           ariaLabel="ノード詳細の操作"
           aria-haspopup="menu"
           aria-expanded={detailMenu}
@@ -690,33 +743,7 @@
           <span>このノードはアーカイブ済みです。編集するには復元してください。</span>
         </div>
       {/if}
-      <div class="overview-actions">
-        <IconButton
-          variant="text"
-          normalColor="var(--fg-default)"
-          activeColor="var(--accent-fg)"
-          ariaLabel={editingProperties ? "編集終了" : "編集"}
-          tooltipContent={editingProperties ? "編集終了" : "編集"}
-          style="margin:0; width:1.6875rem; height:1.6875rem;"
-          disabled={isArchived}
-          onclick={async () => {
-            if ((await memoEditor?.flush()) === false) return;
-            flushNameChange();
-            editingProperties = !editingProperties;
-          }}
-          ><svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            aria-hidden="true"
-            >{#if editingProperties}<path d="m5 12 4 4L19 6" />{:else}<path
-                d="m15 4 5 5-11 11H4v-5L15 4Z M13 6l5 5"
-              />{/if}</svg
-          ></IconButton
-        >
-      </div>
-      <div class="detail-fields">
+      <div class="detail-fields" class:editing={editingProperties}>
         <label class="detail-field">
           <span class="detail-label">ステータス</span>
           <div
@@ -1203,10 +1230,16 @@
   }
   /* 属性の段。状態・開始日・期限日・タグを横に並べ、ラベルは値の上に小さく。 */
   .detail-props {
-    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp1) var(--sp4);
     flex: 0 0 auto;
-    padding: 0 var(--sp3) var(--sp3);
-    container: detail-props / inline-size;
+    padding: 0 var(--sp3) var(--sp2);
+  }
+  .detail-props > .archived-banner {
+    flex: 1 0 100%;
+    margin-bottom: 0;
   }
   /* ファイルのタブ。帯ははっきり沈んだ面にし、選んだタブだけページと同じ面にして下の線を
      切る（タブとページがひと続きに見える。つなぎ目の角も丸める）。選んだかどうかは、面の差・タブの縁取り・文字の
@@ -1476,24 +1509,16 @@
     color: var(--theme-color-Warning-main);
   }
 
+  /* 記録（作成・更新・完了・止まっている）は属性の並びの右に小さく。 */
   .detail-record {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
-    margin: var(--sp1) 0 0;
-    /* 属性のラベル・値と左端をそろえる。 */
-    padding-left: var(--sp2);
+    gap: 4px 12px;
+    margin: 0 0 0 auto;
     color: var(--theme-color-Sub-main);
     font-size: var(--font-label-sm);
   }
 
-  /* 鉛筆（まとめて編集）。属性の段の右端に置く。 */
-  .overview-actions {
-    position: absolute;
-    top: var(--sp3);
-    right: var(--sp3);
-    z-index: 1;
-  }
   .task-detail-actions {
     display: inline-flex;
     align-items: center;
@@ -1536,40 +1561,36 @@
     width: 0.8625rem;
     height: 0.8625rem;
   }
+  /* 属性は横に並べる（ラベルは値の左に小さく）。幅が足りなければ段にする。列の幅は
+     読むときも編集のときも同じにし、まとめて編集に入っても並びが動かないようにする。
+     縦を使わないぶん本文が広くなる。docs/design.md */
   .detail-fields {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-content: start;
-    gap: var(--sp1) var(--sp3);
-    flex: 0 0 auto;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    align-items: center;
+    gap: 0 var(--sp4);
+    flex: 1 1 26rem;
+    /* 広いときに列が間延びしないよう、4 列ぶんで止める。 */
+    max-width: 56rem;
     min-width: 0;
-    /* 右上に重ねた鉛筆と、欄の値が重ならないだけ右をあける。 */
-    padding-right: calc(var(--tap-min) + var(--sp3));
     /* タグ欄は枠を TagField 自身が描くので、他項目の .detail-control と
-       同じ高さになるよう寸法を渡す。渡さないと 1.3125rem の既定値のままで、
-       1 行だけ背の低い入力欄が混ざる。 */
+       同じ高さになるよう寸法を渡す。 */
     --detail-control-height: var(--tree-row-height);
   }
   .detail-field {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--sp1);
     min-width: 0;
     color: var(--theme-color-Sub-main);
   }
-  /* 幅があれば 状態・開始日・期限日・タグ を 1 段に（タグは長いので広め）。 */
-  @container detail-props (min-width: 34rem) {
-    .detail-fields {
-      grid-template-columns: repeat(3, minmax(0, 8.5rem)) minmax(0, 1fr);
-    }
+  .detail-field > :global(:not(.detail-label)) {
+    flex: 1 1 auto;
+    min-width: 0;
   }
-  /* 中身は短い語が 1〜2 個。他項目と同じだけ横に伸ばすと、空のときに
-     幅いっぱいの空箱が出るので上限を切って左に寄せる。 */
   .detail-field-wide :global(.tag-field) {
-    max-width: 16.5rem;
+    min-width: 0;
   }
-  /* 枠の見え方も .detail-control に合わせる（角丸だけ別値だった）。 */
   .detail-field-wide :global(.tag-chips) {
     border-radius: var(--shape-sm);
   }
@@ -1631,7 +1652,7 @@
     align-items: center;
     flex: 0 0 auto;
     min-width: 0;
-    padding-left: var(--sp2);
+    padding-left: 0;
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
     font-weight: 500;

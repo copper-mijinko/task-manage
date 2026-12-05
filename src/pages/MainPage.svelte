@@ -1,6 +1,6 @@
 <script>
   import { userErrorMessage } from "@lib/utils/error_messages";
-  import { getContext } from "svelte";
+  import { getContext, untrack } from "svelte";
   import { dismissAllTooltips } from "@lib/actions";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
@@ -28,6 +28,7 @@
     ganttVisible,
     selected_id,
     selected_type,
+    listCollapsed,
   } from "@stores";
   import { workspaceNavigation } from "@features/workspace/application/workspace";
   import SearchPalette from "@features/search/components/SearchPalette.svelte";
@@ -639,6 +640,21 @@
     }
   });
   let detailPaneVisible = $derived(outerCollapsedPane !== "end");
+  // 詳細の「一覧をたたむ」と、分割線で一覧の側をたたむことは同じ状態（どちらから
+  // 変えても、もう一方がついてくる）。
+  $effect(() => {
+    const want = $listCollapsed;
+    untrack(() => {
+      if (want && outerCollapsedPane !== "start") outerCollapsedPane = "start";
+      else if (!want && outerCollapsedPane === "start") outerCollapsedPane = null;
+    });
+  });
+  $effect(() => {
+    const collapsed = outerCollapsedPane === "start";
+    untrack(() => {
+      if (collapsed !== $listCollapsed) listCollapsed.set(collapsed);
+    });
+  });
   let projectName = $derived($tree_data?.data?.data?.name || "Task Tree");
   const graphRecords = application.records;
   /**

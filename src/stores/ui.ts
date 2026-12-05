@@ -302,3 +302,9 @@ export const showWorkspaceSetup = writable(false);
  * each window opens with the maximum amount of working space available.
  */
 export const sidebarCollapsed = writable<boolean>(true);
+
+/**
+ * 一覧をたたんで、詳細（本文）を広く使っているか。詳細の見出しの「一覧をたたむ」で
+ * 切り替える。一覧と詳細の分割（MainPage の SplitPanes）の、一覧の側をたたむのと同じ。
+ */
+export const listCollapsed = writable<boolean>(false);
