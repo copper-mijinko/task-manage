@@ -4,12 +4,12 @@ import { test, expect } from "@playwright/test";
 import {
   createWorkspace,
   graphOf,
-  overflow,
   projectNodes,
   row,
   run,
   select,
   visibleRows,
+  columnSettings,
 } from "./support.js";
 
 const filterBox = (page) => page.getByRole("textbox", { name: "ノード一覧を絞り込み" });
@@ -65,7 +65,7 @@ test("text, status and tag filters stack, can be removed one at a time, and clea
     await expect(row(page, "root/work/spec")).toBeVisible();
 
     // タグの列を出し、行のタグをクリックすると、タグでも絞り込む。
-    await overflow(page, "列の設定");
+    await columnSettings(page);
     await page
       .getByRole("dialog", { name: "列の設定" })
       .getByRole("checkbox", { name: "タグ", exact: true })

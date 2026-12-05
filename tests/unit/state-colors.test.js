@@ -105,4 +105,19 @@ describe("色はパレットのトークンから取る", () => {
     });
     expect(offenders).toEqual([]);
   });
+
+  // global.css も同じ。色の値を書いてよいのは、トークンの定義（`--名前: 値;`）だけ。
+  // 「画面を検索」のハイライトが直書きのまま残っていたので対象に入れた。
+  it("global.css はトークンの定義の外で色の値を直書きしない", () => {
+    const css = fs
+      .readFileSync(path.join(ROOT, "public/global.css"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    const offenders = css
+      .split("\n")
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => COLOR_LITERAL.test(line))
+      .filter(({ line }) => !/^\s*--[\w-]+\s*:/.test(line))
+      .map(({ line, index }) => `public/global.css:${index + 1}: ${line.trim()}`);
+    expect(offenders).toEqual([]);
+  });
 });

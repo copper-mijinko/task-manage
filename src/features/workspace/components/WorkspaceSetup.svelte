@@ -107,7 +107,7 @@
   });
 </script>
 
-<Modal {show} {toggle} width="33rem" height="auto">
+<Modal {show} {toggle} width="33rem" height="auto" label="ワークスペース管理">
   <div class="container">
     <div class="header">ワークスペース管理</div>
 
@@ -127,7 +127,7 @@
               </div>
               <div class="ws-actions">
                 {#if ws.path !== $workspace_store.activeWorkspacePath}
-                  <button class="secondary-btn" onclick={() => handleSetActive(ws.path)}>
+                  <button type="button" class="ui-action" onclick={() => handleSetActive(ws.path)}>
                     切り替え
                   </button>
                 {:else}
@@ -175,7 +175,7 @@
                   variant="text"
                   style="height:1.5rem; width:1.5rem; margin:0; box-shadow:none;"
                   normalColor="var(--fg-muted)"
-                  activeColor="var(--theme-color-Error-text)"
+                  activeColor="var(--theme-color-Primary-text)"
                   onclick={() => handleRemove(ws.path)}
                 >
                   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -199,11 +199,13 @@
 
       <!-- Add new workspace -->
       <div class="add-area">
-        <button class="primary-btn" onclick={handleSelectDirectory}>フォルダーを追加…</button>
+        <button type="button" class="ui-action primary" onclick={handleSelectDirectory}
+          >フォルダーを追加…</button
+        >
         {#if pendingPath}
           <span class="pending-path">{pendingPath}</span>
           <input class="label-input" bind:value={pendingLabel} placeholder="ラベル" />
-          <button class="primary-btn" onclick={handleAdd}>追加</button>
+          <button type="button" class="ui-action primary" onclick={handleAdd}>追加</button>
         {/if}
       </div>
       {#if errorMessage}
@@ -213,7 +215,7 @@
       <!-- 手入れの操作。見出しは置かず、ボタンの名前と「?」で足りるようにする -->
       <div class="migrate-area tools">
         <div class="action-row">
-          <button class="secondary-btn" disabled={convertBusy} onclick={convertLegacy}>
+          <button type="button" class="ui-action" disabled={convertBusy} onclick={convertLegacy}>
             {convertBusy ? "変換中…" : "旧形式のフォルダーを変換…"}
           </button>
           <HelpMark label="旧形式の変換について" section="workspace" item="convert" spread />
@@ -222,9 +224,7 @@
       </div>
     </div>
 
-    <div class="footer">
-      <button class="secondary-btn" onclick={toggle}>閉じる</button>
-    </div>
+    <!-- 知らせるだけのダイアログなので、閉じるのは右上の × だけ（下の「閉じる」は置かない）。 -->
   </div>
 </Modal>
 
@@ -238,7 +238,7 @@
     overflow: hidden;
   }
   .header {
-    padding: var(--sp3) var(--sp4);
+    padding: var(--sp3) var(--modal-close-space) var(--sp3) var(--sp4);
     font-weight: bold;
     font-size: 1.05rem;
     color: var(--theme-color-Sub-main);
@@ -373,49 +373,16 @@
     color: var(--theme-color-Sub-main);
     width: 7.5rem;
   }
-  /* 主の操作（フォルダーを選ぶ・追加）はパレットの Primary の面、ほかは枠だけ。以前は補助の操作が
-     緑の面で、主の操作より目立っていた。 */
-  .primary-btn,
-  .secondary-btn {
+  /* 色は共通の .ui-action（主は .primary）。ここでは大きさと並びだけ決める。 */
+  .body :global(.ui-action) {
     align-self: flex-start;
     min-height: 2rem;
     padding: 0 var(--sp4);
     border-radius: var(--shape-sm);
     font-size: var(--font-body-md);
-    cursor: pointer;
   }
-  /* 主の操作は、パレットの「その上に文字を載せる塗り」用の Primary-text の面に Main-main の文字
-     （選択中の SegmentedControl と同じ組）。 */
-  .primary-btn {
-    border: none;
-    background-color: var(--theme-color-Primary-text);
-    color: var(--theme-color-Main-main);
+  .body :global(.ui-action.primary) {
     font-weight: 700;
-  }
-  .primary-btn:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--theme-color-Primary-text) 88%,
-      var(--theme-color-Sub-main)
-    );
-  }
-  .secondary-btn {
-    border: 1px solid color-mix(in srgb, var(--fg-muted) 60%, transparent);
-    background-color: transparent;
-    color: var(--fg-default);
-  }
-  .secondary-btn:hover:not(:disabled) {
-    background-color: var(--hover-bg);
-  }
-  .primary-btn:disabled,
-  .secondary-btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-  .primary-btn:focus-visible,
-  .secondary-btn:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: 2px;
   }
   .empty-note {
     font-size: var(--font-body-md);
@@ -424,13 +391,6 @@
   .error {
     color: var(--theme-color-Error-main);
     font-size: var(--font-body-md);
-  }
-  .footer {
-    display: flex;
-    justify-content: flex-end;
-    padding: var(--sp3) var(--sp4);
-    border-top: 1px solid var(--border-muted);
-    background-color: var(--theme-color-Main-main);
   }
   .migrate-area {
     display: flex;

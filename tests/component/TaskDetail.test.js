@@ -190,7 +190,7 @@ describe("TaskDetail", () => {
     await renderDetail();
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "別Windowで開く" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "別のウィンドウで開く" }));
     await tick();
 
     expect(backend.api.openTaskDetailWindow).toHaveBeenCalledWith(
@@ -227,7 +227,7 @@ describe("TaskDetail", () => {
       screen.getByRole("heading", { name: "Sample Project / First Task" })
     ).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
-    expect(screen.queryByRole("menuitem", { name: "別Windowで開く" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "別のウィンドウで開く" })).toBeNull();
   });
 
   test("adds a file attachment to the node", async () => {
@@ -384,7 +384,7 @@ describe("TaskDetail", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "形式を変換" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
 
     expect(screen.getByText(/情報が損なわれる可能性/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "変換する" }));
@@ -404,7 +404,7 @@ describe("TaskDetail", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "形式を変換" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
     await settle();
 
     expect(screen.queryByText(/情報が損なわれる可能性/)).not.toBeInTheDocument();
@@ -423,7 +423,7 @@ describe("TaskDetail", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "形式を変換" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
     await fireEvent.click(screen.getByRole("button", { name: "変換する" }));
     await settle();
 
@@ -496,7 +496,7 @@ describe("TaskDetail", () => {
       await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
       await screen.findByTestId("memo-stub");
       await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
-      await fireEvent.click(screen.getByRole("menuitem", { name: "形式を変換" }));
+      await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
       // 本文があるので、確認が出る（空の本文なら出ない）。
       expect(await screen.findByText(/情報が損なわれる可能性/)).toBeInTheDocument();
       await fireEvent.click(screen.getByRole("button", { name: "変換する" }));

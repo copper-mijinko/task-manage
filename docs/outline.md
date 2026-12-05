@@ -13,6 +13,7 @@
 | [performance.md](performance.md) | 起動時の遅延読み込み境界・グラフの読み込みと保存・性能計測 |
 | [cli.md](cli.md) | CLI（`tm`）: 起動・対象のワークスペース・コマンド・ノードの指し方・出力と終了コード |
 | [testing.md](testing.md) | テスト種別・テストファイル一覧・実行コマンド |
+| [ui-review-checklist.md](ui-review-checklist.md) | 画面の見直しの決まり（A〜H）と、ボタン・閉じ方などの決まった作り |
 | [how-to-contribute.md](how-to-contribute.md) | 開発フロー・CI/リリース手順・認証認可・ドキュメント記載方針 |
 | [agent-ui-development.md](agent-ui-development.md) | Codex / Claude から実 Electron GUI を操作する開発モード |
 | [node-graph-design.md](node-graph-design.md) | 共通ノード・循環・ルート・4ビュー・コピー3種・操作履歴の設計と受け入れ条件 |
@@ -25,5 +26,6 @@
 - 起動や読み込みの性能設計を確認したい → `performance.md`
 - CLI でワークスペースを読みたい → `cli.md`
 - テストを追加・実行したい → `testing.md`
+- 画面を足す・変える → `ui-review-checklist.md`
 - PR やリリースの手順を確認したい → `how-to-contribute.md`
 - ドキュメントを編集したい → `how-to-contribute.md` § ドキュメントの記載方針

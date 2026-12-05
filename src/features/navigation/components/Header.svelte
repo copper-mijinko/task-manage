@@ -3,7 +3,6 @@
   import { workspaceNavigation } from "@features/workspace/application/workspace";
   import { onMount } from "svelte";
   import IconButton from "@lib/primitives/IconButton.svelte";
-  import ToggleSwitch from "@lib/primitives/ToggleSwitch.svelte";
   import SettingsModal from "@features/settings/components/SettingsModal.svelte";
   import HelpModal from "@features/help/components/HelpModal.svelte";
   import {
@@ -19,7 +18,7 @@
   import { workspace_store } from "@features/workspace/stores/workspace";
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
-  import { closeDailyView, daily_view, toggleDailyView } from "@features/daily/stores/daily";
+  import { closeDailyView } from "@features/daily/stores/daily";
   import {
     openSearchView,
     PAGE_SEARCH_PIN_LIMIT,
@@ -404,21 +403,6 @@
         >
         <span class="HeaderToolLabel">探す</span>
       </button>
-      <!-- 日ごとの一覧（これからの予定・今日・これまでの記録）。もう一度押すと一覧に戻る。 -->
-      <button
-        type="button"
-        class="HeaderTool"
-        aria-pressed={$daily_view.open ? "true" : "false"}
-        title="日ごと"
-        onclick={toggleDailyView}
-      >
-        <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
-          ><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path
-            d="M8 3.5v4M16 3.5v4M4 10h16"
-          /><path d="M8.5 14h3" /></svg
-        >
-        <span class="HeaderToolLabel">日ごと</span>
-      </button>
       {@render inboxButton()}
     </div>
   {/if}
@@ -527,22 +511,40 @@
       >
     </div>
 
-    <div class="ToggleSwitchContainer">
-      <ToggleSwitch
-        left={"Dark"}
-        right={"Light"}
-        leftColor="var(--theme-color-Black-main)"
-        rightColor="var(--theme-color-White-main)"
-        leftTextColor="var(--fg-muted)"
-        rightTextColor="var(--fg-muted)"
-        leftColorBack="var(--on-theme-surface-active)"
-        rightColorBack="var(--on-theme-surface-active)"
-        checked={$theme == "light"}
-        onclick={() => {
-          $theme = $theme == "dark" ? "light" : "dark";
-        }}
-      />
-    </div>
+    <!-- テーマの切り替え。つまみが滑るトグルの形で、両端に月（ダーク）と太陽（ライト）。
+         英字の「Dark / Light」は出さない。つまみの側がいまのテーマ。 -->
+    <button
+      type="button"
+      class="ThemeSwitch"
+      class:Light={$theme == "light"}
+      role="switch"
+      aria-checked={$theme == "light" ? "true" : "false"}
+      aria-label="ライトテーマ"
+      title={$theme == "light" ? "ライトテーマ（押すとダーク）" : "ダークテーマ（押すとライト）"}
+      onclick={() => {
+        $theme = $theme == "dark" ? "light" : "dark";
+      }}
+    >
+      <span class="ThemeKnob" aria-hidden="true"></span>
+      <svg class="ThemeIcon Moon" viewBox="0 0 24 24" aria-hidden="true"
+        ><path class="Round" d="M14.5 4.2A8 8 0 1 0 19.8 15.5 6.2 6.2 0 0 1 14.5 4.2Z" /></svg
+      >
+      <svg class="ThemeIcon Sun" viewBox="0 0 24 24" aria-hidden="true"
+        ><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="3.2" r="1.4" /><circle
+          cx="12"
+          cy="20.8"
+          r="1.4"
+        /><circle cx="3.2" cy="12" r="1.4" /><circle cx="20.8" cy="12" r="1.4" /><circle
+          cx="5.8"
+          cy="5.8"
+          r="1.3"
+        /><circle cx="18.2" cy="18.2" r="1.3" /><circle cx="5.8" cy="18.2" r="1.3" /><circle
+          cx="18.2"
+          cy="5.8"
+          r="1.3"
+        /></svg
+      >
+    </button>
 
     <button
       type="button"
@@ -551,10 +553,11 @@
       aria-label="設定を開く"
       title="設定"
     >
+      <!-- 歯車。8 枚の歯がそろった形（右の歯が欠けていた）。 -->
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none" />
         <path
-          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06A2 2 0 1 1 4.29 16.96l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.36.17.66.43.88.75.22.32.34.7.34 1.09v.32c0 .39-.12.77-.34 1.09-.22.32-.52.58-.88.75z"
+          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06A2 2 0 1 1 4.29 16.96l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
           stroke="currentColor"
           stroke-width="1.6"
           stroke-linecap="round"
@@ -621,8 +624,8 @@
       <button
         type="button"
         class="WinCtrlBtn Close"
-        aria-label="閉じる"
-        title="閉じる"
+        aria-label="ウィンドウを閉じる"
+        title="ウィンドウを閉じる"
         onclick={handleClose}
       >
         <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -697,8 +700,7 @@
   .Container :global(input),
   .Container :global(label),
   .Container :global(select),
-  .Container :global(textarea),
-  .Container :global(.ToggleSwitchContainer) {
+  .Container :global(textarea) {
     -webkit-app-region: no-drag;
   }
   .Menu {
@@ -875,9 +877,9 @@
     fill: none;
   }
 
-  /* 探す・日ごと・Inbox。1 つの選択肢の群に見えないよう、それぞれ独立したボタンにして
-     間をあける。ふだんは帯になじむ薄い面、ホバーで一段明るく、押している（日ごと・Inbox を
-     開いている）ものは明るい面で示す（下線は付けない）。 */
+  /* 探す・Inbox。1 つの選択肢の群に見えないよう、それぞれ独立したボタンにして間を
+     あける。ふだんは帯になじむ薄い面、ホバーで一段明るく、押している（Inbox を開いている）
+     ものは明るい面で示す（下線は付けない）。日ごとは見方なので一覧の「一覧の出し方」にある。 */
   .HeaderTools {
     display: inline-flex;
     align-items: center;
@@ -1021,15 +1023,6 @@
   .SaveIndicator.error {
     color: var(--on-theme-error-light);
   }
-  .ToggleSwitchContainer {
-    flex-shrink: 0;
-  }
-  .ToggleSwitchContainer :global(> div) {
-    margin: 0;
-  }
-  .ToggleSwitchContainer :global(span) {
-    margin: 0 var(--sp1);
-  }
   .SettingsBtn {
     display: inline-flex;
     align-items: center;
@@ -1053,9 +1046,87 @@
     border-color: var(--fg-muted);
   }
   .SettingsBtn svg {
-    width: 0.825rem;
-    height: 0.825rem;
+    width: 0.95rem;
+    height: 0.95rem;
     fill: none;
+    /* 歯の先の線が viewBox の端に触れるので、切れないようにする。 */
+    overflow: visible;
+  }
+  /* テーマのトグル。黒・白の硬い対比を避け、つまみは帯になじむ色、アイコンは丸い形と
+     やわらかい色（月は淡い黄、太陽は暖かい黄）にする。動きもゆっくり。 */
+  .ThemeSwitch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    width: 3.25rem;
+    height: 1.625rem;
+    margin: 0 var(--sp1);
+    padding: 0 0.375rem;
+    box-sizing: border-box;
+    border: none;
+    border-radius: 999px;
+    background-color: var(--on-theme-surface-active);
+    color: var(--on-theme-text-muted);
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    transition: background-color 0.3s ease;
+  }
+  .ThemeSwitch:hover {
+    background-color: var(--on-theme-surface-hover);
+  }
+  .ThemeSwitch:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
+  }
+  .ThemeKnob {
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-Black-main) 55%,
+      var(--theme-color-Theme-main)
+    );
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--theme-color-Black-main) 35%, transparent);
+    transition:
+      left 0.3s cubic-bezier(0.34, 1.3, 0.64, 1),
+      background-color 0.3s ease;
+  }
+  .ThemeSwitch.Light .ThemeKnob {
+    left: calc(100% - 1.4375rem);
+    background-color: color-mix(
+      in srgb,
+      var(--theme-color-White-main) 92%,
+      var(--theme-color-Warning-main)
+    );
+  }
+  .ThemeIcon {
+    position: relative;
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: currentcolor;
+    stroke: none;
+    opacity: 0.7;
+    transition:
+      color 0.3s ease,
+      opacity 0.3s ease;
+  }
+  /* 月の先を丸める（塗りと同じ色の太い線を角丸で重ねる）。 */
+  .ThemeIcon .Round {
+    stroke: currentcolor;
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+  }
+  /* つまみの上のアイコン（いまのテーマ）だけ色を付けてはっきり出す。 */
+  .ThemeSwitch:not(.Light) .Moon,
+  .ThemeSwitch.Light .Sun {
+    opacity: 1;
+    color: var(--theme-color-Warning-main);
   }
 
   /* Window controls (frameless window) */
@@ -1129,10 +1200,6 @@
   @media (max-width: 800px) {
     .Container {
       gap: var(--sp1);
-    }
-    /* Dark / Light の文字ラベルを落としてスイッチ本体だけ残す。 */
-    .ToggleSwitchContainer :global(span) {
-      display: none;
     }
   }
 </style>

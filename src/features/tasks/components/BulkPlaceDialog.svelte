@@ -61,10 +61,12 @@
       disabled={busy}
       onchange={({ id }) => (target = id)}
     />
-    <div class="Actions">
+    <div class="Actions ui-dialog-actions">
       <span class="Spacer"></span>
-      <button type="button" disabled={busy} onclick={() => onclose?.()}>キャンセル</button>
-      <button type="button" class="Primary" disabled={busy || !target} onclick={apply}
+      <button type="button" class="ui-action" disabled={busy} onclick={() => onclose?.()}
+        >キャンセル</button
+      >
+      <button type="button" class="ui-action primary" disabled={busy || !target} onclick={apply}
         >{mode === "link" ? "ここにも置く" : "移す"}</button
       >
     </div>
@@ -80,6 +82,7 @@
   }
   h2 {
     margin: 0;
+    padding-right: var(--modal-close-space);
     font-size: var(--font-title-md);
   }
   .Modes {
@@ -96,30 +99,7 @@
     margin-bottom: var(--sp1);
     color: color-mix(in srgb, var(--theme-color-Sub-main) 75%, transparent);
   }
-  .Actions {
-    display: flex;
-    align-items: center;
-    gap: var(--sp2);
-  }
   .Spacer {
     flex: 1;
-  }
-  button {
-    min-height: var(--tap-min);
-    padding: 0 var(--sp3);
-    border: 1px solid var(--theme-color-Sub-dark);
-    border-radius: var(--shape-xs);
-    background: var(--theme-color-Main-light);
-    color: var(--theme-color-Sub-light);
-    cursor: pointer;
-  }
-  button.Primary {
-    border-color: var(--theme-color-Primary-main);
-    background: var(--theme-color-Primary-main);
-    color: var(--theme-color-Main-main);
-  }
-  button:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
 </style>

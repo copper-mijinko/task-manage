@@ -519,7 +519,7 @@
             disabled: isArchived || application.isProtected(node.id),
             disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
           },
-          { title: "コピー先を指定", action: "copy", disabled: isArchived },
+          { title: "別の場所にコピー…", action: "copy", disabled: isArchived },
           ...(!application.isInbox(node.id)
             ? [
                 {
@@ -539,23 +539,32 @@
           ...(isArchived
             ? [
                 {
-                  title: "アーカイブから復元",
+                  title: "復元",
                   action: "restore",
                   disabled: application.isProtected(node.id),
                 },
               ]
             : []),
           {
-            title: isArchived ? "完全削除…" : "アーカイブ",
+            title: isArchived ? "完全に削除" : "アーカイブ",
             action: "danger",
+            danger: isArchived,
+            caution: !isArchived,
             disabled: application.isProtected(node.id),
             disabledReason: protectedReason,
           },
         ]
       : []),
-    ...(showOpenWindowAction ? [{ title: "別Windowで開く", action: "window" }] : []),
+    ...(showOpenWindowAction ? [{ title: "別のウィンドウで開く", action: "window" }] : []),
     ...(activeTab === "body"
-      ? [{ title: "形式を変換", action: "format", disabled: isArchived }]
+      ? [
+          {
+            // 何から何へ変えるのかを名前で言う（「形式を変換」では読めなかった）。
+            title: `本文を ${bodyFormat === "markdown" ? "Quill" : "Markdown"} 形式に変換`,
+            action: "format",
+            disabled: isArchived,
+          },
+        ]
       : []),
   ]);
   let editContextKey = $derived(
@@ -793,7 +802,7 @@
                     onchange={(event) =>
                       changeTaskField("start date", event.target.value || undefined)}
                   />
-                {:else}<span class="detail-value"
+                {:else}<span class="detail-value" class:unset={!node.data["start date"]}
                     >{formatDateValue(node.data["start date"], $date_time_format) || "未設定"}</span
                   >{/if}
               </div>
@@ -821,7 +830,7 @@
                     onchange={(event) =>
                       changeTaskField("due date", event.target.value || undefined)}
                   />
-                {:else}<span class="detail-value"
+                {:else}<span class="detail-value" class:unset={!node.data["due date"]}
                     >{formatDateValue(node.data["due date"], $date_time_format) || "未設定"}</span
                   >{/if}
               </div>
@@ -843,12 +852,13 @@
                     onchange={(event) => saveTaskTags(event.tags)}
                   />
                 </div>{:else}<div class="detail-control reading">
-                  {#if isArchived}<span class="detail-value"
+                  {#if isArchived}<span class="detail-value" class:unset={!taskTags.length}
                       >{taskTags.join(" · ") || "未設定"}</span
                     >
                   {:else}<button
                       type="button"
                       class="detail-value detail-value-button"
+                      class:unset={!taskTags.length}
                       aria-label={`タグを編集（${taskTags.join("、") || "未設定"}）`}
                       onclick={() => editField("tags")}>{taskTags.join(" · ") || "未設定"}</button
                     >{/if}
@@ -978,9 +988,12 @@
         hidden={activeTab !== "body"}
       >
         <div class="body-container">
-          <div class="body-toolbar" data-page-search-skip>
-            <span class="body-label">{bodyFormat === "markdown" ? "Markdown" : "Quill"}</span>
-            {#if bodyFormat !== "markdown"}
+          <!-- 形式の名前は例外（Quill）のときだけ出す。Markdown が普通なので、毎回
+               「Markdown」と出すと情報にならない。Quill のメモが残っているときに
+               見分けるための印。 -->
+          {#if bodyFormat !== "markdown"}
+            <div class="body-toolbar" data-page-search-skip>
+              <span class="body-label">Quill 形式</span>
               <Button
                 variant="text"
                 normalColor="var(--fg-default)"
@@ -989,12 +1002,12 @@
                 onclick={toggleBodyEditing}
                 content={editingBody ? "プレビュー" : "編集"}
               />
-            {/if}
-            <!-- 手動の「今すぐ保存」は置かない。自動保存を謳う UI にフロッピーの
+            </div>
+          {/if}
+          <!-- 手動の「今すぐ保存」は置かない。自動保存を謳う UI にフロッピーの
                  保存ボタンが併存すると「押さないと保存されないのでは」という疑いを
                  生む。下書きを失いうる操作（形式変換・削除・ページ遷移など）の前は
-                 このコンポーネントが memoEditor.flush() を呼んでいる。 -->
-          </div>
+               このコンポーネントが memoEditor.flush() を呼んでいる。 -->
           <div class="body-editor">
             {#if bodyVisited && bodyUnread}
               <p class="body-loading" role="status">本文を読み込んでいます…</p>
@@ -1030,6 +1043,7 @@
     content={`「${dangerTarget?.name || ""}」を${dangerTarget?.permanent ? "完全削除" : "アーカイブ"}しますか？\n${dangerTarget?.permanent ? "ワークスペースの履歴に残っている間は「元に戻す」で復元できます。" : "後でアーカイブ表示から復元できます。"}`}
     ok={dangerTarget?.permanent ? "完全に削除" : "アーカイブする"}
     danger={Boolean(dangerTarget?.permanent)}
+    caution={!dangerTarget?.permanent}
     callback={confirmDanger}
   />
   <Dialog
@@ -1052,13 +1066,12 @@
       <circle cx="18" cy="7" r="3" stroke="currentColor" stroke-width="1.6" />
     </svg>
     <p class="empty-state-title">ノードを選択してください</p>
-    <p class="empty-state-hint">左のツリーでノードを選ぶと、ここに詳細とメモを表示します。</p>
   </div>
 {/if}
 
 {#if relationAction === "copy" && node}
   <Modal
-    label="ノードをコピー"
+    label="別の場所にコピー"
     width="26rem"
     height="auto"
     toggle={() => {
@@ -1083,8 +1096,20 @@
           <option value="subgraph">子孫もコピー</option>
         </select>
       </label>
-      <button disabled={relationBusy} onclick={() => (relationAction = "")}>キャンセル</button>
-      <button disabled={relationBusy || !relationTarget} onclick={submitRelation}>コピー</button>
+      <div class="ui-dialog-actions">
+        <button
+          type="button"
+          class="ui-action"
+          disabled={relationBusy}
+          onclick={() => (relationAction = "")}>キャンセル</button
+        >
+        <button
+          type="button"
+          class="ui-action primary"
+          disabled={relationBusy || !relationTarget}
+          onclick={submitRelation}>コピー</button
+        >
+      </div>
     </div>
   </Modal>
 {/if}
@@ -1147,28 +1172,73 @@
     font-size: var(--font-title-md);
     font-weight: 600;
   }
+  /* ファイルのタブ。帯ははっきり沈んだ面にし、選んだタブだけページと同じ面にして下の線を
+     切る（タブとページがひと続きに見える。つなぎ目の角も丸める）。選んだかどうかは、面の差・タブの縁取り・文字の
+     濃さと太さで示す（角丸の縁に強調の色は入れない）。 */
   .detail-tabs {
     display: flex;
-    gap: var(--sp2);
-    padding: 0 var(--sp4);
-    border-bottom: 1px solid var(--border-muted);
+    align-items: flex-end;
+    gap: var(--sp1);
+    padding: var(--sp1) var(--sp3) 0;
+    background: color-mix(in srgb, var(--canvas-default), var(--fg-default) 9%);
+    border-top: 1px solid var(--border-muted);
+    border-bottom: 1px solid var(--border-default);
   }
   .detail-tabs button {
+    position: relative;
     font: inherit;
     color: var(--fg-muted);
     background: transparent;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    padding: var(--sp2);
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--shape-sm) var(--shape-sm) 0 0;
+    padding: var(--sp1) var(--sp3);
+    margin-bottom: -1px;
     cursor: pointer;
+  }
+  .detail-tabs button:hover:not([aria-selected="true"]) {
+    color: var(--fg-default);
+    background: var(--hover-bg);
   }
   .detail-tabs button[aria-selected="true"] {
     color: var(--fg-default);
-    border-bottom-color: var(--accent-fg);
-    font-weight: 600;
+    background: var(--canvas-default);
+    border-color: var(--border-default);
+    /* 帯の下の線を、ページと同じ面で上書きしてつなぐ。 */
+    padding-bottom: calc(var(--sp1) + 1px);
+    font-weight: 700;
   }
-  .detail-tabs button:hover {
-    background: var(--hover-bg);
+  /* タブとページのつなぎ目も角を丸くする（外へ広がる内側の丸み）。正方形の中に、外側の角を
+     中心にした円で「帯の面・縁の線・ページの面」を描く。位置は縁の内側から測るので、ちょうど -r で円の端がタブの縁の線に重なる。 */
+  .detail-tabs button[aria-selected="true"]::before,
+  .detail-tabs button[aria-selected="true"]::after {
+    --tab-curve: var(--shape-sm);
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: var(--tab-curve);
+    height: var(--tab-curve);
+    pointer-events: none;
+  }
+  .detail-tabs button[aria-selected="true"]::before {
+    left: calc(-1 * var(--tab-curve));
+    background: radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--tab-curve) - 1px),
+      var(--border-default) calc(var(--tab-curve) - 1px),
+      var(--border-default) var(--tab-curve),
+      var(--canvas-default) calc(var(--tab-curve) + 0.5px)
+    );
+  }
+  .detail-tabs button[aria-selected="true"]::after {
+    right: calc(-1 * var(--tab-curve));
+    background: radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--tab-curve) - 1px),
+      var(--border-default) calc(var(--tab-curve) - 1px),
+      var(--border-default) var(--tab-curve),
+      var(--canvas-default) calc(var(--tab-curve) + 0.5px)
+    );
   }
   .detail-pane,
   .attachment-pane {
@@ -1275,8 +1345,18 @@
     overflow-wrap: anywhere;
   }
 
+  /* 「別の場所にコピー…」のダイアログ。移動のダイアログと同じ並び（見出し・選ぶ所・操作）。 */
   .graph-actions {
-    margin-top: var(--sp2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp2);
+    padding: var(--sp1) 0;
+  }
+  .graph-actions h2 {
+    margin: 0;
+    padding-right: var(--modal-close-space);
+    font-size: var(--font-title-md);
+    overflow-wrap: anywhere;
   }
   .graph-actions p {
     margin: var(--sp1) 0;
@@ -1291,22 +1371,11 @@
     min-width: 0;
     max-width: 100%;
     flex: 1;
-  }
-  .graph-actions select,
-  .graph-actions button {
     background: var(--theme-color-Main-light);
     color: var(--theme-color-Sub-light);
     border: 1px solid var(--theme-color-Sub-dark);
     border-radius: var(--shape-xs);
     padding: var(--sp1);
-  }
-  .graph-actions button {
-    margin: var(--sp1) var(--sp1) var(--sp1) 0;
-    cursor: pointer;
-  }
-  .graph-actions button:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
   /* 空状態にも .node-detail と同じ面を与える。以前はここだけ背景が透明で、
      親の canvas がそのまま見えていたため、左のツリーが白い Card なのに
@@ -1337,12 +1406,6 @@
     color: var(--theme-color-Sub-main);
     font-size: var(--font-title-md);
     font-weight: 600;
-  }
-  .empty-state-hint {
-    margin: 0;
-    max-width: 16.5rem;
-    font-size: var(--font-body-sm);
-    line-height: 1.5;
   }
   .task-detail-card-body {
     display: flex;
@@ -1624,5 +1687,9 @@
     .detail-fields {
       grid-template-columns: 1fr;
     }
+  }
+  /* 「未設定」は値と見分けられるよう薄く出す（ステータス・日付と同じ色。決まり H）。 */
+  .detail-value.unset {
+    color: var(--fg-muted);
   }
 </style>

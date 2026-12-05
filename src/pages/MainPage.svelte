@@ -20,6 +20,7 @@
   import Loading from "@lib/primitives/Loading.svelte";
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
+  import { MENU_ICON } from "@features/tasks/utils/menu_icons";
   import ArchiveScopeDialog from "@features/tasks/components/ArchiveScopeDialog.svelte";
   import {
     table_selected_id,
@@ -34,7 +35,7 @@
   import DailyView from "@features/daily/components/DailyView.svelte";
   import OverviewMap from "@features/overview/components/OverviewMap.svelte";
   import { list_view } from "@features/overview/stores/list_view";
-  import { daily_view } from "@features/daily/stores/daily";
+  import { closeDailyView, daily_view, openDailyView } from "@features/daily/stores/daily";
   import {
     convertMemoContent,
     isEmptyMemoContent,
@@ -406,7 +407,6 @@
     else clearSelection();
   }
   let overflowMenuPosition = $state({ x: 0, y: 0, position: "left" });
-  let overflowTrigger = null;
 
   function openOverflowMenu(e) {
     e.stopPropagation();
@@ -417,9 +417,6 @@
     }
     const rect = e.currentTarget.getBoundingClientRect();
     overflowMenuPosition = { x: rect.right, y: rect.bottom, position: "left" };
-    // 列の設定はこのメニューから開くので、吹き出しの位置合わせ用に
-    // トリガーを覚えておく（メニューを閉じたあとに開くため）。
-    overflowTrigger = { rect, element: e.currentTarget };
     showOverflowMenu = true;
   }
 
@@ -430,18 +427,6 @@
   function handleOverflowAction(event) {
     const id = event?.id;
     switch (id) {
-      case "moveUp":
-        handleMoveUp();
-        break;
-      case "moveDown":
-        handleMoveDown();
-        break;
-      case "indent":
-        handleIndent();
-        break;
-      case "outdent":
-        handleOutdent();
-        break;
       case "undo":
         void application.history("undo");
         break;
@@ -459,9 +444,6 @@
         break;
       case "memoQuill":
         requestBulkMemoFormat("quill");
-        break;
-      case "columnSettings":
-        treeComponent?.openColumns(overflowTrigger);
         break;
       case "toggleGantt":
         toggleGanttPane();
@@ -571,6 +553,10 @@
       if (!$tree_data?.data || !$table_selected_id) return false;
       return isNodeEffectivelyArchived($table_selected_id, $tree_data.data);
     })()
+  );
+  // ツールバーの削除ボタンの名前。行メニューの項目名とそろえる（決まり H）。
+  let removeLabel = $derived(
+    `${isMultiSelect ? `${selectionSize}件 ` : ""}${anchorIsArchived ? "完全に削除" : "アーカイブ"}`
   );
   let anchorIsRoot = $derived(
     Boolean(
@@ -723,32 +709,6 @@
   );
   let overflowMenuItems = $derived(
     (() => {
-      const moveGroup = [
-        {
-          id: "moveUp",
-          action: "overflowAction",
-          title: "上に移動",
-          disabled: !selectionTreeCapabilities.moveUp,
-        },
-        {
-          id: "moveDown",
-          action: "overflowAction",
-          title: "下に移動",
-          disabled: !selectionTreeCapabilities.moveDown,
-        },
-        {
-          id: "outdent",
-          action: "overflowAction",
-          title: "アウトデント",
-          disabled: !selectionTreeCapabilities.outdent,
-        },
-        {
-          id: "indent",
-          action: "overflowAction",
-          title: "インデント",
-          disabled: !selectionTreeCapabilities.indent,
-        },
-      ];
       const expandGroup = [
         { id: "expandAll", action: "overflowAction", title: "すべて展開" },
         { id: "collapseAll", action: "overflowAction", title: "すべて折りたたみ" },
@@ -767,12 +727,8 @@
           disabled: quillConvertCount === 0,
         },
       ];
+      // 列の設定はツールバーの右端のアイコンから開く（ここには入れない）。
       const viewGroup = [
-        {
-          id: "columnSettings",
-          action: "overflowAction",
-          title: "列の設定",
-        },
         // 表示トグルは menuitemcheckbox + aria-checked で現在の状態を出す。
         // ラベルの動詞が反転するだけでは、メニューを開いた時点でどちらの状態か
         // を読み取れず、支援技術にも状態が渡らなかった。
@@ -801,7 +757,9 @@
           checked: $show_completed,
         },
       ];
-      const groups = [moveGroup, expandGroup, memoGroup, viewGroup];
+      // 移動・インデントはツールバーに常に出ているので、ここには入れない
+      // （「⋯」は、ツールバーに出しきれないものだけを持つ）。
+      const groups = [expandGroup, memoGroup, viewGroup];
       const out = [];
       for (const g of groups) {
         if (out.length) out.push({ type: "separator" });
@@ -813,14 +771,24 @@
 
   list_view.load();
   /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
+  // 一覧のペインの見方。日ごとも一覧・マップと同じ「見方」なので、ここに並べる
+  // （以前はヘッダーの「探す」「Inbox」と並ぶボタンだった）。
+  /** @type {{ value: "tree" | "map" | "daily"; label: string; title: string }[]} */
   const LIST_VIEWS = [
     { value: "tree", label: "一覧", title: "一覧" },
-    {
-      value: "map",
-      label: "マップ",
-      title: "マップ",
-    },
+    { value: "map", label: "マップ", title: "マップ" },
+    { value: "daily", label: "日ごと", title: "日ごと（今日・これからの予定・これまでの記録）" },
   ];
+  let currentListView = $derived($daily_view.open ? "daily" : $list_view);
+  /** @param {"tree" | "map" | "daily"} value */
+  function chooseListView(value) {
+    if (value === "daily") {
+      openDailyView();
+      return;
+    }
+    closeDailyView();
+    list_view.set(value);
+  }
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
@@ -856,22 +824,19 @@
             {#if $list_view === "map" && !$daily_view.open}
               <HelpMark label="マップの操作" section="map" />
             {/if}
-            <!-- 一覧（ツリー）か、俯瞰マップか。範囲（パンくず）はどちらも同じ。日ごとは別の見方
-                 なので、そのあいだは出さない。 -->
-            {#if !$daily_view.open}
-              <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
-                {#each LIST_VIEWS as option (option.value)}
-                  <button
-                    type="button"
-                    role="radio"
-                    class="ViewOption"
-                    aria-checked={$list_view === option.value ? "true" : "false"}
-                    title={option.title}
-                    onclick={() => list_view.set(option.value)}>{option.label}</button
-                  >
-                {/each}
-              </div>
-            {/if}
+            <!-- 一覧（ツリー）・俯瞰マップ・日ごと。範囲（パンくず）はどれも同じ。 -->
+            <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
+              {#each LIST_VIEWS as option (option.value)}
+                <button
+                  type="button"
+                  role="radio"
+                  class="ViewOption"
+                  aria-checked={currentListView === option.value ? "true" : "false"}
+                  title={option.title}
+                  onclick={() => chooseListView(option.value)}>{option.label}</button
+                >
+              {/each}
+            </div>
           </header>
           {#if $search_view.open}
             <SearchPalette />
@@ -957,25 +922,22 @@
                       ? "アーカイブするノードを選択してください"
                       : anchorIsRoot
                         ? protectedReason || "このノードはアーカイブできません"
-                        : isMultiSelect
-                          ? `${selectionSize}件を削除 (Delete)`
-                          : anchorIsArchived
-                            ? "完全に削除 (Delete)"
-                            : "アーカイブ (Delete)"}
-                    ariaLabel={isMultiSelect
-                      ? `${selectionSize}件を削除`
-                      : anchorIsArchived
-                        ? "完全に削除"
-                        : "アーカイブ"}
+                        : `${removeLabel} (Delete)`}
+                    ariaLabel={removeLabel}
                     variant="text"
                     disabled={removeDisabled}
-                    activeColor={"var(--theme-color-Error-main)"}
-                    normalColor={"var(--theme-color-Error-main)"}
+                    activeColor={anchorIsArchived
+                      ? "var(--theme-color-Error-text)"
+                      : "var(--theme-color-Warning-text)"}
+                    normalColor={anchorIsArchived
+                      ? "var(--theme-color-Error-text)"
+                      : "var(--theme-color-Warning-text)"}
                     onclick={(e) => handleRemove(e, anchorIsArchived ? "permanent" : "archive")}
                   >
+                    <!-- 行メニューと同じ形: アーカイブは箱、完全に削除はごみ箱（決まり H）。 -->
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path
-                        d="M3 6H21M8 6V4C8 3.4 8.4 3 9 3H15C15.6 3 16 3.4 16 4V6M10 11V17M14 11V17M5 6L6 20C6 20.6 6.4 21 7 21H17C17.6 21 18 20.6 18 20L19 6"
+                        d={anchorIsArchived ? MENU_ICON.trash.path : MENU_ICON.archive.path}
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
@@ -986,7 +948,7 @@
                   {#if selectionHasArchived}
                     <IconButton
                       tooltipContent={isMultiSelect ? "選択中のアーカイブ済みノードを復元" : "復元"}
-                      ariaLabel="アーカイブから復元"
+                      ariaLabel="復元"
                       variant="text"
                       activeColor={"var(--theme-color-Primary-text)"}
                       normalColor={"var(--theme-color-Primary-main)"}
@@ -994,7 +956,7 @@
                     >
                       <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path
-                          d="M3 12a9 9 0 1 1 3.6 7.2M3 12V6M3 12h6"
+                          d={MENU_ICON.restore.path}
                           stroke="currentColor"
                           stroke-width="2"
                           stroke-linecap="round"
@@ -1367,7 +1329,7 @@
                     </IconButton>
                   </div>
                 {:else}
-                  <!-- Overflow menu (compact only): move/indent, expand/collapse,
+                  <!-- Overflow menu (compact only): expand/collapse,
                    memo format conversion, and view toggles. The wrapping
                    span carries data-task-menu-trigger so TaskMenu's
                    outside-click handler doesn't fight the toggle click. -->
@@ -1388,6 +1350,35 @@
                     </IconButton>
                   </span>
                 {/if}
+                <!-- 列の設定は表の見た目の設定なので、ノードの操作から離して右端に置く。
+                     以前は列見出しの右端にあり、最後の列の見出しと重なって見えた。 -->
+                <span class="TbGroup TbEnd">
+                  <IconButton
+                    tooltipContent="列の設定"
+                    ariaLabel="列の設定"
+                    variant="text"
+                    normalColor={"var(--theme-color-Sub-main)"}
+                    activeColor={"var(--theme-color-Primary-text)"}
+                    onclick={(e) =>
+                      treeComponent?.openColumns({
+                        rect: e.currentTarget.getBoundingClientRect(),
+                        element: e.currentTarget,
+                      })}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <rect
+                        x="3"
+                        y="4"
+                        width="18"
+                        height="16"
+                        rx="2"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      />
+                      <path d="M9 4v16M15 4v16" stroke="currentColor" stroke-width="2" />
+                    </svg>
+                  </IconButton>
+                </span>
               </div>
               <!-- Filter row: SearchBox stretches to the full toolbar width. -->
               <div class="TbRow TbSearchRow">
@@ -1436,6 +1427,7 @@
     content={confirmDialogContent}
     ok={confirmDialogOk}
     danger={confirmDialogDanger}
+    caution={true}
     callback={callback_confirm}
   />
   <ArchiveScopeDialog
@@ -1507,7 +1499,7 @@
             <ul class="bulk-result-list">
               {#each successfulBulkMemoItems as item (item.id)}
                 <li class="bulk-result-ok">
-                  OK: {item.taskName} ({getMemoFormatLabel(item.fromFormat)}
+                  {item.taskName} ({getMemoFormatLabel(item.fromFormat)}
                   → {getMemoFormatLabel(item.toFormat)})
                 </li>
               {/each}
@@ -1515,11 +1507,13 @@
           {/if}
 
           {#if failedBulkMemoItems.length > 0}
-            <p class="bulk-section-label bulk-error-label">Errors ({failedBulkMemoItems.length})</p>
+            <p class="bulk-section-label bulk-error-label">
+              失敗（{failedBulkMemoItems.length}件）
+            </p>
             <ul class="bulk-result-list">
               {#each failedBulkMemoItems as item (item.id)}
                 <li class="bulk-result-err">
-                  Error: {item.taskName}: {item.error}
+                  {item.taskName}: {item.error}
                 </li>
               {/each}
             </ul>
@@ -1531,17 +1525,18 @@
         {/if}
       </div>
 
-      <div class="bulk-convert-footer">
+      <div class="bulk-convert-footer ui-dialog-actions">
+        <button type="button" class="ui-action" onclick={closeBulkMemoFormatConfirm}>
+          {bulkMemoPhase === "done" ? "閉じる" : "キャンセル"}
+        </button>
         {#if bulkMemoPhase === "ready"}
           <button
-            class="bulk-convert-btn"
+            type="button"
+            class="ui-action primary"
             disabled={bulkMemoItems.length === 0}
             onclick={applyBulkMemoFormat}>変換</button
           >
         {/if}
-        <button class="bulk-close-btn" onclick={closeBulkMemoFormatConfirm}>
-          {bulkMemoPhase === "done" ? "閉じる" : "キャンセル"}
-        </button>
       </div>
     </div>
   </Modal>
@@ -1714,6 +1709,9 @@
   .TbButtonsRow {
     flex-wrap: wrap;
   }
+  .TbEnd {
+    margin-left: auto;
+  }
   /* Scroll the toolbar at narrow widths without shifting the detail pane. */
   .TbButtonsRowCompact {
     flex-wrap: nowrap;
@@ -1802,7 +1800,7 @@
   }
 
   .bulk-convert-header {
-    padding: var(--sp3) var(--sp4);
+    padding: var(--sp3) var(--modal-close-space) var(--sp3) var(--sp4);
     font-weight: bold;
     font-size: 1.05rem;
     color: var(--theme-color-Sub-main);
@@ -1876,36 +1874,8 @@
   }
 
   .bulk-convert-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--sp2);
     padding: var(--sp3) var(--sp4);
     border-top: 1px solid var(--theme-color-Sub-dark);
     background-color: var(--theme-color-Main-main);
-  }
-
-  .bulk-convert-btn,
-  .bulk-close-btn {
-    border: none;
-    border-radius: var(--shape-xs);
-    padding: var(--sp1) var(--sp3);
-    font-size: var(--font-body-md);
-  }
-
-  .bulk-convert-btn {
-    cursor: pointer;
-    background-color: var(--theme-color-Primary-text);
-    color: var(--theme-color-Main-main);
-  }
-
-  .bulk-convert-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .bulk-close-btn {
-    cursor: pointer;
-    background-color: var(--theme-color-Sub-dark);
-    color: var(--theme-color-Main-main);
   }
 </style>

@@ -13,6 +13,7 @@ import {
   run,
   select,
   overview,
+  columnSettings,
 } from "./support.js";
 
 /** 長い名前・多親・タグの多いノードを足した、崩れが出やすいワークスペース。 */
@@ -133,7 +134,7 @@ async function walkMainScreens(page, check, suffix) {
   // 「元に戻しました」の通知は 6 秒出る。次の画面の検査に重ならないよう閉じる。
   await page.getByRole("button", { name: "通知を閉じる", exact: true }).click();
 
-  await overflow(page, "列の設定");
+  await columnSettings(page);
   const columns = page.getByRole("dialog", { name: "列の設定" });
   await columns.getByRole("checkbox", { name: "タグ", exact: true }).check();
   await check(`列の設定${suffix}`);
@@ -142,7 +143,7 @@ async function walkMainScreens(page, check, suffix) {
   await page.getByRole("button", { name: "タグフィルター", exact: true }).click();
   await check(`タグ絞り込み${suffix}`);
   await page.keyboard.press("Escape");
-  await overflow(page, "列の設定");
+  await columnSettings(page);
   await columns.getByRole("checkbox", { name: "タグ", exact: true }).uncheck();
   await page.keyboard.press("Escape");
 
@@ -169,7 +170,7 @@ test("main screens, menus, dialogs and panels have no overlapping, clipped or hi
     const opened = app.electronApp.waitForEvent("window");
     await page.getByRole("button", { name: "ノード詳細の操作" }).click();
     await check("詳細の操作メニュー");
-    await page.getByRole("menuitem", { name: "別Windowで開く", exact: true }).click();
+    await page.getByRole("menuitem", { name: "別のウィンドウで開く", exact: true }).click();
     const detailWindow = await opened;
     await expect(detailWindow.getByRole("region", { name: "ノード詳細" })).toBeVisible();
     await detailWindow.evaluate(
@@ -217,7 +218,7 @@ test("the same screens stay clean in compact density, light theme and a narrow w
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
     await page.getByRole("button", { name: "コンパクト", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("checkbox", { name: "Dark / Light", exact: true }).setChecked(true);
+    await page.getByRole("switch", { name: "ライトテーマ", exact: true }).setChecked(true);
     await walkMainScreens(page, check, "・コンパクト・ライト");
 
     await app.electronApp.evaluate(({ BrowserWindow }) =>

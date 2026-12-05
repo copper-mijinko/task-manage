@@ -9,7 +9,7 @@
 
   /**
    * @typedef {Object} Props
-   * @property {any} [menuItems]
+   * @property {any} [menuItems] 項目。`icon` は menu_icons.ts の線のアイコン、`caution` は注意の操作（アーカイブ、黄）、`danger` は元に戻せない操作（赤）
    * @property {any} [position]
    * @property {boolean} [show]
    * @property {string} [taskText]
@@ -177,6 +177,8 @@
             <button
               class="task-menu-item"
               class:disabled={item.disabled}
+              class:danger={item.danger}
+              class:caution={item.caution}
               class:has-children={item.children?.length > 0}
               disabled={item.disabled}
               role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
@@ -272,7 +274,10 @@
     min-width: 10.5rem;
     display: flex;
     flex-direction: column;
-    overflow: visible;
+    /* 低い窓では項目が入りきらないので、窓の高さで止めて中をスクロールする（端で切れない）。 */
+    box-sizing: border-box;
+    max-height: calc(100vh - 2 * var(--sp2));
+    overflow-y: auto;
   }
 
   .menu-item-shell {
@@ -340,13 +345,24 @@
     font-weight: 700;
   }
 
+  /* 線のアイコン（menu_icons.ts）。塗らずに 2px の線で描き、文字と同じ色にする。 */
   .menu-icon {
-    width: 0.7125rem;
-    height: 0.7125rem;
+    width: 1rem;
+    height: 1rem;
     flex-shrink: 0;
-    fill: var(--theme-color-Sub-light);
-    stroke: var(--theme-color-Sub-light);
-    stroke-width: 1.5;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* 注意の操作（アーカイブ: 消えるが戻せる）は黄、元に戻せない操作（完全に削除）は赤（決まり C）。 */
+  .task-menu-item.caution {
+    color: var(--theme-color-Warning-text);
+  }
+  .task-menu-item.danger {
+    color: var(--theme-color-Error-text);
   }
 
   .submenu-arrow {

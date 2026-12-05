@@ -267,7 +267,7 @@ describe("ProjectPage", () => {
     expect(backend.node("task-1").format).toBe("markdown");
     expect(backend.node("task-1").body).toBe("launch");
     expect(screen.getByText("変換済み（1件）")).toBeInTheDocument();
-    expect(screen.getByText(/OK: First Task/)).toBeInTheDocument();
+    expect(screen.getByText(/First Task \(Quill → Markdown\)/)).toBeInTheDocument();
     expect(screen.getByText("変換が完了しました。")).toBeInTheDocument();
   });
 
@@ -310,7 +310,8 @@ describe("ProjectPage", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "変換", exact: true }));
     await settle();
 
-    expect(screen.getByText(/Error: First Task/)).toBeInTheDocument();
+    expect(screen.getByText("失敗（1件）")).toBeInTheDocument();
+    expect(screen.getByText(/First Task:/)).toBeInTheDocument();
     expect(backend.node("task-1").format).toBe("quill");
   });
 

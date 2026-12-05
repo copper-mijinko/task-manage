@@ -1,7 +1,7 @@
 <script>
   import { getContext, onDestroy, onMount, tick } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
-  import { closeDailyView, daily_grouping } from "@features/daily/stores/daily";
+  import { daily_grouping } from "@features/daily/stores/daily";
   import { buildDaily, groupByTop } from "@features/daily/utils/daily";
   import { date_time_format } from "@stores/preferences";
   import { formatDateValue, isoDate } from "@lib/utils/datetime_shortcuts";
@@ -126,7 +126,7 @@
         >
       {/each}
     </div>
-    <button type="button" class="CloseButton" onclick={closeDailyView}>一覧に戻る</button>
+    <!-- 一覧へは、「一覧の出し方」の「一覧」で戻る（同じことをするボタンを 2 つ置かない）。 -->
   </div>
   <div class="Days">
     {#each days as dayItem (dayItem.date)}
@@ -178,8 +178,9 @@
   .DailyTitle {
     font-size: var(--font-body-md);
   }
-  .CloseButton,
   .MoreButton {
+    display: block;
+    margin: var(--sp3) auto 0;
     flex: 0 0 auto;
     min-height: var(--tap-min);
     padding: 0 var(--sp3);
@@ -191,12 +192,10 @@
     font-size: var(--font-label-md);
     cursor: pointer;
   }
-  .CloseButton:hover,
   .MoreButton:hover,
   .Entry:hover {
     background-color: var(--hover-bg);
   }
-  .CloseButton:focus-visible,
   .MoreButton:focus-visible,
   .Entry:focus-visible {
     outline: 2px solid var(--focus-ring-color);
@@ -311,21 +310,18 @@
     color: var(--theme-color-Success-main, var(--fg-muted));
     font-weight: 600;
   }
+  /* 種類と時刻（「入れた 20:11」など）は押せないので、枠も塗りも付けない。色の文字だけ
+     （枠付きだとボタンに見えた）。色は文字に載せる *-text（コントラストはテストで固定）。 */
   .Kind {
-    padding: 0 6px;
-    border: 1px solid var(--border-muted);
-    border-radius: 999px;
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
     white-space: nowrap;
   }
   .Kind[data-kind="overdue"] {
-    border-color: var(--theme-color-Error-main, var(--border-default));
-    color: var(--theme-color-Error-main, var(--fg-default));
+    color: var(--theme-color-Error-text);
   }
   .Kind[data-kind="today"] {
-    border-color: var(--theme-color-Primary-main);
-    color: var(--theme-color-Primary-main);
+    color: var(--theme-color-Primary-text);
   }
   .EntryMeta {
     display: flex;
@@ -333,9 +329,5 @@
     gap: var(--sp3);
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
-  }
-  .MoreButton {
-    display: block;
-    margin: var(--sp3) auto 0;
   }
 </style>

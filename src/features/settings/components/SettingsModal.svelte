@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { openHelp } from "@features/help/stores/help";
   import Modal from "@lib/primitives/Modal.svelte";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
   import SegmentedControl from "@lib/primitives/SegmentedControl.svelte";
   import {
     date_time_format,
@@ -33,25 +33,20 @@
   type Category = {
     id: CategoryId;
     label: string;
-    /** Optional short hint shown under the label in the sidebar. */
-    description?: string;
   };
 
   const categories: Category[] = [
     {
       id: "appearance",
       label: "外観",
-      description: "表示密度・上の階層・表示倍率",
     },
     {
       id: "datetime-format",
       label: "日時フォーマット",
-      description: "Ctrl+; / Ctrl+: で挿入する書式",
     },
     {
       id: "about",
       label: "バージョン情報",
-      description: "アプリのバージョンを確認",
     },
   ];
 
@@ -117,22 +112,11 @@
   let previewTime = $derived(formatTime(now, $date_time_format));
 </script>
 
-<Modal {show} {toggle} width="80%" height="80%" label="設定">
+<Modal {show} {toggle} width="80%" height="80%" label="設定" closeButton={false}>
   <div class="Container">
     <header class="Header">
       <h2 class="Title">設定</h2>
-      <button type="button" class="CloseBtn" onclick={toggle} aria-label="閉じる">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M6 6L18 18M18 6L6 18"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            fill="none"
-          />
-        </svg>
-      </button>
+      <CloseButton onclick={toggle} />
     </header>
 
     <div class="Body">
@@ -148,35 +132,16 @@
                 onclick={() => (selected = cat.id)}
               >
                 <span class="CategoryLabel">{cat.label}</span>
-                {#if cat.description}
-                  <span class="CategoryDesc">{cat.description}</span>
-                {/if}
               </button>
             </li>
           {/each}
         </ul>
-        <!-- 使い方とキーボード操作の一覧はヘルプに 1 か所でまとめる（設定は変えられるものだけ）。 -->
-        <button
-          type="button"
-          class="HelpLink"
-          onclick={() => {
-            toggle();
-            openHelp("shortcuts");
-          }}
-        >
-          <span class="CategoryLabel">ヘルプ</span>
-          <span class="CategoryDesc">使い方・ショートカットキー</span>
-        </button>
       </nav>
 
       <section class="Detail" aria-live="polite">
         {#if selected === "appearance"}
           <header class="DetailHeader">
             <h3 class="DetailTitle">外観</h3>
-            <p class="DetailHint">
-              <strong>標準</strong>はゆとりのある余白、<strong>コンパクト</strong
-              >は余白を抑えた表示です。文字の読みやすさと操作方法は共通です。
-            </p>
           </header>
 
           <div class="Field">
@@ -229,35 +194,48 @@
             </div>
           {/if}
 
-          <div class="Field" aria-label="表示倍率">
-            <span class="FieldLabel">表示倍率 {zoomPercent}%</span>
-            <!-- .Field は space-between なので、ボタンを直下に 3 つ置くと
-                 横いっぱいに散らばり、対になる「縮小」と「拡大」のあいだに
-                 「100%に戻す」が挟まる。1 つの群にまとめて、すぐ上の
-                 表示密度の行と同じ「ラベル左・操作右」の形にする。 -->
-            <div class="FieldControls">
-              <button class="ui-action" onclick={() => changeZoom("out")}>縮小</button>
-              <button class="ui-action" onclick={() => changeZoom("in")}>拡大</button>
-              <!-- 100% のときの「100%に戻す」は押しても何も起きない。押せる見た目の
-                   ままだと、効かなかったのか操作を間違えたのか区別できない。 -->
+          <div class="Field">
+            <span class="FieldLabel" id="settings-zoom-label">表示倍率</span>
+            <!-- マップの拡大・縮小と同じ形（−・倍率・＋）。倍率を押すと 100% に戻す。 -->
+            <div class="ZoomControls" role="group" aria-labelledby="settings-zoom-label">
               <button
-                class="ui-action"
-                disabled={zoomPercent === 100}
-                onclick={() => changeZoom("reset")}>100%に戻す</button
+                type="button"
+                class="ZoomTool"
+                aria-label="縮小"
+                title="縮小"
+                onclick={() => changeZoom("out")}
               >
+                <svg viewBox="0 0 24 24" aria-hidden="true"
+                  ><circle cx="10.5" cy="10.5" r="6.5" /><path
+                    d="M15.5 15.5L20 20M7.5 10.5h6"
+                  /></svg
+                >
+              </button>
+              <button
+                type="button"
+                class="ZoomTool ZoomValue"
+                aria-label={`表示倍率 ${zoomPercent}%（押すと 100% に戻す）`}
+                title="100%"
+                onclick={() => changeZoom("reset")}>{zoomPercent}%</button
+              >
+              <button
+                type="button"
+                class="ZoomTool"
+                aria-label="拡大"
+                title="拡大"
+                onclick={() => changeZoom("in")}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"
+                  ><circle cx="10.5" cy="10.5" r="6.5" /><path
+                    d="M15.5 15.5L20 20M7.5 10.5h6M10.5 7.5v6"
+                  /></svg
+                >
+              </button>
             </div>
           </div>
-          <p class="Note">
-            <strong>補足:</strong>
-            切り替えは即時反映され、次回起動時にも復元されます。テーマ（Dark / Light）の選択とは独立して機能します。
-          </p>
         {:else if selected === "datetime-format"}
           <header class="DetailHeader">
             <h3 class="DetailTitle">日時フォーマット</h3>
-            <p class="DetailHint">
-              テキスト入力で <kbd>Ctrl</kbd>+<kbd>;</kbd> を押すと日付、
-              <kbd>Ctrl</kbd>+<kbd>:</kbd> を押すと時刻が現在のカーソル位置に挿入されます。 ここで挿入時の表記を切り替えられます。
-            </p>
           </header>
 
           <div class="Field">
@@ -282,16 +260,9 @@
               <code class="PreviewValue">{previewTime}</code>
             </div>
           </div>
-
-          <p class="Note">
-            <strong>補足:</strong>
-            <code>&lt;input type="date"&gt;</code> や <code>&lt;input type="time"&gt;</code>
-            では仕様上 ISO 形式が必要なため、ここでの設定にかかわらず YYYY-MM-DD / HH:MM 形式で値がセットされます。
-          </p>
         {:else if selected === "about"}
           <header class="DetailHeader">
             <h3 class="DetailTitle">バージョン情報</h3>
-            <p class="DetailHint">現在インストールされているアプリのバージョンです。</p>
           </header>
 
           <dl class="AboutList">
@@ -335,27 +306,6 @@
     font-size: var(--font-title-md);
     font-weight: 600;
     color: var(--theme-color-Sub-main);
-  }
-  .CloseBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.3125rem;
-    height: 1.3125rem;
-    padding: 0;
-    margin: 0;
-    border: none;
-    background: transparent;
-    color: var(--theme-color-Sub-main);
-    border-radius: var(--shape-xs);
-    cursor: pointer;
-  }
-  .CloseBtn:hover {
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
-  }
-  .CloseBtn svg {
-    width: 0.825rem;
-    height: 0.825rem;
   }
 
   .Body {
@@ -404,37 +354,10 @@
     background-color: color-mix(in srgb, var(--theme-color-Primary-main) 12%, transparent);
     border-left-color: var(--theme-color-Primary-main);
   }
-  .HelpLink {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    margin-top: var(--sp2);
-    padding: var(--sp2) var(--sp3);
-    border: none;
-    border-top: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 18%, transparent);
-    border-left: 3px solid transparent;
-    background: transparent;
-    color: var(--theme-color-Sub-light);
-    text-align: left;
-    cursor: pointer;
-  }
-  .HelpLink:hover {
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 8%, transparent);
-  }
-  .HelpLink:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
-  }
   .CategoryLabel {
     font-size: var(--font-body-md);
     font-weight: 500;
     color: var(--theme-color-Sub-light);
-  }
-  .CategoryDesc {
-    font-size: var(--font-label-sm);
-    color: var(--theme-color-Sub-main);
-    line-height: 1.4;
   }
 
   .Detail {
@@ -456,12 +379,6 @@
     font-size: var(--font-title-md);
     font-weight: 600;
     color: var(--theme-color-Sub-light);
-  }
-  .DetailHint {
-    margin: 0;
-    font-size: var(--font-body-sm);
-    color: var(--theme-color-Sub-main);
-    line-height: 1.6;
   }
 
   .FieldControls {
@@ -549,16 +466,6 @@
     color: var(--theme-color-Sub-light);
   }
 
-  .Note {
-    margin: 0;
-    padding: var(--sp2) var(--sp3);
-    border-left: 3px solid color-mix(in srgb, var(--theme-color-Sub-main) 30%, transparent);
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 5%, transparent);
-    font-size: var(--font-label-md);
-    color: var(--theme-color-Sub-main);
-    line-height: 1.6;
-  }
-
   .AboutList {
     display: flex;
     flex-direction: column;
@@ -601,25 +508,46 @@
     font-family: "Consolas", "Courier New", monospace;
     font-size: var(--font-body-sm);
   }
-  .Note code {
-    padding: 0 4px;
-    border-radius: var(--shape-xs);
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 14%, transparent);
-    font-family: "Consolas", "Courier New", monospace;
-    font-size: 0.95em;
+  .ZoomControls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
   }
-  .Note strong {
-    color: var(--theme-color-Sub-light);
+  /* マップのツールバーの拡大・縮小（.MapTool）と同じ作り（決まり H）。 */
+  .ZoomTool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+    padding: 0;
+    border: 0;
+    border-radius: var(--shape-sm);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
   }
-  .DetailHint kbd {
-    display: inline-block;
-    padding: 0 var(--sp1);
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 35%, transparent);
-    border-bottom-width: 2px;
-    border-radius: var(--shape-xs);
-    background-color: var(--theme-color-Main-light);
-    font-family: "Consolas", "Courier New", monospace;
-    font-size: 0.85em;
-    color: var(--theme-color-Sub-light);
+  .ZoomTool svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .ZoomTool:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .ZoomTool:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .ZoomValue {
+    min-width: 3.25rem;
+    font-size: var(--font-label-md);
+    font-variant-numeric: tabular-nums;
   }
 </style>

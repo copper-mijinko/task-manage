@@ -243,6 +243,11 @@ export async function overflow(page, item, role = "menuitem") {
   await page.getByRole(role, { name: item, exact: true }).click();
 }
 
+/** ツールバーの右端の「列の設定」を開く。 */
+export async function columnSettings(page) {
+  await page.getByRole("button", { name: "列の設定", exact: true }).click();
+}
+
 /** 保存が終わるまで待つ（ヘッダの保存状態）。 */
 export async function saved(page) {
   await expect(page.getByRole("status").filter({ hasText: "保存済み" })).toBeVisible();

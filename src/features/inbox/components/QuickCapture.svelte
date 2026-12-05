@@ -6,6 +6,7 @@
     workspaceNavigation,
   } from "@features/workspace/application/workspace";
   import { modalLayer } from "@lib/actions/modal_layer";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import HelpMark from "@features/help/components/HelpMark.svelte";
 
@@ -155,15 +156,7 @@ primitive (no Card chrome, no padding-aware layout).
         </svg>
         <span>Inboxへ追加</span>
         <HelpMark label="クイック追加の使い方" section="capture" />
-        <button
-          type="button"
-          class="CloseBtn"
-          data-testid="quick-capture-close"
-          onclick={close}
-          aria-label="閉じる"
-        >
-          ✕
-        </button>
+        <CloseButton className="CloseBtn" testid="quick-capture-close" onclick={close} />
       </div>
 
       <input
@@ -180,32 +173,36 @@ primitive (no Card chrome, no padding-aware layout).
       />
 
       <div class="CaptureExtras">
+        <!-- オン・オフの切り替えなので、ボタンでなくスイッチ（つまみが滑る形）で出す。 -->
         <button
           type="button"
-          class="ui-action TodayToggle"
-          aria-pressed={forToday ? "true" : "false"}
-          title="今日に入れる"
+          class="TodayToggle"
+          role="switch"
+          aria-checked={forToday ? "true" : "false"}
           onclick={() => {
             forToday = !forToday;
             // 続けて Enter で足せるよう、入力欄に戻す。
             inputEl?.focus();
-          }}>今日</button
+          }}
+          ><span class="TodayTrack" aria-hidden="true"><span class="TodayKnob"></span></span
+          >今日に入れる</button
         >
         {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
       </div>
-      <div class="capture-actions">
-        <!-- 繰り返し使う「追加」(Enter) が主ボタン。「追加して閉じる」
-             (Shift+Enter) は副次。以前は逆で、たまにしか使わないほうが
-             青い主ボタンだった。 -->
+      <!-- ダイアログの下の操作の並び（.ui-dialog-actions: 右寄せ・間を空ける）。繰り返し使う
+           「追加」(Enter) が主の操作で右、「追加して閉じる」(Shift+Enter) は副で左。 -->
+      <div class="capture-actions ui-dialog-actions">
         <button
-          class="ui-action primary"
-          disabled={busy || !workspaceReady || !parsed.name}
-          onclick={() => handleAdd(false)}>追加</button
-        >
-        <button
+          type="button"
           class="ui-action"
           disabled={busy || !workspaceReady || !parsed.name}
           onclick={() => handleAdd(true)}>追加して閉じる</button
+        >
+        <button
+          type="button"
+          class="ui-action primary"
+          disabled={busy || !workspaceReady || !parsed.name}
+          onclick={() => handleAdd(false)}>追加</button
         >
       </div>
       {#if !workspaceReady || errorMessage}
@@ -253,9 +250,54 @@ primitive (no Card chrome, no padding-aware layout).
     gap: var(--sp2);
     margin-top: var(--sp2);
   }
-  .TodayToggle[aria-pressed="true"] {
-    border-color: var(--theme-color-Primary-main);
-    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 18%, transparent);
+  /* オン・オフの切り替え。つまみが滑るスイッチの形にする（ボタンの形ではオン・オフの
+     切り替えに見えなかった）。オンは帯を Primary.text で塗り、つまみが右へ寄る。 */
+  .TodayToggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp2);
+    min-height: var(--tap-min);
+    padding: 0 var(--sp1);
+    border: none;
+    border-radius: var(--shape-sm);
+    background: transparent;
+    color: var(--fg-default);
+    font: inherit;
+    font-size: var(--font-label-md);
+    cursor: pointer;
+  }
+  .TodayToggle:hover {
+    background-color: var(--hover-bg);
+  }
+  .TodayToggle:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .TodayTrack {
+    position: relative;
+    flex: none;
+    width: 2rem;
+    height: 1.125rem;
+    border-radius: 999px;
+    background-color: var(--border-default);
+    transition: background-color 0.2s ease;
+  }
+  .TodayKnob {
+    position: absolute;
+    top: 0.125rem;
+    left: 0.125rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 50%;
+    background-color: var(--theme-color-Main-main);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--theme-color-Black-main) 30%, transparent);
+    transition: left 0.2s ease;
+  }
+  .TodayToggle[aria-checked="true"] .TodayTrack {
+    background-color: var(--theme-color-Primary-text);
+  }
+  .TodayToggle[aria-checked="true"] .TodayKnob {
+    left: calc(100% - 1rem);
   }
   .TagChip {
     padding: 0 var(--sp2);
@@ -289,20 +331,8 @@ primitive (no Card chrome, no padding-aware layout).
     color: var(--theme-color-Primary-main);
     flex-shrink: 0;
   }
-  .CloseBtn {
+  .QuickCaptureHeader :global(.CloseBtn) {
     margin-left: auto;
-    background: transparent;
-    border: none;
-    color: color-mix(in srgb, var(--theme-color-Sub-main) 70%, transparent);
-    font-size: 0.825rem;
-    cursor: pointer;
-    line-height: 1;
-    padding: 0.15rem var(--sp2);
-    border-radius: var(--shape-xs);
-  }
-  .CloseBtn:hover {
-    color: var(--theme-color-Sub-main);
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
   }
   .QuickCaptureInput {
     width: 100%;

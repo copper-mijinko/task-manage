@@ -174,6 +174,46 @@ describe("theme contrast", () => {
         }
       }
 
+      // 塗らない色の文字の印（マップの「未仕分け N」「N日」「一致 N 件」、日ごとの
+      // 「期限切れ」「今日」）。塗りを外したので、文字の色だけで地の上で読めること。
+      it("unfilled colored labels stay readable on the canvas (map, daily)", () => {
+        for (const bg of [
+          semantic["canvas-default"],
+          semantic["canvas-subtle"],
+          c.Main.main,
+          c.Main.light,
+        ]) {
+          for (const fg of [c.Warning.text, c.Primary.text, c.Error.text, semantic["fg-muted"]]) {
+            expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+          }
+        }
+      });
+
+      // 主の操作（.ui-action.primary）は Primary.text の塗りに Main.main の文字、元に戻せない
+      // 操作の確定（.ui-action.danger）は Error.text の塗りに Main.main の文字（塗りの決まり）。
+      it("Primary.text carries Main-main text when used as a fill (primary button)", () => {
+        expect(contrastRatio(c.Primary.text, c.Main.main)).toBeGreaterThanOrEqual(
+          WCAG_AA_NORMAL_TEXT
+        );
+      });
+      it("Warning.text carries Main-main text when used as a fill (caution button)", () => {
+        expect(contrastRatio(c.Warning.text, c.Main.main)).toBeGreaterThanOrEqual(
+          WCAG_AA_NORMAL_TEXT
+        );
+      });
+      it("Error.text carries Main-main text when used as a fill (danger button)", () => {
+        expect(contrastRatio(c.Error.text, c.Main.main)).toBeGreaterThanOrEqual(
+          WCAG_AA_NORMAL_TEXT
+        );
+      });
+
+      // 「画面を検索」のいまの一致は Warning.main の塗りに黒の文字。
+      it("the current page-search match keeps black text readable on Warning.main", () => {
+        expect(contrastRatio(c.Black.main, c.Warning.main)).toBeGreaterThanOrEqual(
+          WCAG_AA_NORMAL_TEXT
+        );
+      });
+
       it("Primary.text also carries Main-light text when used as a fill", () => {
         // SegmentedControl の選択中セグメントは Primary.text の塗りの上に
         // Main.light の文字を置く。

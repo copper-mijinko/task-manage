@@ -279,6 +279,7 @@
           <p>保存先のフォルダーを設定すると、プロジェクトとメモを作成できます。</p>
           <button
             type="button"
+            class="ui-action primary"
             onclick={() => {
               $sidebarCollapsed = false;
               $showWorkspaceSetup = true;
@@ -459,29 +460,14 @@
     margin: var(--sp2) 0 var(--sp4);
     font-size: var(--font-body-md);
   }
-  /* はじめにすることはこれ 1 つなので、パレットの「その上に文字を載せる塗り」用の
-     Primary-text の面で出す（文字は Main-main。選択中の SegmentedControl と同じ組）。 */
+  /* はじめにすることはこれ 1 つ。色はダイアログの主の操作と同じ .ui-action.primary
+     （決まり H）で、大きさだけ大きくする。 */
   .EmptyStart button {
     min-height: 2.25rem;
     padding: 0 var(--sp5);
-    border: none;
     border-radius: var(--shape-sm);
-    color: var(--theme-color-Main-main);
-    background: var(--theme-color-Primary-text);
     font-size: var(--font-body-md);
     font-weight: 700;
-    cursor: pointer;
-  }
-  .EmptyStart button:hover {
-    background: color-mix(
-      in srgb,
-      var(--theme-color-Primary-text) 88%,
-      var(--theme-color-Sub-main)
-    );
-  }
-  .EmptyStart button:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: 2px;
   }
   /* SplitPanes 内の Resizer は z-index: 999。マスクはそれより上に置く。 */
   .SidebarMask {

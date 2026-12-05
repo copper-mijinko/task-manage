@@ -240,8 +240,10 @@
   .s-dot-static[data-status=""] {
     visibility: hidden;
   }
+  /* 未設定は、設定済みのステータスとは性質が違うので薄く出す。詳細の日付・タグの
+     「未設定」と同じ色（決まり H）。 */
   .s-chip[data-status=""] .s-label {
-    color: color-mix(in srgb, var(--theme-color-Sub-main) 55%, transparent);
+    color: var(--fg-muted);
   }
   .s-chip[data-status="Open"] .s-dot {
     background: color-mix(in srgb, var(--dot-color) 30%, transparent);

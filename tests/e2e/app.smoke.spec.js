@@ -299,13 +299,12 @@ test("toggles the theme and persists the new value into meta.json", async () => 
   const app = await launchSeededApp();
 
   try {
-    const themeToggle = app.window.locator(".ToggleButton");
-    const themeCheckbox = app.window.locator('.ToggleButton input[type="checkbox"]');
+    const themeSwitch = app.window.getByRole("switch", { name: "ライトテーマ" });
 
-    await expect(themeCheckbox).not.toBeChecked();
+    await expect(themeSwitch).toHaveAttribute("aria-checked", "false");
 
-    await themeToggle.click();
-    await expect(themeCheckbox).toBeChecked();
+    await themeSwitch.click();
+    await expect(themeSwitch).toHaveAttribute("aria-checked", "true");
 
     await expect.poll(() => readJson(path.join(app.tempDir, "meta.json")).theme).toBe("light");
   } finally {

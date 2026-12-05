@@ -48,7 +48,6 @@
    * @property {(detail: { id: string, width: number }) => void} [oncolumnwidth]
    * @property {() => void} [onselectall]
    * @property {() => void} [onclearselection]
-   * @property {(event: MouseEvent) => void} [oncolumnsettings] 見出しの右端の「列の設定」
    */
 
   /** @type {Props} */
@@ -60,7 +59,6 @@
     oncolumnwidth,
     onselectall,
     onclearselection,
-    oncolumnsettings,
   } = $props();
 
   let headerCheckboxEl = $state();
@@ -144,7 +142,7 @@
   }
 
   /**
-   * 列の設定を開く。トリガーはツールバーの「…」メニュー項目なので、
+   * 列の設定を開く。トリガーはツールバーの右端のボタン。
    * クリックイベントそのものが渡ってくるとは限らない。要素を持たない
    * 呼び出し側のために、位置だけ（DOMRect）でも開けるようにしておく。
    */
@@ -740,21 +738,6 @@
       </div>
     </div>
   {/each}
-  {#if oncolumnsettings}
-    <!-- 列の設定を、見出しの右端から開ける（以前は「表示と操作」メニューの奥だけ）。 -->
-    <button
-      type="button"
-      class="ColumnSettingsButton"
-      aria-label="列の設定"
-      title="列の設定"
-      onclick={(event) => oncolumnsettings(event)}
-    >
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2" />
-        <path d="M9 4v16M15 4v16" stroke="currentColor" stroke-width="2" />
-      </svg>
-    </button>
-  {/if}
 </div>
 
 {#if showPanel}
@@ -800,6 +783,11 @@
               </svg>
             </span>
             <span class="ColumnLabel">{setting.label}</span>
+            <!-- 並べ替えはできない（いつも先頭）。ほかの行と幅の入力をそろえるため、
+                 矢印と同じ幅だけ空けておく。 -->
+            <span class="MoveButtons" aria-hidden="true"
+              ><span class="MoveSpacer"></span><span class="MoveSpacer"></span></span
+            >
           {:else}
             <input
               type="checkbox"
@@ -821,8 +809,8 @@
                   column_settings.moveUp(setting.id);
                 }}
               >
-                <svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M12 5l-7 7h4v7h6v-7h4z" />
+                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M12 19V5M5 12l7-7 7 7" />
                 </svg>
               </button>
               <button
@@ -834,8 +822,8 @@
                   column_settings.moveDown(setting.id);
                 }}
               >
-                <svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M12 19l7-7h-4V5h-6v7H5z" />
+                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M12 5v14M5 12l7 7 7-7" />
                 </svg>
               </button>
             </div>
@@ -923,35 +911,6 @@
 {/if}
 
 <style>
-  /* 見出しの右下の角に小さく置く（列の幅には入れない）。 */
-  .ColumnSettingsButton {
-    position: absolute;
-    right: 2px;
-    bottom: 2px;
-    z-index: 2;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    padding: 2px;
-    border: none;
-    border-radius: var(--shape-xs);
-    background-color: var(--header-bg);
-    color: var(--header-fg);
-    cursor: pointer;
-  }
-  .ColumnSettingsButton:hover {
-    background-color: var(--hover-bg);
-  }
-  .ColumnSettingsButton:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
-  }
-  .ColumnSettingsButton svg {
-    width: 100%;
-    height: 100%;
-  }
   .TableRow {
     --header-bg: var(--canvas-subtle);
     --header-fg: var(--theme-color-Sub-main);
@@ -1246,9 +1205,12 @@
   .SettingsRow:hover {
     background-color: color-mix(in srgb, var(--theme-color-Primary-main) 10%, transparent);
   }
+  /* 先頭の欄（鍵・チェックボックス）は同じ幅にして、列の名前の書き出しをそろえる。 */
   .LockIcon {
-    width: 0.675rem;
-    height: 0.675rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    padding: 0.0625rem;
+    box-sizing: border-box;
     flex-shrink: 0;
     opacity: 0.4;
     display: flex;
@@ -1265,8 +1227,9 @@
     user-select: none;
   }
   .SettingsRow input[type="checkbox"] {
-    width: 0.675rem;
-    height: 0.675rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin: 0;
     flex-shrink: 0;
     cursor: pointer;
     accent-color: var(--theme-color-Primary-dark);
@@ -1300,8 +1263,17 @@
     opacity: 0.22;
     cursor: default;
   }
+  .MoveSpacer {
+    width: var(--tap-min);
+    height: var(--tap-min);
+  }
+  /* ツールバーの「上に移動」「下に移動」と同じ線の矢印（決まり H）。 */
   .MoveBtn svg {
-    width: 100%;
-    height: 100%;
+    width: 1rem;
+    height: 1rem;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 </style>

@@ -494,7 +494,7 @@ test("the separate detail window shows the archive notice and its undo", async (
     await select(page, "root/work/release");
     const opened = app.electronApp.waitForEvent("window");
     await page.getByRole("button", { name: "ノード詳細の操作" }).click();
-    await page.getByRole("menuitem", { name: "別Windowで開く", exact: true }).click();
+    await page.getByRole("menuitem", { name: "別のウィンドウで開く", exact: true }).click();
     const detail = await opened;
     await detail.getByRole("button", { name: "ノード詳細の操作" }).click();
     await detail.getByRole("menuitem", { name: "アーカイブ", exact: true }).click();
@@ -506,5 +506,67 @@ test("the separate detail window shows the archive notice and its undo", async (
     await expect.poll(() => graphOf(app).nodes.release.archived).toBe(true);
     await archived.getByRole("button", { name: "元に戻す" }).click();
     await expect.poll(() => graphOf(app).nodes.release.archived).toBeFalsy();
+  });
+});
+
+test("the Markdown toolbar overflows into ⋯ when narrow, and Esc closes only the menu", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    await page.getByRole("tab", { name: "本文", exact: true }).click();
+    await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
+    await page.getByRole("option", { name: "編集", exact: true }).click();
+    const toolbar = page.locator("section.node-detail .edit-bar .toolbar");
+    await expect(toolbar.getByRole("button", { name: "字下げ", exact: true })).toBeVisible();
+
+    // 幅が足りないときは折り返さず、あふれたボタンを「⋯」の「書式」へ回す。
+    await toolbar.evaluate((el) => {
+      el.style.flex = "0 0 auto";
+      el.style.width = "260px";
+    });
+    await expect(toolbar.getByRole("button", { name: "字下げ", exact: true })).toHaveCount(0);
+    const tops = await toolbar
+      .locator(":scope > button, :scope > .tool-menu")
+      .evaluateAll(
+        (els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size
+      );
+    expect(tops).toBe(1);
+    await toolbar.getByRole("button", { name: "その他の編集操作" }).click();
+    const menu = page.getByRole("menu", { name: "その他の編集操作" });
+    await expect(menu.getByRole("menuitem", { name: "字下げ", exact: true })).toBeVisible();
+
+    // Esc はメニューだけを閉じ、後ろの一覧の選択は外さない。
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+test("the row menu opens that row's node in another window without selecting it first", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const opened = app.electronApp.waitForEvent("window");
+    await rowMenu(page, "root/work/build", "別のウィンドウで開く");
+    const detailWindow = await opened;
+    await expect(
+      detailWindow.getByRole("region", { name: "ノード詳細" }).locator("h2")
+    ).toContainText("Build");
+    // 本体の選択はそのまま。
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+test("middle-clicking a row opens that row's node in another window", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const opened = app.electronApp.waitForEvent("window");
+    await row(page, "root/work/build").click({ button: "middle", position: { x: 80, y: 10 } });
+    const detailWindow = await opened;
+    await expect(
+      detailWindow.getByRole("region", { name: "ノード詳細" }).locator("h2")
+    ).toContainText("Build");
+    await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
   });
 });

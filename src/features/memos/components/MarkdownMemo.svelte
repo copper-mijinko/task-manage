@@ -215,6 +215,67 @@
   // ネイティブ select 3 つ（編集操作 / 見出し / 表）でツールバーの 3/4 が
   // 埋まり、狭いペインでは 2 段に折り返していた。よく使う操作はボタンで
   // 残し、たまにしか使わないものだけこの「…」にまとめる。
+  /**
+   * 幅が足りないとき、ツールバーから「…」へ移す書式のまとまり（右から順に）。
+   * 折り返して 2 段になると本文の高さが変わって落ち着かないので、あふれた分は
+   * 「…」の「書式」に入れる。ツールバーとメニューの両方には出さない。
+   */
+  const overflowGroups: { command: string; label: string }[][] = [
+    [
+      { command: "outdent", label: "字下げ解除" },
+      { command: "indent", label: "字下げ" },
+    ],
+    [
+      { command: "quote", label: "引用" },
+      { command: "code-block", label: "コードブロック" },
+    ],
+    [
+      { command: "link", label: "リンク" },
+      { command: "bullet-list", label: "箇条書き" },
+    ],
+  ];
+  /**
+   * 「…」へ移したまとまりの数。見積もりでなく実際の幅で決める（密度・倍率・
+   * 字の幅で必要な幅が変わるため）。広がったときは一度全部戻してから測り直す。
+   */
+  let collapsedGroups = $state(0);
+  let toolbarHidden = $derived(
+    new Set(overflowGroups.slice(0, collapsedGroups).flatMap((g) => g.map((i) => i.command)))
+  );
+  function toolbarOverflows(): boolean {
+    if (!toolbarEl) return false;
+    const limit = toolbarEl.getBoundingClientRect().right + 0.5;
+    return Array.from(toolbarEl.children).some(
+      (child) => child.getBoundingClientRect().right > limit
+    );
+  }
+  let fitting = false;
+  async function fitToolbar() {
+    if (fitting || !toolbarEl) return;
+    fitting = true;
+    try {
+      collapsedGroups = 0;
+      await tick();
+      while (collapsedGroups < overflowGroups.length && toolbarOverflows()) {
+        collapsedGroups += 1;
+        await tick();
+      }
+    } finally {
+      fitting = false;
+    }
+  }
+  $effect(() => {
+    if (!toolbarEl || typeof ResizeObserver === "undefined") return;
+    let lastWidth = -1;
+    const observer = new ResizeObserver(() => {
+      const width = toolbarEl?.clientWidth ?? 0;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      void fitToolbar();
+    });
+    observer.observe(toolbarEl);
+    return () => observer.disconnect();
+  });
   const moreMenuEntries: ToolbarMenuEntry[] = [
     { kind: "group", label: "編集" },
     { kind: "item", command: "undo", label: "元に戻す" },
@@ -227,6 +288,19 @@
     { kind: "item", command: "break", label: "改行" },
     { kind: "item", command: "image", label: "画像" },
   ];
+  let moreMenuWithOverflow = $derived<ToolbarMenuEntry[]>([
+    ...(collapsedGroups > 0
+      ? [
+          { kind: "group" as const, label: "書式" },
+          ...overflowGroups
+            .slice(0, collapsedGroups)
+            .reverse()
+            .flat()
+            .map((item) => ({ kind: "item" as const, ...item })),
+        ]
+      : []),
+    ...moreMenuEntries,
+  ]);
   // 他の Quill アイコンと同じく ql-fill を付ける。付けないと SVG 既定の黒で
   // 描かれ、Dark テーマの暗い帯の上でほとんど見えなくなる。
   const moreIconSvg =
@@ -1269,6 +1343,18 @@
       case "all":
         selectAll(view);
         break;
+      case "link":
+        formatLink();
+        return;
+      case "bullet-list":
+        formatBulletList();
+        return;
+      case "quote":
+        formatQuote();
+        return;
+      case "code-block":
+        formatCodeBlock();
+        return;
       case "indent":
         indentMore(view);
         break;
@@ -1299,6 +1385,22 @@
     }
     view.focus();
   }
+
+  // 開いたメニューは Esc で閉じる。ツールバーのボタンは押してもフォーカスを奪わない
+  // （本文の選択を保つ）ので、Esc はフォーカスのある所（一覧の行など）へ行き、
+  // 一覧の Esc（選択を外す）で詳細ごと消えていた。開いている間だけ先に受ける。
+  $effect(() => {
+    if (!openToolbarMenu) return;
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openToolbarMenu = null;
+      view?.focus();
+    };
+    window.addEventListener("keydown", onKeydown, true);
+    return () => window.removeEventListener("keydown", onKeydown, true);
+  });
 
   function toggleToolbarMenu(menu: "heading" | "table" | "more") {
     openToolbarMenu = openToolbarMenu === menu ? null : menu;
@@ -2103,7 +2205,9 @@
         );
         activeOption?.focus();
       });
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && modeMenuOpen) {
+      // 一覧の Esc（選択を外す）まで届かないようにする。
+      event.preventDefault();
       closeModeMenu();
     }
   }
@@ -2224,9 +2328,9 @@
       platform.openExternalLink(link.href);
       return;
     }
-    // プレビューの画像を押したら、ノードのフォルダーの画像は OS の既定のプログラムで開く
-    // （以前は読み込んだ画像を埋め込んだアプリの窓で開いていて、大きい画像だと遅かった）。
-    // それ以外（外部の URL・埋め込みの画像）は従来どおり。リンクの中の画像（上で処理）と、
+    // プレビューの画像を押したら、OS の既定のプログラムで開く。ノードのフォルダーの画像は
+    // そのファイルを、本文に埋め込まれた画像（data URL）は一時ファイルに書き出して開く。
+    // 外部の URL は既定のブラウザ。どれも開けなかったときだけアプリの窓で出す。リンクの中の画像（上で処理）と、
     // 見つからない画像（白い窓が開くだけ）は開かない。
     const img = target?.closest("img") as HTMLImageElement | null;
     if (img?.src && img.dataset.missingImage !== "true") {
@@ -2425,74 +2529,86 @@
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
             <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.inlineCode}</span>
           </button>
+          {#if !toolbarHidden.has("quote")}<span class="tool-sep"></span>{/if}
+          {#if !toolbarHidden.has("link")}
+            <button
+              type="button"
+              class="tool-btn"
+              aria-label="リンク"
+              title="リンク (Ctrl+Shift+K)"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={formatLink}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
+              <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.link}</span>
+            </button>
+          {/if}
+          {#if !toolbarHidden.has("bullet-list")}
+            <button
+              type="button"
+              class="tool-btn"
+              aria-label="箇条書き"
+              title="箇条書き"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={formatBulletList}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
+              <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.bulletList}</span>
+            </button>
+          {/if}
+          {#if !toolbarHidden.has("quote")}
+            <button
+              type="button"
+              class="tool-btn"
+              aria-label="引用"
+              title="引用"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={formatQuote}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
+              <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.quote}</span>
+            </button>
+          {/if}
+          {#if !toolbarHidden.has("code-block")}
+            <button
+              type="button"
+              class="tool-btn tool-code-block"
+              aria-label="コードブロック"
+              title="コードブロック"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={formatCodeBlock}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
+              <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.codeBlock}</span>
+            </button>
+          {/if}
           <span class="tool-sep"></span>
-          <button
-            type="button"
-            class="tool-btn"
-            aria-label="リンク"
-            title="リンク (Ctrl+Shift+K)"
-            onmousedown={(event) => event.preventDefault()}
-            onclick={formatLink}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
-            <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.link}</span>
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            aria-label="箇条書き"
-            title="箇条書き"
-            onmousedown={(event) => event.preventDefault()}
-            onclick={formatBulletList}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
-            <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.bulletList}</span>
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            aria-label="引用"
-            title="引用"
-            onmousedown={(event) => event.preventDefault()}
-            onclick={formatQuote}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
-            <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.quote}</span>
-          </button>
-          <button
-            type="button"
-            class="tool-btn tool-code-block"
-            aria-label="コードブロック"
-            title="コードブロック"
-            onmousedown={(event) => event.preventDefault()}
-            onclick={formatCodeBlock}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
-            <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.codeBlock}</span>
-          </button>
-          <span class="tool-sep"></span>
-          <button
-            type="button"
-            class="tool-btn"
-            aria-label="字下げ解除"
-            title="字下げ解除"
-            onmousedown={(event) => event.preventDefault()}
-            onclick={() => runToolbarCommand("outdent")}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
-            <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.outdent}</span>
-          </button>
-          <button
-            type="button"
-            class="tool-btn"
-            aria-label="字下げ"
-            title="字下げ"
-            onmousedown={(event) => event.preventDefault()}
-            onclick={() => runToolbarCommand("indent")}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
-            <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.indent}</span>
-          </button>
+          {#if !toolbarHidden.has("outdent")}
+            <button
+              type="button"
+              class="tool-btn"
+              aria-label="字下げ解除"
+              title="字下げ解除"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => runToolbarCommand("outdent")}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
+              <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.outdent}</span>
+            </button>
+          {/if}
+          {#if !toolbarHidden.has("indent")}
+            <button
+              type="button"
+              class="tool-btn"
+              aria-label="字下げ"
+              title="字下げ"
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => runToolbarCommand("indent")}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Static SVG from the bundled Quill icon set. -->
+              <span class="tool-icon" aria-hidden="true">{@html toolbarIcons.indent}</span>
+            </button>
+          {/if}
           <div class="tool-menu">
             <button
               type="button"
@@ -2563,7 +2679,7 @@
                 tabindex="-1"
                 onkeydown={handleToolbarMenuKeydown}
               >
-                {#each moreMenuEntries as entry}
+                {#each moreMenuWithOverflow as entry}
                   {#if entry.kind === "group"}
                     <span class="tool-menu-group">{entry.label}</span>
                   {:else}
@@ -2845,9 +2961,8 @@
     flex: 1 1 auto;
     min-width: 0;
     /* ドロップダウンがはみ出せるよう overflow は殺さない。入りきらない
-       ときだけ折り返す（通常のペイン幅では 1 段に収まる）。 */
-    flex-wrap: wrap;
-    row-gap: 2px;
+       ときは折り返さず、右の書式から順に「…」へ移す（overflowGroups）。 */
+    flex-wrap: nowrap;
     overflow: visible;
     scrollbar-width: none;
   }

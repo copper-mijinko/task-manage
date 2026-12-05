@@ -1,6 +1,7 @@
 <script>
   import Card from "@lib/primitives/Card.svelte";
   import { modalLayer } from "@lib/actions/modal_layer";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
 
   /**
    * @typedef {Object} Props
@@ -10,6 +11,8 @@
    * @property {string} [height]
    * @property {any} [label]
    * @property {any} [labelledBy]
+   * @property {boolean} [closeButton] 右上の ×。どのダイアログにも置く（決まり H）。見出しの行に
+   *   自分で × を並べるもの（設定・ヘルプ）だけ false にする
    * @property {import('svelte').Snippet} [children]
    */
 
@@ -21,6 +24,7 @@
     height = "90%",
     label = undefined,
     labelledBy = undefined,
+    closeButton = true,
     children,
   } = $props();
   let layer = $state();
@@ -64,6 +68,8 @@
           </h1>
         {/if}
       </Card>
+      <!-- 中身の後ろに置き、Tab では中身の操作を先に回る（見た目は右上）。 -->
+      {#if closeButton}<CloseButton className="ModalClose" onclick={toggle} />{/if}
     </div>
   </div>
 {/if}
@@ -90,5 +96,13 @@
     max-height: calc(100vh - 1.5rem);
     overflow: auto;
     z-index: 1;
+    /* 右上の × のぶん、見出しの右に空ける幅。ダイアログの見出しはこれを padding-right に使う。 */
+    --modal-close-space: calc(var(--tap-min) + var(--sp3));
+  }
+  .Modal :global(.ModalClose) {
+    position: absolute;
+    top: var(--sp2);
+    right: var(--sp2);
+    z-index: 2;
   }
 </style>

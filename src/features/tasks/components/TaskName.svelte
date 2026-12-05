@@ -8,6 +8,7 @@
   const recordsStore = application.records;
   import { ripple, tooltip, dismissAllTooltips } from "@lib/actions";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
+  import { MENU_ICON } from "@features/tasks/utils/menu_icons";
   import { pageSearchQuery } from "@features/search/stores/search";
   import { active_row_path, pending_rename_id } from "@stores/ui";
   import { activePanelId } from "@stores/panel_coordinator";
@@ -34,7 +35,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
    * @property {(detail?: any) => void} [oncommit]
    * @property {(detail?: any) => void} [onmenuvisibilitychange]
    * @property {(detail?: any) => void} [onaction]
-   * @property {boolean} [quickMove] Inbox の行。メニューを開かずに「移す…」を押せるようにする
+   * @property {boolean} [quickMove] Inbox の行。メニューを開かずに「移動…」を押せるようにする
    */
 
   /** @type {Props} */
@@ -113,10 +114,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "rename",
           shortcut: "F2",
           disabled: isMulti || archived,
-          icon: {
-            viewBox: "-4 -4 32 32",
-            path: "M18.111,2.293,9.384,11.021a.977.977,0,0,0-.241.39L8.052,14.684A1,1,0,0,0,9,16a.987.987,0,0,0,.316-.052l3.273-1.091a.977.977,0,0,0,.39-.241l8.728-8.727a1,1,0,0,0,0-1.414L19.525,2.293A1,1,0,0,0,18.111,2.293Z",
-          },
+          icon: MENU_ICON.rename,
         },
       ],
       // 2. Add — anchor-only; disabled in multi-select / archived.
@@ -128,10 +126,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
                 action: "addBelow",
                 shortcut: "Enter",
                 disabled: isMulti || archived,
-                icon: {
-                  viewBox: "0 0 24 24",
-                  path: "M12 5V19M5 12H19",
-                },
+                icon: MENU_ICON.addBelow,
               },
             ]
           : []),
@@ -140,10 +135,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "addChild",
           shortcut: "Ctrl+Enter",
           disabled: isMulti || archived,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M5 5V14H15M11 10L15 14L11 18M19 5V9M17 7H21",
-          },
+          icon: MENU_ICON.addChild,
         },
       ],
       // 3. Clipboard — copy is bulk-aware; paste disallowed onto archived
@@ -154,19 +146,13 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "cutTask",
           shortcut: "Ctrl+X",
           disabled: isRoot || archived,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M6 3a3 3 0 1 0 2.4 4.8L11 10.4 4 17.4 5.4 18.8 12.4 11.8 14.3 13.7A3 3 0 1 0 15.7 12.3L8.8 5.4A3 3 0 0 0 6 3Zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm12 8a1 1 0 1 1 0 2 1 1 0 0 1 0-2ZM14 7l5-5 1.4 1.4-5 5Z",
-          },
+          icon: MENU_ICON.cut,
         },
         {
           title: `${countPrefix}コピー`,
           action: "copyTask",
           shortcut: "Ctrl+C",
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.242a2 2 0 0 0-.602-1.43L16.083 2.57A2 2 0 0 0 14.685 2H10a2 2 0 0 0-2 2ZM4 8H2v12a2 2 0 0 0 2 2h8v-2H4Z",
-          },
+          icon: MENU_ICON.copy,
         },
 
         {
@@ -174,10 +160,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "pasteTask",
           shortcut: "Ctrl+V",
           disabled: archived || $applicationClipboard.length === 0,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2",
-          },
+          icon: MENU_ICON.paste,
         },
       ],
       // 4. Expand/collapse — single-row only; disabled in multi.
@@ -187,10 +170,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
               title: expanded ? "折りたたむ" : "展開",
               action: "toggleExpand",
               disabled: isMulti,
-              icon: {
-                viewBox: "0 0 24 24",
-                path: expanded ? "M6 9L12 15L18 9" : "M9 6L15 12L9 18",
-              },
+              icon: expanded ? MENU_ICON.collapse : MENU_ICON.expand,
             },
           ]
         : [],
@@ -202,20 +182,14 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "moveUp",
           shortcut: "Alt+↑",
           disabled: !canMoveUp || archived,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M12 5L6 11H10V19H14V11H18L12 5Z",
-          },
+          icon: MENU_ICON.moveUp,
         },
         {
           title: `${countPrefix}下に移動`,
           action: "moveDown",
           shortcut: "Alt+↓",
           disabled: !canMoveDown || archived,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M12 19L18 13H14V5H10V13H6L12 19Z",
-          },
+          icon: MENU_ICON.moveDown,
         },
         // 別の親の下へ。複数選んでいれば、選んだもの（親子なら親）をまとめて移す。
         ...(!isRoot
@@ -224,10 +198,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
                 title: `${countPrefix}移動…`,
                 action: "moveTo",
                 disabled: archived,
-                icon: {
-                  viewBox: "0 0 24 24",
-                  path: "M4 6H11V8H4V6ZM4 11H9V13H4V11ZM4 16H11V18H4V16ZM15 8L20 12L15 16V13H12V11H15V8Z",
-                },
+                icon: MENU_ICON.moveTo,
               },
             ]
           : []),
@@ -236,20 +207,22 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "indentTask",
           shortcut: "Tab",
           disabled: !canIndent || archived,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M4 6H14V8H4V6ZM4 11H14V13H4V11ZM4 16H14V18H4V16ZM12 9L17 14L12 19V16H8V12H12V9Z",
-          },
+          icon: MENU_ICON.indent,
         },
         {
           title: `${countPrefix}アウトデント`,
           action: "outdentTask",
           shortcut: "Shift+Tab",
           disabled: !canOutdent || archived,
-          icon: {
-            viewBox: "0 0 24 24",
-            path: "M10 9L5 14L10 19V16H16V12H10V9ZM10 6H20V8H10V6ZM10 16H20V18H10V16Z",
-          },
+          icon: MENU_ICON.outdent,
+        },
+      ],
+      // 詳細を別のウィンドウで開く（詳細の「⋯」と同じ名前）。この行のノード 1 つ分。
+      [
+        {
+          title: "別のウィンドウで開く",
+          action: "openWindow",
+          icon: MENU_ICON.openWindow,
         },
       ],
       // 今日やるもの（期限を書かずに選ぶ）。日ごとの一覧の「今日」に出る。
@@ -258,10 +231,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
             {
               title: isToday ? "今日から外す" : "今日に入れる",
               action: isToday ? "unsetToday" : "setToday",
-              icon: {
-                viewBox: "0 0 24 24",
-                path: "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM18.4 4.2l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1ZM6.3 16.3l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1Z",
-              },
+              icon: MENU_ICON.today,
             },
           ]
         : [],
@@ -273,10 +243,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
               action: "addToKnowledge",
               disabled: Boolean(addToKnowledgeReason),
               disabledReason: addToKnowledgeReason,
-              icon: {
-                viewBox: "0 0 24 24",
-                path: "M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Zm2 2v11a1 1 0 0 0 1 1h7V7a1 1 0 0 0-1-1H7Zm13 1v14H9v-2h9V7h2Z",
-              },
+              icon: MENU_ICON.knowledge,
             },
             ...(!application.isInbox(nodeId)
               ? [
@@ -286,10 +253,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
                       : "ナレッジの置き場所にする",
                     action: isKnowledgePlace ? "unsetKnowledge" : "setKnowledge",
                     disabled: isMulti,
-                    icon: {
-                      viewBox: "0 0 24 24",
-                      path: "M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Zm1 2v12.6l5-2.9 5 2.9V5H7Z",
-                    },
+                    icon: MENU_ICON.knowledgePlace,
                   },
                 ]
               : []),
@@ -304,19 +268,14 @@ delete (= archive) ではなく restore / permanently delete を出す。
               {
                 title: `${countPrefix}復元`,
                 action: "restoreTask",
-                icon: {
-                  viewBox: "0 0 24 24",
-                  path: "M3 12a9 9 0 1 1 3.6 7.2M3 12V6M3 12h6",
-                },
+                icon: MENU_ICON.restore,
               },
               {
                 title: `${countPrefix}完全に削除`,
                 action: "permanentDeleteTask",
                 shortcut: "Delete",
-                icon: {
-                  viewBox: "0 0 48 48",
-                  path: "M13.05 42q-1.25 0-2.125-.875T10.05 39V10.5H8v-3h9.4V6h13.2v1.5H40v3h-2.05V39q0 1.2-.9 2.1-.9.9-2.1.9Zm21.9-31.5h-21.9V39h21.9Zm-16.6 24.2h3V14.75h-3Zm8.3 0h3V14.75h-3Zm-13.6-24.2V39Z",
-                },
+                icon: MENU_ICON.trash,
+                danger: true,
               },
             ]
           : [
@@ -324,20 +283,16 @@ delete (= archive) ではなく restore / permanently delete を出す。
                 title: `${countPrefix}アーカイブ`,
                 action: "deleteTask",
                 shortcut: "Delete",
-                icon: {
-                  viewBox: "0 0 48 48",
-                  path: "M13.05 42q-1.25 0-2.125-.875T10.05 39V10.5H8v-3h9.4V6h13.2v1.5H40v3h-2.05V39q0 1.2-.9 2.1-.9.9-2.1.9Zm21.9-31.5h-21.9V39h21.9Zm-16.6 24.2h3V14.75h-3Zm8.3 0h3V14.75h-3Zm-13.6-24.2V39Z",
-                },
+                icon: MENU_ICON.archive,
+                caution: true,
               },
               // アーカイブせずに消す（確かめてから。元に戻すで戻せる）。複数選んでいれば、
               // 選んだものをまとめて消す。
               {
                 title: `${countPrefix}完全に削除`,
                 action: "permanentDeleteTask",
-                icon: {
-                  viewBox: "0 0 24 24",
-                  path: "M6 7h12l-1 13H7L6 7Zm3-3h6l1 2H8l1-2ZM10 10v7M14 10v7",
-                },
+                icon: MENU_ICON.trash,
+                danger: true,
               },
             ]
         : [],
@@ -539,8 +494,12 @@ delete (= archive) ではなく restore / permanently delete を出す。
     if (menuEl) {
       const rect = menuEl.getBoundingClientRect();
       const viewportHeight = window.innerHeight;
-      if (rect.bottom > viewportHeight) {
-        const adjustedY = Math.max(0, menuPosition.y - (rect.bottom - viewportHeight));
+      const margin = 8;
+      if (rect.bottom > viewportHeight - margin) {
+        const adjustedY = Math.max(
+          margin,
+          menuPosition.y - (rect.bottom - viewportHeight + margin)
+        );
         menuPosition = { ...menuPosition, y: adjustedY };
       }
     }
@@ -643,14 +602,20 @@ delete (= archive) ではなく restore / permanently delete を出す。
   />
 
   {#if quickMove && !archived}
-    <!-- Inbox から本来の場所へ移す近道（メニューの「移動…」と同じ）。 -->
+    <!-- Inbox から本来の場所へ移す近道（メニューの「移動…」と同じ名前・同じ形）。
+         文字のボタンだと名前を削っていたので、「…」と同じ大きさのアイコンにする。 -->
     <button
       type="button"
       class="quick-move-button"
       tabindex={cellTabIndex}
-      title="移す"
-      onclick={() => onaction?.({ action: "moveTo" })}>移す…</button
+      aria-label="移動…"
+      use:tooltip={{ content: "移動…" }}
+      onclick={() => onaction?.({ action: "moveTo" })}
     >
+      <svg viewBox={MENU_ICON.moveTo.viewBox} aria-hidden="true"
+        ><path d={MENU_ICON.moveTo.path} /></svg
+      >
+    </button>
   {/if}
   <button
     class="menu-button"
@@ -778,20 +743,30 @@ delete (= archive) ではなく restore / permanently delete を出す。
   }
   .quick-move-button {
     flex: none;
-    min-width: max-content;
+    min-width: var(--tap-min);
     min-height: var(--tap-min);
-    padding: 0 var(--sp2);
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
     background: transparent;
-    color: var(--theme-color-Primary-main);
-    font: inherit;
-    font-size: var(--font-label-sm);
-    white-space: nowrap;
+    color: var(--theme-color-Sub-main);
     cursor: pointer;
+  }
+  .quick-move-button svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .quick-move-button:hover {
     background-color: var(--hover-bg);
+    color: var(--theme-color-Primary-text);
   }
   .quick-move-button:focus-visible {
     outline: 2px solid var(--focus-ring-color);

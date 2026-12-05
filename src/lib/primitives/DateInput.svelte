@@ -95,6 +95,7 @@
       class="DateValue"
       tabindex={tabIndex}
       class:Inherited={isInherited}
+      class:Empty={!displayDate}
       {disabled}
       title={inputTitle}
       aria-label={ariaLabel}
@@ -153,6 +154,11 @@
   }
   .DateValue:hover {
     background: var(--hover-bg);
+  }
+  /* 日付が無いとき（「—」「未設定」）は、値がある日付と見分けられるよう薄く出す。
+     詳細のステータス・タグの「未設定」と同じ色（決まり H）。 */
+  .DateValue.Empty {
+    color: var(--fg-muted);
   }
   .DateValue.Inherited {
     font-style: italic;

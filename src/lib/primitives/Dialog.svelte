@@ -1,6 +1,6 @@
 <script>
   import Modal from "@lib/primitives/Modal.svelte";
-  import Button from "@lib/primitives/Button.svelte";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
 
   /**
    * @typedef {Object} Props
@@ -14,8 +14,9 @@
 「アーカイブする」「完全に削除」のように動作を名指しするのが望ましい。
    * @property {string} [cancel]
    * @property {boolean} [danger] - 取り消せない操作（完全削除など）の確認かどうか。true のとき確定ボタンを
-エラー色にして、通常の確認と見分けられるようにする。既定のプライマリ青の
-ままだと、削除の確認と保存の確認が同じ見た目になる。
+赤（.ui-action.danger）にして、通常の確認（.ui-action.primary）と見分けられるようにする。
+   * @property {boolean} [caution] - 注意の操作（アーカイブなど、消えるが戻せる）の確認。確定ボタンを黄
+（.ui-action.caution）にする。danger が優先。
    * @property {string} [width]
    * @property {string} [height]
    */
@@ -30,34 +31,41 @@
     ok = "実行",
     cancel = "キャンセル",
     danger = false,
-    width = "21rem",
+    caution = false,
+    width = "24rem",
     height = "auto",
   } = $props();
 
   const dialogHeaderId = `dialog-header-${Math.random().toString(36).slice(2)}`;
 </script>
 
-<Modal {show} {toggle} {width} {height} labelledBy={dialogHeaderId}>
+<Modal {show} {toggle} {width} {height} labelledBy={dialogHeaderId} closeButton={false}>
   <div class="container">
-    <div class="header" id={dialogHeaderId}>{header}</div>
+    <!-- 右上の × は見出しの行に並べる（外の枠に置くと見出しが折り返す）。 -->
+    <div class="header">
+      <span class="title" id={dialogHeaderId}>{header}</span>
+      <CloseButton onclick={toggle} />
+    </div>
     <div class="content">{content}</div>
     {#if ok || cancel}
-      <div class="control">
+      <!-- 確かめ・念押しのダイアログは、右上の × に加えて「キャンセル」も置く。
+           確定は主の塗り（.primary）、元に戻せない操作は赤（.danger）。 -->
+      <div class="control ui-dialog-actions">
         {#if cancel}
-          <Button use_ripple={false} variant="text" content={cancel} onclick={toggle} />
+          <button type="button" class="ui-action" onclick={toggle}>{cancel}</button>
         {/if}
         {#if ok}
-          <Button
-            use_ripple={false}
-            variant="filled"
-            content={ok}
-            normalColor={danger ? "var(--theme-color-Error-main)" : "var(--theme-color-Info-main)"}
-            activeColor={danger ? "var(--theme-color-Error-dark)" : "var(--theme-color-Info-dark)"}
+          <button
+            type="button"
+            class="ui-action"
+            class:primary={!danger && !caution}
+            class:caution={caution && !danger}
+            class:danger
             onclick={() => {
               callback();
               toggle();
-            }}
-          />
+            }}>{ok}</button
+          >
         {/if}
       </div>
     {/if}
@@ -81,14 +89,19 @@
     display: flex;
     align-items: center;
     width: 100%;
-    padding: var(--sp4);
     margin: 0;
     box-sizing: border-box;
     font-weight: 600;
     font-size: var(--font-title-md);
     color: var(--theme-color-Sub-main);
+    padding: var(--sp2) var(--sp2) var(--sp2) var(--sp4);
+    gap: var(--sp2);
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 18%, transparent);
     background-color: var(--theme-color-Main-main);
+  }
+  .title {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .content {
     display: flex;
@@ -104,11 +117,6 @@
     white-space: pre-wrap;
   }
   .control {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--sp2);
     width: 100%;
     padding: var(--sp2) var(--sp4);
     margin: 0;

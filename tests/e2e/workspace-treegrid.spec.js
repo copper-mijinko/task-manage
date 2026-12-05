@@ -99,7 +99,7 @@ test("body conversion flushes edits and the replacement editor saves the new for
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page.locator(".cm-content").fill("Pending before conversion");
     await page.getByRole("button", { name: "ノード詳細の操作" }).click();
-    await page.getByRole("menuitem", { name: "形式を変換", exact: true }).click();
+    await page.getByRole("menuitem", { name: "本文を Quill 形式に変換", exact: true }).click();
     await page.getByRole("button", { name: "変換する", exact: true }).click();
     await expect(page.locator(".ql-editor")).toContainText("Pending before conversion");
     await page.locator(".body-toolbar").getByRole("button", { name: "編集", exact: true }).click();
@@ -155,7 +155,7 @@ test("Markdown diagrams fit their SVG after a theme change and editor remount", 
       await expect(page.locator(".preview pre code")).toHaveText('const value = "example";\n');
     };
     await assertDiagram();
-    await page.getByRole("checkbox", { name: /Dark.*Light/ }).click();
+    await page.getByRole("switch", { name: "ライトテーマ" }).click();
     await assertDiagram();
     await select(page, "root/alpha/review");
     await select(page, "root/beta/shared");
@@ -180,7 +180,7 @@ test("closing with a pending Markdown edit persists it before the window exits",
     app.window.on("dialog", () => {});
     await Promise.all([
       app.window.waitForEvent("close"),
-      app.window.getByRole("button", { name: "閉じる", exact: true }).click(),
+      app.window.getByRole("button", { name: "ウィンドウを閉じる", exact: true }).click(),
     ]);
     await expect.poll(() => graphOf(app).nodes.shared.body).toBe("Saved during window close");
     await app.electronApp.close();
@@ -200,13 +200,12 @@ test("detail view state leaves records unchanged and pending body saves keep the
     await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("tab", { name: /^添付/ }).click();
     await page.getByRole("tab", { name: "概要", exact: true }).click();
-    await page.getByRole("button", { name: "表示と操作", exact: true }).click();
-    await page.getByRole("menuitem", { name: "列の設定", exact: true }).click();
+    await page.getByRole("button", { name: "列の設定", exact: true }).click();
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).fill("180");
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).blur();
     await page.keyboard.press("Escape");
-    // 閉じたらメニューを開いたボタンへフォーカスが戻る。
-    await expect(page.getByRole("button", { name: "表示と操作", exact: true })).toBeFocused();
+    // 閉じたら開いたボタンへフォーカスが戻る。
+    await expect(page.getByRole("button", { name: "列の設定", exact: true })).toBeFocused();
     expect(graphOf(app)).toEqual(before);
     await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
@@ -542,8 +541,7 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await page.getByRole("button", { name: "ステータスフィルター", exact: true }).click();
     await page.getByRole("button", { name: "フィルター解除", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "表示と操作", exact: true }).click();
-    await page.getByRole("menuitem", { name: "列の設定", exact: true }).click();
+    await page.getByRole("button", { name: "列の設定", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "列の設定" });
     await dialog.getByRole("checkbox", { name: "タグ", exact: true }).check();
     await dialog.getByRole("checkbox", { name: "開始日", exact: true }).uncheck();
@@ -597,10 +595,10 @@ test("detail windows share canonical edits and history", async () => {
     await select(page, "root/beta/shared");
     const opened = app.electronApp.waitForEvent("window");
     await page.getByRole("button", { name: "ノード詳細の操作" }).click();
-    await page.getByRole("menuitem", { name: "別Windowで開く", exact: true }).click();
+    await page.getByRole("menuitem", { name: "別のウィンドウで開く", exact: true }).click();
     const detail = await opened;
     for (const light of [true, false]) {
-      await page.getByRole("checkbox", { name: "Dark / Light", exact: true }).setChecked(light);
+      await page.getByRole("switch", { name: "ライトテーマ", exact: true }).setChecked(light);
       await expect
         .poll(() =>
           detail.evaluate(() =>
@@ -725,7 +723,7 @@ test("move and detach use the displayed parent; cyclic copy stays in TreeGrid", 
       .toEqual(["alpha", "cycle"]);
     await select(page, "root/alpha/shared");
     await page.getByRole("button", { name: "ノード詳細の操作" }).click();
-    await page.getByRole("menuitem", { name: "コピー先を指定", exact: true }).click();
+    await page.getByRole("menuitem", { name: "別の場所にコピー…", exact: true }).click();
     await page.getByRole("textbox", { name: "コピー先の親" }).fill("Beta");
     await page
       .getByRole("listbox", { name: "コピー先の親の候補" })

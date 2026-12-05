@@ -67,5 +67,6 @@ npm ci
 - [docs/performance.md](docs/performance.md) — 起動・読み込み・保存の性能
 - [docs/cli.md](docs/cli.md) — CLI（`tm`）
 - [docs/testing.md](docs/testing.md) — テスト方針
+- [docs/ui-review-checklist.md](docs/ui-review-checklist.md) — 画面の見直しの決まり
 - [docs/how-to-contribute.md](docs/how-to-contribute.md) — 開発と貢献の手順（リリースの手順は [Release](docs/how-to-contribute.md#release) 節）
 - [docs/agent-ui-development.md](docs/agent-ui-development.md) — Agent UI の開発手順

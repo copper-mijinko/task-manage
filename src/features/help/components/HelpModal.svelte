@@ -1,5 +1,6 @@
 <script>
   import Modal from "@lib/primitives/Modal.svelte";
+  import CloseButton from "@lib/primitives/CloseButton.svelte";
   import HelpItems from "@features/help/components/HelpItems.svelte";
   import { HELP_SECTIONS, helpSection, shortcutGroups } from "@features/help/content";
   import { closeHelp, help_view } from "@features/help/stores/help";
@@ -21,22 +22,18 @@
   }
 </script>
 
-<Modal show={$help_view.open} toggle={closeHelp} width="80%" height="80%" label="ヘルプ">
+<Modal
+  show={$help_view.open}
+  toggle={closeHelp}
+  width="80%"
+  height="80%"
+  label="ヘルプ"
+  closeButton={false}
+>
   <div class="Container">
     <header class="Header">
       <h2 class="Title">ヘルプ</h2>
-      <button type="button" class="CloseBtn" onclick={closeHelp} aria-label="閉じる">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M6 6L18 18M18 6L6 18"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            fill="none"
-          />
-        </svg>
-      </button>
+      <CloseButton onclick={closeHelp} />
     </header>
     <div class="Body">
       <nav class="Sidebar" aria-label="ヘルプの章">
@@ -96,31 +93,9 @@
     font-size: var(--font-title-md);
     font-weight: 600;
   }
-  .CloseBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.3125rem;
-    height: 1.3125rem;
-    margin: 0;
-    padding: 0;
-    border: none;
-    border-radius: var(--shape-xs);
-    background: transparent;
-    color: var(--theme-color-Sub-main);
-    cursor: pointer;
-  }
-  .CloseBtn:hover {
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
-  }
-  .CloseBtn:focus-visible,
   .SectionRow:focus-visible {
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
-  }
-  .CloseBtn svg {
-    width: 0.825rem;
-    height: 0.825rem;
   }
   .Body {
     display: flex;
