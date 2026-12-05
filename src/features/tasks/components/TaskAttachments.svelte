@@ -35,7 +35,20 @@
     { title: "フォルダで表示", action: "reveal" },
   ]);
   let attachTooltip = $derived(canUseAttachments ? "添付を追加" : "ノードを選ぶと添付できます");
-  let isDense = $derived(attachmentList.length > 8);
+  // 多いときは先頭の数件だけ出し、残りは「ほか N 件を表示」で開く（属性の欄で、下の
+  // 所属する場所・リンク元を押し出さないため）。
+  const COLLAPSED_COUNT = 5;
+  let showAll = $state(false);
+  let hiddenCount = $derived(Math.max(0, attachmentList.length - COLLAPSED_COUNT));
+  let visibleAttachments = $derived(
+    showAll || hiddenCount <= 1 ? attachmentList : attachmentList.slice(0, COLLAPSED_COUNT)
+  );
+  /** 名前を、省略してよい前の部分と、いつも見せる拡張子に分ける。 */
+  function splitName(name) {
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0 || name.length - dot > 8) return { stem: name, ext: "" };
+    return { stem: name.slice(0, dot), ext: name.slice(dot) };
+  }
 
   function attachmentPath(attachment) {
     return attachment?.relativePath || attachment?.path || attachment?.id || "";
@@ -231,9 +244,6 @@
     <output class="attachment-count" aria-labelledby="lbl-attachment-count"
       >{attachmentList.length}</output
     >
-    {#if isDense}
-      <span class="attachment-dense-hint">多数の添付</span>
-    {/if}
     <IconButton
       tooltipContent={attachTooltip}
       ariaLabel="添付を追加"
@@ -293,7 +303,7 @@
     </p>{/if}
   {#if attachmentList.length > 0}
     <ul class="attachment-list" aria-label="添付ファイル">
-      {#each attachmentList as attachment (attachmentPath(attachment))}
+      {#each visibleAttachments as attachment (attachmentPath(attachment))}
         <li class="attachment-item">
           <button
             type="button"
@@ -319,13 +329,18 @@
                 />
               </svg>
             </span>
-            <span class="attachment-name">{attachment.name}</span>
+            <span class="attachment-name"
+              ><span class="attachment-stem">{splitName(attachment.name).stem}</span><span
+                class="attachment-ext">{splitName(attachment.name).ext}</span
+              ></span
+            >
             {#if formatBytes(attachment.size)}
               <span class="attachment-size">{formatBytes(attachment.size)}</span>
             {/if}
           </button>
           <button
-            class="ui-action"
+            type="button"
+            class="attachment-menu"
             aria-label={attachment.name + "の操作"}
             data-task-menu-trigger
             onclick={(event) => openAttachmentMenu(event, attachment)}>…</button
@@ -354,6 +369,11 @@
         </li>
       {/each}
     </ul>
+    {#if hiddenCount > 1}
+      <button type="button" class="attachment-more" onclick={() => (showAll = !showAll)}
+        >{showAll ? "少なく表示" : `ほか ${hiddenCount} 件を表示`}</button
+      >
+    {/if}
   {/if}
 
   <!-- 0 件のとき「添付 (0)」(タブ)・「添付 0」(見出し)・「添付なし」(枠) で
@@ -425,7 +445,7 @@
     /* Keep rows packed at the top when the list is given more height than
        its content (fixed-split mode stretches it to fill the pane). */
     align-content: start;
-    gap: var(--sp1);
+    gap: 0;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -441,9 +461,12 @@
     align-items: center;
     min-width: 0;
     min-height: 1.5rem;
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 22%, transparent);
-    border-radius: var(--shape-sm);
-    background-color: var(--theme-color-Main-light);
+    /* 1 件ずつ枠で囲まない（多いと枠が積み重なって読みにくい）。ホバーで面を付ける。 */
+    border-radius: var(--shape-xs);
+  }
+  .attachment-item:hover,
+  .attachment-item:focus-within {
+    background-color: var(--hover-bg);
   }
   .attachment-open {
     display: grid;
@@ -473,13 +496,59 @@
     width: 100%;
     height: 100%;
   }
+  /* 長い名前は前の部分だけ省き、拡張子はいつも見せる（種類が分かるように）。 */
   .attachment-name {
+    display: flex;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
     text-align: left;
     font-size: var(--font-body-sm);
+    color: var(--fg-default);
+  }
+  .attachment-stem {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .attachment-ext {
+    flex: 0 0 auto;
+  }
+  /* 「…」は行の「…」と同じく、ホバー・フォーカスのときだけ出す（並ぶと枠が目立った）。 */
+  .attachment-menu {
+    flex: 0 0 auto;
+    width: var(--tap-min);
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+    opacity: 0;
+  }
+  .attachment-menu:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .attachment-item:hover .attachment-menu,
+  .attachment-item:focus-within .attachment-menu {
+    opacity: 1;
+  }
+  .attachment-more {
+    align-self: flex-start;
+    min-height: var(--tap-min);
+    padding: 0 var(--sp2);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--accent-fg);
+    font: inherit;
+    font-size: var(--font-label-md);
+    cursor: pointer;
+  }
+  .attachment-more:hover {
+    background-color: var(--hover-bg);
   }
   .attachment-size {
     color: var(--theme-color-Sub-main);
@@ -497,12 +566,6 @@
   .attachment-item:focus-within .attachment-delete,
   .attachment-delete:focus-within {
     opacity: 1;
-  }
-  .attachment-dense-hint {
-    flex: 0 0 auto;
-    color: color-mix(in srgb, var(--theme-color-Sub-main) 68%, transparent);
-    font-size: var(--font-label-md);
-    white-space: nowrap;
   }
   .attachment-error {
     color: var(--theme-color-Error-main);

@@ -250,11 +250,49 @@
     return { right, left };
   });
 
-  function toggle(id) {
+  function toggle(id, key) {
     const next = new Set(expanded);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
+    const opening = !next.has(id);
+    if (opening) next.add(id);
+    else next.delete(id);
     expanded = next;
+    // 開いた子が視野の外（狭いペインでは右や下にはみ出しやすい）なら、見えるところまで動かす。
+    if (opening && key) void tick().then(() => showBranch(key));
+  }
+  /**
+   * 枝（そのノードと、開いた子）が視野に入るよう、足りないぶんだけ動かす。
+   * 入りきらないときは、ノードと最初の子が見える側（外側の端）に合わせる。
+   */
+  function showBranch(key) {
+    if (!canvas || !stage) return;
+    const own = stage.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!own) return;
+    const children = [...stage.querySelectorAll(`[data-parent-key="${CSS.escape(key)}"]`)];
+    if (!children.length) return;
+    const rects = [own, ...children].map((element) => element.getBoundingClientRect());
+    const box = {
+      left: Math.min(...rects.map((r) => r.left)),
+      right: Math.max(...rects.map((r) => r.right)),
+      top: Math.min(...rects.map((r) => r.top)),
+      bottom: Math.max(...rects.map((r) => r.bottom)),
+    };
+    const view = canvas.getBoundingClientRect();
+    const margin = 16;
+    const shift = (low, high, viewLow, viewHigh, preferLow) => {
+      if (high - low + 2 * margin > viewHigh - viewLow)
+        return preferLow ? low - (viewLow + margin) : high - (viewHigh - margin);
+      if (low < viewLow + margin) return low - (viewLow + margin);
+      if (high > viewHigh - margin) return high - (viewHigh - margin);
+      return 0;
+    };
+    // 左へ広がる枝は右端（ノード側）、右へ広がる枝は左端（ノード側）を優先して残す。
+    const ownRect = own.getBoundingClientRect();
+    const growsLeft = box.left < ownRect.left - 1;
+    const dx = shift(box.left, box.right, view.left, view.right, !growsLeft);
+    const dy = shift(box.top, box.bottom, view.top, view.bottom, true);
+    // 中心を置き直すとき（centerRoot）と同じく、すぐに動かす（ドラッグの途中で位置がずれない）。
+    if (dx) canvas.scrollLeft += dx;
+    if (dy) canvas.scrollTop += dy;
   }
   /** 開いている枝をすべて閉じる / 見えている枝を 1 段ずつ開く（多すぎるときは途中まで）。 */
   // まとめて開く・畳むと形が大きく変わるので、中心を視野の真ん中へ戻す（スクロールバーが
@@ -1145,7 +1183,8 @@
         class="Toggle"
         aria-expanded={node.expanded ? "true" : "false"}
         aria-label={`${node.name}の子 ${node.childCount} 件を${node.expanded ? "畳む" : "開く"}`}
-        onclick={() => toggle(node.id)}>{node.expanded ? "−" : `+${node.childCount}`}</button
+        onclick={() => toggle(node.id, node.key)}
+        >{node.expanded ? "−" : `+${node.childCount}`}</button
       >
     {/if}
   </div>

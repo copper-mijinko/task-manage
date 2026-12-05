@@ -344,6 +344,8 @@
     target?.focus();
     if (field === "name") target?.select?.();
   }
+  /** @type {HTMLButtonElement | undefined} */
+  let titleButton = $state();
   function finishFieldEdit() {
     flushNameChange();
     editingField = null;
@@ -646,11 +648,15 @@
               if (event.key === "Enter" || event.key === "Escape") {
                 event.preventDefault();
                 finishFieldEdit();
+                // 入力欄が消えるとフォーカスがページの外へ落ち、続けて押した Esc で選択まで
+                // 外れていた。題名のボタンへ戻す。
+                void tick().then(() => titleButton?.focus());
               }
             }}
           />
         {:else if isArchived}{cardTitle}
         {:else}<button
+            bind:this={titleButton}
             type="button"
             class="detail-title-button"
             aria-label={`ノード名を変更（${name || "未設定"}）`}

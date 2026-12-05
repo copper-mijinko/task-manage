@@ -393,7 +393,8 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer a one-c
 
     // Inbox の行には「移動…」のアイコンがある（メニューを開かなくてよい）。
     await page.getByRole("button", { name: "Inboxを開く" }).click();
-    await row(page, `inbox/${bobId}`).click();
+    // 行のまん中は（一覧が狭いと）ステータスの欄になるので、名前の欄を押して選ぶ。
+    await select(page, `inbox/${bobId}`);
     await row(page, `inbox/${bobId}`).getByRole("button", { name: "移動…" }).click();
     const dialog = page.getByRole("dialog", { name: "移動先を選ぶ" });
     await dialog.getByRole("textbox", { name: "移動先の親" }).fill("home");
@@ -402,7 +403,7 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer a one-c
     await expect.poll(() => childrenOf(app, "home")).toContain("Call Bob");
 
     // 次の項目では、いま使った置き場所が「最近の置き場所」に出て、押せばすぐ移る。
-    await row(page, "inbox/idea").click();
+    await select(page, "inbox/idea");
     await row(page, "inbox/idea").getByRole("button", { name: "移動…" }).click();
     await dialog
       .getByRole("group", { name: "最近の置き場所" })
@@ -438,6 +439,9 @@ test("the map links and re-parents nodes by dragging from the line ends, with un
     await page.getByRole("radio", { name: "マップ" }).click();
     const map = page.getByRole("tree", { name: "俯瞰マップ" });
     await map.getByRole("button", { name: /^Workの子 \d+ 件を開く$/ }).click();
+    // 開いた子は見える所まで寄せる。離れたラベルどうしをつなぐので、全体を収めてから。
+    await expect(map.getByRole("button", { name: "Spec", exact: true })).toBeInViewport();
+    await page.getByRole("button", { name: "全体を収める", exact: true }).click();
     const label = (name) =>
       map.locator(".Node", { has: page.getByRole("button", { name, exact: true }) }).first();
     /** ラベルの線の端（出口・入口）から、別のラベルへドラッグする。 */

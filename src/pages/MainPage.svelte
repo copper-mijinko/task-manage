@@ -17,6 +17,7 @@
   import Dialog from "@lib/primitives/Dialog.svelte";
   import Modal from "@lib/primitives/Modal.svelte";
   import SearchBox from "@lib/primitives/SearchBox.svelte";
+  import SegmentedControl from "@lib/primitives/SegmentedControl.svelte";
   import Loading from "@lib/primitives/Loading.svelte";
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
@@ -26,6 +27,7 @@
     table_selected_id,
     active_row_path,
     ganttVisible,
+    ganttScale,
     selected_id,
     selected_type,
     listCollapsed,
@@ -728,6 +730,11 @@
     })()
   );
 
+  const GANTT_SCALES = [
+    { value: "day", label: "日", ariaLabel: "日表示" },
+    { value: "week", label: "週", ariaLabel: "週表示" },
+    { value: "month", label: "月", ariaLabel: "月表示" },
+  ];
   list_view.load();
   /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
   // 一覧のペインの見方。日ごとも一覧・マップと同じ「見方」なので、ここに並べる
@@ -989,6 +996,20 @@
                     </svg>
                   </IconButton>
                 </span>
+                {#if $ganttVisible}
+                  <!-- ガントの目盛り。以前はガントの日付の見出しの上に浮かせていて、日付を
+                       隠していた（狭いペインほど目立つ）。ガントを出している間だけここに置く。 -->
+                  <span class="TbSep" aria-hidden="true"></span>
+                  <SegmentedControl
+                    ariaLabel="表示スケール"
+                    value={$ganttScale}
+                    options={GANTT_SCALES}
+                    onchange={({ value }) =>
+                      ganttScale.set(
+                        /** @type {import("@features/gantt/stores/gantt").GanttScale} */ (value)
+                      )}
+                  />
+                {/if}
               </div>
               <!-- Filter row: SearchBox stretches to the full toolbar width. -->
               <div class="TbRow TbSearchRow">

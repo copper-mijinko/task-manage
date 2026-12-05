@@ -897,38 +897,7 @@
 <div class="GanttRoot" class:DraggingTimeline={!!dragState} class:DarkTheme={$theme === "dark"}>
   <!-- Scale toggle + header -->
   <div class="GanttHeader">
-    <div class="GanttTitleRow">
-      <span class="GanttTitle">ガント</span>
-      <div class="ScaleButtons" role="group" aria-label="表示スケール">
-        <button
-          type="button"
-          class="ScaleBtn"
-          class:active={$ganttScale === "day"}
-          aria-label="日表示"
-          aria-pressed={$ganttScale === "day"}
-          title="日表示"
-          onclick={() => ($ganttScale = "day")}>日</button
-        >
-        <button
-          type="button"
-          class="ScaleBtn"
-          class:active={$ganttScale === "week"}
-          aria-label="週表示"
-          aria-pressed={$ganttScale === "week"}
-          title="週表示"
-          onclick={() => ($ganttScale = "week")}>週</button
-        >
-        <button
-          type="button"
-          class="ScaleBtn"
-          class:active={$ganttScale === "month"}
-          aria-label="月表示"
-          aria-pressed={$ganttScale === "month"}
-          title="月表示"
-          onclick={() => ($ganttScale = "month")}>月</button
-        >
-      </div>
-    </div>
+    <!-- 目盛り（日・週・月）は一覧のツールバーに置く（見出しの日付を隠さないように）。 -->
     <div class="TimelineHeaderViewport">
       <div
         class="TimelineHeader"
@@ -1117,75 +1086,6 @@
     top: 0;
     z-index: 10;
     overflow: visible;
-  }
-
-  /* Scale buttons float in the top-right corner of the gantt area, above the timeline header */
-  .GanttTitleRow {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    display: flex;
-    height: calc(2.25rem - 4px);
-    align-items: center;
-    justify-content: flex-end;
-    gap: 2px;
-    padding: 0;
-    box-sizing: border-box;
-    background: var(--gantt-header-bg);
-    color: var(--gantt-header-fg);
-    z-index: 11;
-    border-radius: var(--shape-xs);
-    box-shadow: -4px 0 8px -4px var(--gantt-header-bg);
-  }
-
-  .GanttTitle {
-    display: none;
-  }
-
-  .ScaleButtons {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 2px;
-    flex-shrink: 0;
-    padding: 2px;
-    border-radius: var(--shape-xs);
-    background-color: color-mix(in srgb, var(--theme-color-Main-main) 18%, transparent);
-    border: 1px solid color-mix(in srgb, var(--theme-color-Main-main) 35%, transparent);
-  }
-  .ScaleBtn {
-    appearance: none;
-    border: none;
-    background-color: transparent;
-    color: var(--gantt-header-fg);
-    font-size: var(--font-label-md);
-    font-weight: 600;
-    line-height: 1;
-    padding: 0;
-    margin: 0;
-    width: 1.35rem;
-    min-width: 1.35rem;
-    height: 1.2rem;
-    border-radius: var(--shape-xs);
-    cursor: pointer;
-    transition:
-      background-color 0.12s ease,
-      color 0.12s ease,
-      box-shadow 0.12s ease;
-  }
-  .ScaleBtn:hover {
-    background-color: color-mix(in srgb, var(--theme-color-Main-main) 22%, transparent);
-  }
-  .ScaleBtn.active {
-    background-color: var(--theme-color-Main-light);
-    color: var(--theme-color-Primary-dark);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-color-Primary-dark) 30%, transparent);
-  }
-  /* 青い帯の上のボタンなので、選択の枠は明るい色で描く(--focus-ring-color の例外。
-     tests/unit/state-colors.test.js で許可している)。 */
-  .ScaleBtn:focus-visible {
-    outline: 2px solid var(--theme-color-Main-light);
-    outline-offset: 1px;
   }
 
   .TimelineHeaderViewport {

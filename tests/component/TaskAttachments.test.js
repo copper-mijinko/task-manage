@@ -52,7 +52,7 @@ describe("TaskAttachments", () => {
     expect(screen.getByRole("button", { name: "添付を削除 file-1.txt" })).toBeInTheDocument();
   });
 
-  test("shows a dense hint once attachments exceed the threshold", () => {
+  test("shows the first five attachments and folds the rest behind 「ほか N 件を表示」", async () => {
     const attachments = Array.from({ length: 9 }, (_, i) => makeAttachment(i + 1));
     render(TaskAttachments, {
       props: {
@@ -61,11 +61,16 @@ describe("TaskAttachments", () => {
       },
     });
 
-    expect(screen.getByText("多数の添付")).toBeInTheDocument();
+    expect(screen.getByText("9")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    await fireEvent.click(screen.getByRole("button", { name: "ほか 4 件を表示" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(9);
+    await fireEvent.click(screen.getByRole("button", { name: "少なく表示" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
   });
 
-  test("does not show a dense hint for a small number of attachments", () => {
-    const attachments = [makeAttachment(1), makeAttachment(2)];
+  test("does not fold a short list (one extra item is shown rather than hidden)", () => {
+    const attachments = Array.from({ length: 6 }, (_, i) => makeAttachment(i + 1));
     render(TaskAttachments, {
       props: {
         attachments,
@@ -73,7 +78,20 @@ describe("TaskAttachments", () => {
       },
     });
 
-    expect(screen.queryByText("多数の添付")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(6);
+    expect(screen.queryByRole("button", { name: /件を表示/ })).not.toBeInTheDocument();
+  });
+
+  test("keeps the extension visible apart from the name that may be cut", () => {
+    render(TaskAttachments, {
+      props: {
+        attachments: [{ ...makeAttachment(1), name: "とても長い名前の見積書.xlsx" }],
+        taskId: "task-1",
+      },
+    });
+
+    expect(screen.getByText(".xlsx")).toBeInTheDocument();
+    expect(screen.getByText("とても長い名前の見積書")).toBeInTheDocument();
   });
 
   test("opens an attachment when clicked and removes it without a confirmation", async () => {

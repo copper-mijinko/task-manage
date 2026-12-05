@@ -575,8 +575,10 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await page.reload();
     await expect(page.getByRole("treegrid")).toBeVisible();
     // 広げると、利用者が決めた幅に戻る（縮めたのは表示の間だけで、保存した幅は変えない）。
+    // 一覧は詳細より狭い（2:3）ので、1280 ではノード名が下限に近く、ほかの列が少し
+    // 幅を出すことがある。列に余る幅がある大きさまで広げて確かめる。
     await app.electronApp.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].setSize(1280, 720)
+      BrowserWindow.getAllWindows()[0].setSize(1600, 900)
     );
     await expect.poll(async () => (await statusHeader.boundingBox()).width).toBe(statusWidth);
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
