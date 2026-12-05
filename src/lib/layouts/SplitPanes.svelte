@@ -420,6 +420,12 @@
       let resizerOffset = 0;
 
       const mouseDownHandler = function (e) {
+        if (e.button !== 0) return;
+        // 区切り線の下には一覧の行（ドラッグできる）が潜っている。既定の動きを止めないと、
+        // 動かしたときに行のドラッグや文字の選択が始まり、mouseup が届かずに区切り線が
+        // 掴んだままになっていた。キーボードで続けて操作できるよう、フォーカスは自分で移す。
+        e.preventDefault();
+        resizer.focus({ preventScroll: true });
         let cssText = document.body.style.cssText;
         document.body.style.cssText = cssText + `cursor: ${primaryCursor} !important;`;
 

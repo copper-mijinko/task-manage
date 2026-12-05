@@ -2,9 +2,11 @@
   import Modal from "@lib/primitives/Modal.svelte";
   import CloseButton from "@lib/primitives/CloseButton.svelte";
   import SegmentedControl from "@lib/primitives/SegmentedControl.svelte";
+  import Switch from "@lib/primitives/Switch.svelte";
   import {
     date_time_format,
     tree_ancestors,
+    tree_row_numbers,
     tree_stack_limit,
     TREE_STACK_LIMIT_DEFAULT,
     TREE_STACK_LIMIT_MAX,
@@ -92,8 +94,7 @@
     if (value >= TREE_STACK_LIMIT_MIN) tree_stack_limit.set(value);
     input.value = String(lastStackLimit);
   }
-  function toggleUnlimited(event: Event) {
-    const unlimited = (event.currentTarget as HTMLInputElement).checked;
+  function toggleUnlimited(unlimited: boolean) {
     tree_stack_limit.set(unlimited ? 0 : lastStackLimit);
   }
   function handleDensityChange(event: { value: string }) {
@@ -164,6 +165,16 @@
           </div>
 
           <div class="Field">
+            <span class="FieldLabel">一覧の行番号</span>
+            <!-- オン・オフは「今日に入れる」と同じスイッチ（Switch）にそろえる。 -->
+            <Switch
+              checked={$tree_row_numbers}
+              ariaLabel="一覧の行番号"
+              onchange={(next) => tree_row_numbers.set(next)}
+            />
+          </div>
+
+          <div class="Field">
             <span class="FieldLabel">一覧の上の階層</span>
             <SegmentedControl
               options={ancestorOptions}
@@ -190,14 +201,13 @@
                   onchange={commitStackLimit}
                 />
                 <span class="FieldUnit">段</span>
-                <label class="CheckLabel">
-                  <input
-                    type="checkbox"
+                <span class="UnlimitedSwitch">
+                  <Switch
                     checked={$tree_stack_limit === 0}
+                    label="制限なし"
                     onchange={toggleUnlimited}
                   />
-                  制限なし
-                </label>
+                </span>
               </div>
             </div>
           {/if}
@@ -423,17 +433,12 @@
   .NumberInput:disabled {
     opacity: 0.5;
   }
-  .FieldUnit,
-  .CheckLabel {
+  .FieldUnit {
     font-size: var(--font-body-md);
     color: var(--theme-color-Sub-light);
   }
-  .CheckLabel {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp1);
+  .UnlimitedSwitch {
     margin-left: var(--sp2);
-    cursor: pointer;
   }
 
   .Preview {

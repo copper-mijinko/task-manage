@@ -173,3 +173,27 @@ function createTreeStackLimitStore() {
 }
 
 export const tree_stack_limit = createTreeStackLimitStore();
+
+/**
+ * 一覧の左端に行番号を出すか（既定は出さない）。
+ * 出すときも、ホバー・選択した行ではその欄がチェックボックスになる。
+ */
+const TREE_ROW_NUMBERS_KEY = "preferences.tree_row_numbers";
+
+function createTreeRowNumbersStore() {
+  const { subscribe, set } = writable<boolean>(false);
+  return {
+    subscribe,
+    set: (value: boolean) => {
+      set(value);
+      platform.setMetaData(TREE_ROW_NUMBERS_KEY, value);
+    },
+    init: () => {
+      platform.getMetaData(TREE_ROW_NUMBERS_KEY).then((result) => {
+        if (typeof result === "boolean") set(result);
+      });
+    },
+  };
+}
+
+export const tree_row_numbers = createTreeRowNumbersStore();

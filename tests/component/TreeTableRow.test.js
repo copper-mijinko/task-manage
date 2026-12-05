@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import TreeTableRow from "@features/tasks/components/TreeTableRow.svelte";
 import { writable } from "svelte/store";
+import { tree_row_numbers } from "@stores/preferences";
 import { applicationStub, renderWithApplicationStub } from "../helpers/application_stub.js";
 
 describe("TreeTableRow", () => {
@@ -167,6 +168,24 @@ describe("TreeTableRow", () => {
     const { container } = renderWithApplicationStub(TreeTableRow, createProps());
 
     expect(container.querySelector('[role="row"]')).not.toHaveClass("RootRow");
+  });
+
+  // 行番号は既定で出さず、設定の「一覧の行番号」で出す。
+  test("shows the row number only when the setting is on", () => {
+    const { container, unmount } = renderWithApplicationStub(TreeTableRow, {
+      ...createProps(),
+      lineNumber: 7,
+    });
+    expect(container.querySelector(".RowNumber")).toBeNull();
+    unmount();
+
+    tree_row_numbers.set(true);
+    try {
+      const shown = renderWithApplicationStub(TreeTableRow, { ...createProps(), lineNumber: 7 });
+      expect(shown.container.querySelector(".RowNumber")?.textContent).toBe("7");
+    } finally {
+      tree_row_numbers.set(false);
+    }
   });
 
   test("checks the box for a selected row", () => {

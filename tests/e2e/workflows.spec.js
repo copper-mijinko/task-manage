@@ -52,12 +52,16 @@ test("quick capture adds to the Inbox from anywhere, the badge counts it, and th
   });
 });
 
-test("density and column choices survive a restart", async () => {
+test("density, row-number and column choices survive a restart", async () => {
   await run(createWorkspace(), async (app) => {
     let page = app.window;
+    // 行番号は既定で出さない。設定で出すと、再起動後も出る。
+    await expect(page.locator(".RowNumber")).toHaveCount(0);
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
     await page.getByRole("button", { name: "コンパクト", exact: true }).click();
+    await page.getByRole("switch", { name: "一覧の行番号" }).click();
     await page.keyboard.press("Escape");
+    await expect(page.locator(".RowNumber").first()).toHaveText("1");
     await columnSettings(page);
     const dialog = page.getByRole("dialog", { name: "列の設定" });
     await dialog.getByRole("checkbox", { name: "タグ", exact: true }).check();
@@ -74,6 +78,7 @@ test("density and column choices survive a restart", async () => {
       .toBe(true);
     await expect(page.getByRole("columnheader", { name: /タグ/ })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /開始日/ })).toHaveCount(0);
+    await expect(page.locator(".RowNumber").first()).toHaveText("1");
     await expect(row(page, "root/work/spec").getByRole("button", { name: /design/ })).toBeVisible();
   });
 });

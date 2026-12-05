@@ -131,7 +131,7 @@ test("filters follow edits and scope changes, and body search finds text inside 
     await expect(row(page, "work/spec")).toHaveCount(0);
     // 「本文」の切り替えは、絞り込みの欄に入ったときに出る。
     await page.getByLabel("ノード一覧を絞り込み").focus();
-    await page.getByRole("button", { name: "メモ本文も検索する" }).click();
+    await page.getByRole("switch", { name: "メモ本文も検索する" }).click();
     await expect(row(page, "work/spec")).toBeVisible();
     await expect(row(page, "work/build")).toHaveCount(0);
   });

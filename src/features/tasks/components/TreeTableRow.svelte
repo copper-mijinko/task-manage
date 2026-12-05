@@ -12,7 +12,7 @@
   import { getContext } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
-  import { date_time_format } from "@stores/preferences";
+  import { date_time_format, tree_row_numbers } from "@stores/preferences";
   import { formatDateValue } from "@lib/utils/datetime_shortcuts";
   const tree_data = application.tree;
 
@@ -530,7 +530,11 @@
       event.preventDefault();
     }}
   >
-    <!-- 行番号は出さない（全行に数字が並んでうるさかった）。この欄はホバー・選択でチェックボックス。 -->
+    <!-- 行番号は既定で出さない（全行に数字が並んでうるさかった）。設定の「行番号」で出せる。
+         この欄はホバー・選択でチェックボックスになる。 -->
+    {#if $tree_row_numbers && lineNumber > 0}
+      <span class="RowNumber" aria-hidden="true" data-page-search-skip>{lineNumber}</span>
+    {/if}
     {#if depth > 0}
       <!-- 当たり判定はセル全体、グリフは本文に見合う大きさ（.CheckboxHit）。 -->
       <label class="CheckboxHit">
@@ -1048,7 +1052,19 @@
     cursor: pointer;
     accent-color: var(--theme-color-Primary-dark);
   }
-  /* チェックボックスを持つ行で hover / 選択中のとき、チェックボックスを出す */
+  .RowNumber {
+    font-size: var(--font-label-sm);
+    line-height: 1;
+    color: var(--fg-muted);
+    user-select: none;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  /* チェックボックスを持つ行で hover / 選択中のとき、番号を隠してチェックボックスを出す */
+  .TableRow:hover .CheckboxCell.HasCheckbox .RowNumber,
+  .CheckboxCell.HasCheckbox.Visible .RowNumber {
+    display: none;
+  }
   .TableRow:hover .CheckboxCell.HasCheckbox .CheckboxHit,
   .CheckboxCell.HasCheckbox.Visible .CheckboxHit {
     display: flex;

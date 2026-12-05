@@ -105,6 +105,28 @@ describe("SplitPanes", () => {
     expect(resizer.style.height).toBe("");
   });
 
+  // 区切り線の下には一覧の行（ドラッグできる）が潜る。押したときの既定の動きを止めないと、
+  // 行のドラッグが始まって mouseup が届かず、区切り線が掴んだままになっていた。
+  test("pressing the resizer blocks the default drag/selection and takes focus", async () => {
+    const { container } = render(SplitPanesHarness);
+    await tick();
+    const resizer = container.querySelector(".Resizer");
+
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: 200 });
+    resizer.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(resizer);
+    expect(resizer.classList.contains("HandlingResizer")).toBe(true);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200 }));
+    expect(resizer.classList.contains("HandlingResizer")).toBe(false);
+
+    // 右ボタンでは掴まない（右クリックの既定の動きも止めない）。
+    const right = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2 });
+    resizer.dispatchEvent(right);
+    expect(right.defaultPrevented).toBe(false);
+    expect(resizer.classList.contains("HandlingResizer")).toBe(false);
+  });
+
   test("snap-collapses the left pane to mini size when released below the threshold", async () => {
     const { container } = render(SplitPanesHarness);
     await tick();

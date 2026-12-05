@@ -1307,10 +1307,11 @@
     height: 1.6875rem;
     margin: 0;
   }
-  /* ボタンは 6 つなので、幅にかかわらず 1 段（操作・⋯・絞り込み）。 */
+  /* 操作・⋯・絞り込みを 1 段に並べる。絞り込みに 8rem 残らないほど一覧が狭いときだけ、
+     絞り込みを下の段へ折り返す（欄が 6rem ほどに縮んで「本文」と重なっていた）。 */
   .TaskListToolbar {
     display: flex;
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
     gap: var(--sp1);
     width: 100%;
