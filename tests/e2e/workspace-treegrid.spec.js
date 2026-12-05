@@ -2,7 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { graphAt, writeWorkspaceFiles, links, inspector, hideInspector } from "./support.js";
+import {
+  graphAt,
+  writeWorkspaceFiles,
+  links,
+  inspector,
+  hideInspector,
+  columnSettings,
+} from "./support.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -194,12 +201,12 @@ test("detail view state leaves records unchanged and pending body saves keep the
     const before = graphOf(app);
     await inspector(page);
     await hideInspector(page);
-    await page.getByRole("button", { name: "列の設定", exact: true }).click();
+    await columnSettings(page);
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).fill("180");
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).blur();
     await page.keyboard.press("Escape");
     // 閉じたら開いたボタンへフォーカスが戻る。
-    await expect(page.getByRole("button", { name: "列の設定", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "表示と操作", exact: true })).toBeFocused();
     expect(graphOf(app)).toEqual(before);
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
@@ -534,7 +541,7 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await page.getByRole("button", { name: "ステータスフィルター", exact: true }).click();
     await page.getByRole("button", { name: "フィルター解除", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "列の設定", exact: true }).click();
+    await columnSettings(page);
     const dialog = page.getByRole("dialog", { name: "列の設定" });
     await dialog.getByRole("checkbox", { name: "タグ", exact: true }).check();
     await dialog.getByRole("checkbox", { name: "開始日", exact: true }).uncheck();
@@ -742,7 +749,7 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
     // 既定の 1280px ではレール。本文と併置され、スクリムは出ない。
     const before = await page.getByRole("treegrid").boundingBox();
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await expect(page.getByRole("complementary")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "ナビゲーション" })).toBeVisible();
     const railed = await page.getByRole("treegrid").boundingBox();
     expect(railed.x).toBeGreaterThan(before.x);
     expect(railed.width).toBeLessThan(before.width);
@@ -763,9 +770,9 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
       BrowserWindow.getAllWindows()[0].setSize(1280, 860)
     );
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await expect(page.getByRole("complementary")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "ナビゲーション" })).toBeVisible();
     await page
-      .getByRole("complementary")
+      .getByRole("complementary", { name: "ナビゲーション" })
       .getByRole("button", { name: "alpha", exact: true })
       .click();
     await expect(row(page, "alpha/shared")).toBeVisible();

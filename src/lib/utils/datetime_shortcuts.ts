@@ -33,6 +33,24 @@ export function formatDateValue(value: string | null | undefined, format: DateFo
 }
 
 /**
+ * 一覧のセル用の短い日付。今年の日付は年を省く（12/12・12-12・12月12日）。
+ * 違う年の日付は年まで出す（年をまたぐ期限を取り違えないように）。
+ */
+export function formatDateValueShort(
+  value: string | null | undefined,
+  format: DateFormat,
+  today: Date = new Date()
+): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}.*)?$/.exec(String(value ?? "").trim());
+  if (!match || Number(match[1]) !== today.getFullYear()) return formatDateValue(value, format);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (format === "japanese") return `${m}月${d}日`;
+  if (format === "iso") return `${pad2(m)}-${pad2(d)}`;
+  return `${pad2(m)}/${pad2(d)}`;
+}
+
+/**
  * 作成・完了の日時を、設定の書式で日付と時刻にする（時刻はファイルに書いた場所の時刻のまま）。
  * 日付だけの値（以前の版の作成日）は日付だけを出す。
  */

@@ -742,6 +742,7 @@
       {:else if header.name == "start date"}
         <DateInput
           displayOnly={true}
+          short={true}
           tabIndex={cellTabIndex}
           is_dark={isDark}
           backgroundColor={"var(--backgroundColor)"}
@@ -756,6 +757,7 @@
       {:else if header.name == "due date"}
         <DateInput
           displayOnly={true}
+          short={true}
           tabIndex={cellTabIndex}
           is_dark={isDark}
           backgroundColor={"var(--backgroundColor)"}
@@ -1092,8 +1094,8 @@
      だけで、木の頂点がどこか一目で分からなかった。名前を太くし、下辺を
      はっきりさせて「ここから下がこのプロジェクト」と読めるようにする。
      色は足さない（色は期限の緊急度に予約してある）。 */
+  /* 塗りの帯は付けない（太字で足りる。帯が一覧の上に余計な面を作っていた）。 */
   .TableRow.RootRow {
-    --backgroundColor: color-mix(in srgb, var(--theme-color-Sub-main) 5%, var(--canvas-default));
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 22%, transparent);
   }
   .TableRow.RootRow :global(.highlight-display),
@@ -1269,6 +1271,8 @@
   /* Indent line — stretched to fill the full row height (including cell padding
      and the row's bottom border) so adjacent rows show one continuous vertical line */
   .TreeLine {
+    /* 木の線は、どの親にぶら下がっているかが追える最低限の濃さ（罫線や文字より弱く）。 */
+    --tree-guide-color: color-mix(in srgb, var(--fg-muted) 22%, transparent);
     position: relative;
     display: inline-block;
     align-self: stretch;
@@ -1292,7 +1296,7 @@
     left: 50%;
     top: 0;
     bottom: 0;
-    border-left: 1px solid color-mix(in srgb, var(--fg-muted) 42%, transparent);
+    border-left: 1px solid var(--tree-guide-color);
   }
   /* 末っ子は「└」。中央で閉じて、下に線を垂らさない。 */
   .TreeLine.GuideEnd::before {
@@ -1311,7 +1315,7 @@
     /* 縦線（枠の中心）から、次の段のトグルが始まる枠の右端までを結ぶ。 */
     left: 50%;
     width: 50%;
-    border-top: 1px solid color-mix(in srgb, var(--fg-muted) 42%, transparent);
+    border-top: 1px solid var(--tree-guide-color);
     pointer-events: none;
   }
 

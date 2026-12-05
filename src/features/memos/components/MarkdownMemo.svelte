@@ -3222,10 +3222,12 @@
     height: var(--memo-quill-button-height);
     padding: 0 7px;
     margin: 0;
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 34%, transparent);
+    /* ほかのアイコンボタンと同じく、ふだんは枠も塗りも無し（本文の上に箱が浮いて見えた）。
+       ホバー・フォーカス・開いているときだけ枠の色で示す。 */
+    border: 1px solid transparent;
     border-radius: var(--shape-xs);
     color: var(--theme-color-Sub-main);
-    background-color: var(--theme-color-Main-light);
+    background-color: transparent;
     cursor: pointer;
   }
 
@@ -3515,16 +3517,13 @@
     min-height: 0;
     /* 広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。 */
     max-width: var(--memo-measure);
-    padding: var(--sp2) var(--sp4);
+    /* 読む画面は、等幅（編集欄の書体）ではなく画面の書体で、行間を広めに取る。
+       等幅・詰めた行間のままだと、本文を読むのに疲れた。編集欄は等幅のまま。 */
+    padding: var(--doc-pad-y) var(--doc-pad-x);
     color: var(--theme-color-Sub-light);
-    font-family: var(--memo-editor-font);
+    font-family: var(--font-ui);
     font-size: var(--font-body-md);
-    font-kerning: none;
-    font-variant-ligatures: none;
-    font-feature-settings:
-      "liga" 0,
-      "calt" 0;
-    line-height: 1.55;
+    line-height: var(--doc-line-height);
   }
 
   @media (max-width: 900px) {
@@ -3572,9 +3571,9 @@
   .preview :global(h2),
   .preview :global(h3),
   .preview :global(h4) {
-    margin: 0.85em 0 0.4em;
+    margin: 1em 0 0.3em;
     font-weight: 700;
-    line-height: 1.3;
+    line-height: 1.4;
     color: var(--theme-color-Sub-light);
   }
 
@@ -3582,24 +3581,21 @@
     margin-top: 0;
   }
 
+  /* 見出しは大きさと太さで分ける（下線は引かない。線が増えて本文がうるさく見えた）。 */
   .preview :global(h1) {
-    font-size: 1.3125rem;
-    padding-bottom: var(--sp1);
-    border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 50%, transparent);
+    font-size: 1.5rem;
   }
 
   .preview :global(h2) {
-    font-size: 1.05rem;
-    padding-bottom: var(--sp1);
-    border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 30%, transparent);
+    font-size: 1.25rem;
   }
 
   .preview :global(h3) {
-    font-size: 0.8625rem;
+    font-size: 1.0625rem;
   }
 
   .preview :global(h4) {
-    font-size: 0.7875rem;
+    font-size: 0.9375rem;
   }
 
   .preview :global(p) {

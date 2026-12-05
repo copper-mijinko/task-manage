@@ -102,6 +102,8 @@ test("search tag mode and column filters share removable conditions", async () =
   try {
     const page = app.window;
     await expect(page.locator(".TagContents")).toHaveCount(0);
+    // 対象の切り替えは、絞り込みの欄に入ったときに出る。
+    await page.getByLabel("ノード一覧を絞り込み").focus();
     await page.getByRole("combobox", { name: "絞り込みの対象" }).selectOption("tags");
     await page.getByLabel("ノード一覧を絞り込み").fill("design");
     await page.getByLabel("ノード一覧を絞り込み").press("Enter");

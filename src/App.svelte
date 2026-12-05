@@ -349,7 +349,7 @@
     overflow: hidden;
   }
   :global(body) {
-    font-family: "Roboto", "Helvetica", "Arial", sans-serif;
+    font-family: var(--font-ui);
     padding: 0;
     margin: 0;
     overflow: hidden;

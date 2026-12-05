@@ -2,7 +2,7 @@
   import { dueDateUrgency, dueDateUrgencyLabel } from "@lib/utils/date_urgency";
   import { tick } from "svelte";
   import { date_time_format } from "@stores/preferences";
-  import { formatDateValue } from "@lib/utils/datetime_shortcuts";
+  import { formatDateValue, formatDateValueShort } from "@lib/utils/datetime_shortcuts";
 
   let editing = $state(false);
   let input = $state();
@@ -26,6 +26,7 @@
    * @property {string} [ariaLabel]
    * @property {number} [tabIndex]
    * @property {boolean} [displayOnly]
+   * @property {boolean} [short] - 今年の日付は年を省いて出す（一覧のセル）。ツールチップは年まで。
    * @property {boolean} [showUrgency] - true のときだけ期限としての差し迫り具合を枠線と文字色に出す。
 開始日のような「期限ではない日付」は false にする。過ぎた開始日は
 進行中ノードのごく普通の状態で、警告色にすると本当の期限切れが埋もれる。
@@ -47,6 +48,7 @@
     ariaLabel = "日付",
     tabIndex = 0,
     displayOnly = false,
+    short = false,
     showUrgency = true,
     status = undefined,
     emptyLabel = "—",
@@ -105,11 +107,8 @@
         beginEdit();
       }}
     >
-      {formatDateValue(displayDate, $date_time_format) || emptyLabel}{#if isInherited}<span
-          aria-label="親から継承"
-        >
-          ↳</span
-        >{/if}
+      {(short ? formatDateValueShort : formatDateValue)(displayDate, $date_time_format) ||
+        emptyLabel}{#if isInherited}<span aria-label="親から継承"> ↳</span>{/if}
     </button>
   {:else}
     <input

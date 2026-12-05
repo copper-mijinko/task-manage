@@ -388,6 +388,9 @@
     else clearSelection();
   }
   let overflowMenuPosition = $state({ x: 0, y: 0, position: "left" });
+  /** 「⋯」のボタン（列の設定を閉じたとき、ここへ戻る）と、一覧のツールバー。 */
+  let overflowAnchor = null;
+  let toolbarElement = $state();
 
   function openOverflowMenu(e) {
     e.stopPropagation();
@@ -396,8 +399,9 @@
       showOverflowMenu = false;
       return;
     }
+    overflowAnchor = e.currentTarget;
     const rect = e.currentTarget.getBoundingClientRect();
-    overflowMenuPosition = { x: rect.right, y: rect.bottom, position: "left" };
+    overflowMenuPosition = { x: rect.left, y: rect.bottom, position: "right" };
     showOverflowMenu = true;
   }
 
@@ -407,7 +411,32 @@
 
   function handleOverflowAction(event) {
     const id = event?.id;
+    // メニューの項目には押したときのイベントが無いので、伝播を止めるだけの代わりを渡す。
+    const fake = { stopPropagation() {} };
     switch (id) {
+      case "addChild":
+        handleAdd(fake, "append");
+        break;
+      case "remove":
+        handleRemove(fake, anchorIsArchived ? "permanent" : "archive");
+        break;
+      case "restore":
+        handleRestore(fake);
+        break;
+      case "reveal":
+        reveal_selected_request.update((n) => n + 1);
+        break;
+      case "columns":
+        // メニューを押したクリックが、開いたばかりの欄を「外側のクリック」で閉じないよう、
+        // そのクリックが終わってから開く。欄は一覧の右端にそろえる（「⋯」は左端にある）。
+        setTimeout(() => {
+          if (!toolbarElement) return;
+          treeComponent?.openColumns({
+            rect: toolbarElement.getBoundingClientRect(),
+            element: overflowAnchor,
+          });
+        });
+        break;
       case "undo":
         void application.history("undo");
         break;
@@ -632,6 +661,14 @@
   );
   let overflowMenuItems = $derived(
     (() => {
+      const editGroup = [
+        {
+          id: "reveal",
+          action: "overflowAction",
+          title: "選んだ行へ",
+          disabled: !$table_selected_id,
+        },
+      ];
       const expandGroup = [
         { id: "expandAll", action: "overflowAction", title: "すべて展開" },
         { id: "collapseAll", action: "overflowAction", title: "すべて折りたたみ" },
@@ -650,8 +687,8 @@
           disabled: quillConvertCount === 0,
         },
       ];
-      // 列の設定はツールバーの右端のアイコンから開く（ここには入れない）。
       const viewGroup = [
+        { id: "columns", action: "overflowAction", title: "列の設定…" },
         // 表示トグルは menuitemcheckbox + aria-checked で現在の状態を出す。
         // ラベルの動詞が反転するだけでは、メニューを開いた時点でどちらの状態か
         // を読み取れず、支援技術にも状態が渡らなかった。
@@ -680,9 +717,8 @@
           checked: $show_completed,
         },
       ];
-      // 移動・インデントはツールバーに常に出ているので、ここには入れない
-      // （「⋯」は、ツールバーに出しきれないものだけを持つ）。
-      const groups = [expandGroup, memoGroup, viewGroup];
+      // 並べ替え（移動・インデント）は行の「…」・キー・ドラッグにあるので入れない。
+      const groups = [editGroup, expandGroup, viewGroup, memoGroup];
       const out = [];
       for (const g of groups) {
         if (out.length) out.push({ type: "separator" });
@@ -718,12 +754,15 @@
 
 {#if $tree_data}
   <div class:Content={true}>
+    <!-- 既定は一覧 2 : 詳細 3。詳細が広い（幅 1280 で約 770px）と、属性の欄が本文の
+         横に並んでいつも見える。
+         既定を変えたので、保存の鍵も変えて前の幅（一覧 3 : 詳細 2）を一度だけ捨てる。 -->
     <SplitPanes
-      defaultRatio={[3, 2]}
+      defaultRatio={[2, 3]}
       collapsePriority="both"
       collapseSize={0}
       separatorLabel="ツリーと詳細の幅を変更"
-      persistenceKey="layout.project.tree-detail"
+      persistenceKey="layout.project.tree-detail.v2"
       bind:collapsedPane={outerCollapsedPane}
     >
       <Pane style={"min-width: 7.5rem;"}>
@@ -772,13 +811,11 @@
           <!-- 探しているあいだ・日ごとの一覧のあいだもツリーは残しておく（閉じたら選択と
                スクロールのまま戻る）。 -->
           <div class="ListBody" class:ListBodyHidden={$daily_view.open || $list_view === "map"}>
-            <div class="TaskListToolbar">
+            <div class="TaskListToolbar" bind:this={toolbarElement}>
               <!-- Keep filter search on a separate row at narrow widths. -->
               <div class="TbRow TbButtonsRow" class:TbButtonsRowCompact={isCompact}>
-                <!-- Primary actions: add / add-child / delete (+ restore when
-                   the selection contains archived rows). Everything else
-                   lives in the overflow ("⋯") menu so the toolbar stays
-                   readable at any width. -->
+                <!-- ツールバーは よく使う操作だけ: 追加・子を追加・アーカイブ・元に戻す・やり直し・⋯。
+                     選んだ行へ・列の設定・展開・表示の切り替えは「⋯」に入れる。 -->
                 <div class="TbGroup">
                   <IconButton
                     tooltipContent={anchorIsArchived
@@ -836,7 +873,6 @@
                   </IconButton>
                 </div>
                 <span class="TbSep" aria-hidden="true"></span>
-
                 <!-- Destructive actions live in their own group: archive / delete
                    (and restore) must never sit flush against "add". -->
                 <div class="TbGroup">
@@ -890,52 +926,6 @@
                   {/if}
                 </div>
                 <span class="TbSep" aria-hidden="true"></span>
-
-                <!-- 並べ替え（上へ・下へ・インデント・アウトデント）はツールバーに置かない。
-                     行のメニュー・キー（Alt+↑↓・Tab・Shift+Tab）・ドラッグで足りる。 -->
-                {#if !isCompact}
-                  <!-- Expand / Collapse -->
-                  <div class="TbGroup">
-                    <IconButton
-                      tooltipContent="すべて展開"
-                      ariaLabel="すべて展開"
-                      variant="text"
-                      normalColor={"var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={handleExpandAll}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                          d="M8 10L12 6L16 10M8 14L12 18L16 14"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </IconButton>
-                    <IconButton
-                      tooltipContent="すべて折りたたみ"
-                      ariaLabel="すべて折りたたみ"
-                      variant="text"
-                      normalColor={"var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={handleCollapseAll}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                          d="M8 6L12 10L16 6M8 18L12 14L16 18"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </IconButton>
-                  </div>
-                  <span class="TbSep" aria-hidden="true"></span>
-                {/if}
-
                 <!-- Edit history: Undo / Redo. Kept visible because Ctrl+Z/Y
                  also relies on these being the canonical "edit" affordance. -->
                 <div class="TbGroup">
@@ -983,221 +973,19 @@
                   </IconButton>
                 </div>
                 <span class="TbSep" aria-hidden="true"></span>
-                <div class="TbGroup">
+                <span class="TbGroup" data-task-menu-trigger="overflow">
                   <IconButton
-                    tooltipContent="選んだ行へ"
-                    ariaLabel="選んだ行へ"
+                    tooltipContent="表示と操作"
+                    ariaLabel="表示と操作"
                     variant="text"
                     normalColor={"var(--theme-color-Sub-main)"}
                     activeColor={"var(--theme-color-Primary-text)"}
-                    disabled={!$table_selected_id}
-                    onclick={() => reveal_selected_request.update((n) => n + 1)}
+                    onclick={openOverflowMenu}
                   >
                     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <circle cx="12" cy="12" r="6" stroke="currentColor" stroke-width="2" />
-                      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-                      <path
-                        d="M12 2v4M12 18v4M2 12h4M18 12h4"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                      />
-                    </svg>
-                  </IconButton>
-                </div>
-                <span class="TbSep" aria-hidden="true"></span>
-
-                {#if !isCompact}
-                  <!-- Bulk memo format conversion -->
-                  <div class="TbGroup">
-                    <IconButton
-                      tooltipContent="全メモをMarkdownへ変換"
-                      ariaLabel="全メモをMarkdownへ変換"
-                      variant="text"
-                      normalColor={"var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      disabled={markdownConvertCount === 0}
-                      onclick={() => requestBulkMemoFormat("markdown")}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                          d="M4 17V7L8 13L12 7V17M17 7V15M14 12L17 15L20 12"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </IconButton>
-                    <IconButton
-                      tooltipContent="全メモをQuillへ変換"
-                      ariaLabel="全メモをQuillへ変換"
-                      variant="text"
-                      normalColor={"var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      disabled={quillConvertCount === 0}
-                      onclick={() => requestBulkMemoFormat("quill")}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                          d="M12 4C7.6 4 4 7.2 4 11.5S7.6 19 12 19H16M12 8C9.8 8 8 9.6 8 11.5S9.8 15 12 15H14.5L17.5 19"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </IconButton>
-                  </div>
-                  <!-- メモの一括変換（データを書き換える操作）と、この先の
-                     表示切替（見せ方を変えるだけの操作）の境目。ここだけ
-                     区切り線が抜けていて、性質のまったく違う 2 群が地続きに
-                     見えていた。 -->
-                  <span class="TbSep" aria-hidden="true"></span>
-                {/if}
-
-                {#if !isCompact}
-                  <!-- View toggles: Gantt / detail pane / archived rows -->
-                  <div class="TbGroup">
-                    <IconButton
-                      tooltipContent={$ganttVisible
-                        ? "ガントチャートを閉じる"
-                        : "ガントチャートを表示"}
-                      ariaLabel="ガントチャートの表示切替"
-                      ariaPressed={$ganttVisible ? "true" : "false"}
-                      variant="text"
-                      normalColor={$ganttVisible
-                        ? "var(--theme-color-Primary-main)"
-                        : "var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={toggleGanttPane}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect x="3" y="4" width="4" height="3" rx="0.5" fill="currentColor" />
-                        <rect x="3" y="10.5" width="7" height="3" rx="0.5" fill="currentColor" />
-                        <rect x="3" y="17" width="5" height="3" rx="0.5" fill="currentColor" />
-                      </svg>
-                    </IconButton>
-                    <IconButton
-                      tooltipContent={detailPaneVisible ? "詳細欄を隠す" : "詳細欄を表示"}
-                      ariaLabel={detailPaneVisible ? "詳細欄を隠す" : "詳細欄を表示"}
-                      ariaPressed={detailPaneVisible ? "true" : "false"}
-                      variant="text"
-                      normalColor={detailPaneVisible
-                        ? "var(--theme-color-Primary-main)"
-                        : "var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={toggleDetailPane}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect
-                          x="3"
-                          y="4"
-                          width="18"
-                          height="16"
-                          rx="2"
-                          stroke="currentColor"
-                          stroke-width="2"
-                        />
-                        <path d="M15 4V20" stroke="currentColor" stroke-width="2" />
-                      </svg>
-                    </IconButton>
-                    <IconButton
-                      tooltipContent={$show_archived
-                        ? "アーカイブ済みノードを隠す"
-                        : "アーカイブ済みノードを表示"}
-                      ariaLabel="アーカイブ表示の切替"
-                      ariaPressed={$show_archived ? "true" : "false"}
-                      variant="text"
-                      normalColor={$show_archived
-                        ? "var(--theme-color-Primary-main)"
-                        : "var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={() => show_archived.set(!$show_archived)}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                          d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </IconButton>
-                    <IconButton
-                      tooltipContent={$show_completed
-                        ? "完了・キャンセルしたノードを隠す"
-                        : "完了・キャンセルしたノードを表示"}
-                      ariaLabel="完了表示の切替"
-                      ariaPressed={$show_completed ? "true" : "false"}
-                      variant="text"
-                      normalColor={$show_completed
-                        ? "var(--theme-color-Primary-main)"
-                        : "var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={() => show_completed.set(!$show_completed)}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
-                        <path
-                          d="M8 12.5l2.5 2.5L16 9.5"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </IconButton>
-                  </div>
-                {:else}
-                  <!-- Overflow menu (compact only): expand/collapse,
-                   memo format conversion, and view toggles. The wrapping
-                   span carries data-task-menu-trigger so TaskMenu's
-                   outside-click handler doesn't fight the toggle click. -->
-                  <span class="TbGroup" data-task-menu-trigger="overflow">
-                    <IconButton
-                      tooltipContent="表示と操作"
-                      ariaLabel="表示と操作"
-                      variant="text"
-                      normalColor={"var(--theme-color-Sub-main)"}
-                      activeColor={"var(--theme-color-Primary-text)"}
-                      onclick={openOverflowMenu}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <circle cx="5" cy="12" r="1.6" fill="currentColor" />
-                        <circle cx="12" cy="12" r="1.6" fill="currentColor" />
-                        <circle cx="19" cy="12" r="1.6" fill="currentColor" />
-                      </svg>
-                    </IconButton>
-                  </span>
-                {/if}
-                <!-- 列の設定は表の見た目の設定なので、ノードの操作から離して右端に置く。
-                     以前は列見出しの右端にあり、最後の列の見出しと重なって見えた。 -->
-                <span class="TbGroup TbEnd">
-                  <IconButton
-                    tooltipContent="列の設定"
-                    ariaLabel="列の設定"
-                    variant="text"
-                    normalColor={"var(--theme-color-Sub-main)"}
-                    activeColor={"var(--theme-color-Primary-text)"}
-                    onclick={(e) =>
-                      treeComponent?.openColumns({
-                        rect: e.currentTarget.getBoundingClientRect(),
-                        element: e.currentTarget,
-                      })}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <rect
-                        x="3"
-                        y="4"
-                        width="18"
-                        height="16"
-                        rx="2"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      />
-                      <path d="M9 4v16M15 4v16" stroke="currentColor" stroke-width="2" />
+                      <circle cx="5" cy="12" r="1.6" fill="currentColor" />
+                      <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+                      <circle cx="19" cy="12" r="1.6" fill="currentColor" />
                     </svg>
                   </IconButton>
                 </span>
@@ -1388,7 +1176,10 @@
     justify-content: space-between;
     flex-shrink: 0;
     gap: var(--sp2);
-    padding: var(--sp2) var(--sp3);
+    /* 詳細の題名の帯と同じ高さ（表示モードで変わる）にして、下の線を左右でそろえる。 */
+    min-height: var(--pane-title-h);
+    box-sizing: border-box;
+    padding: 0 var(--sp3);
     border-bottom: 1px solid var(--border-muted);
     color: var(--fg-default);
   }
@@ -1489,10 +1280,11 @@
     height: 1.6875rem;
     margin: 0;
   }
+  /* ボタンは 6 つなので、幅にかかわらず 1 段（操作・⋯・絞り込み）。 */
   .TaskListToolbar {
     display: flex;
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: center;
     gap: var(--sp1);
     width: 100%;
     min-width: 0;
@@ -1512,10 +1304,7 @@
     --focus-ring-offset: -2px;
   }
   .TbButtonsRow {
-    flex-wrap: wrap;
-  }
-  .TbEnd {
-    margin-left: auto;
+    display: contents;
   }
   /* Scroll the toolbar at narrow widths without shifting the detail pane. */
   .TbButtonsRowCompact {
@@ -1539,31 +1328,13 @@
        height that brings the toolbar in line with the memo tab strip
        on the TaskDetail side. */
     min-height: 1.5rem;
+    order: 1;
+    flex: 1 1 8rem;
+    width: auto;
   }
   .TbSearchRow :global(> *) {
     flex: 1 1 auto;
     min-width: 0;
-  }
-  /* 幅があるときは、操作と絞り込みを 1 段にまとめる（帯を減らして一覧を広く）。
-     並びは 操作 → 絞り込み → 列の設定。docs/design.md */
-  @container list-body (min-width: 44rem) {
-    .TaskListToolbar {
-      flex-direction: row;
-      align-items: center;
-      gap: var(--sp2);
-    }
-    .TbButtonsRow {
-      display: contents;
-    }
-    .TbSearchRow {
-      order: 1;
-      flex: 1 1 14rem;
-      width: auto;
-    }
-    .TbEnd {
-      order: 2;
-      margin-left: 0;
-    }
   }
   .TbSep {
     display: inline-block;

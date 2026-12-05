@@ -669,46 +669,19 @@
           ariaPressed={inspectorShown ? "true" : "false"}
           style="margin:0; width:1.6875rem; height:1.6875rem;"
           onclick={toggleInspector}
-          ><svg
+          ><!-- 「詳しく」の印（丸に i）。窓の形の絵は「一覧をたたむ」などの画面の形の絵と
+               紛れた。 --><svg
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.6"
+            stroke-width="1.8"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
-            ><rect x="3" y="4" width="18" height="16" rx="2" /><path
-              d="M15 4v16"
-            />{#if inspectorShown}<path d="M17.5 9h1M17.5 12h1M17.5 15h1" />{/if}</svg
+            ><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg
           ></IconButton
         >
-        {#if showListToggle}
-          <!-- 本文を広く使う: 一覧をたたむ（分割線で一覧をたたむのと同じ）。 -->
-          <IconButton
-            variant="text"
-            normalColor="var(--fg-default)"
-            activeColor="var(--accent-fg)"
-            ariaLabel="一覧をたたむ"
-            tooltipContent="一覧をたたむ"
-            ariaPressed={$listCollapsed ? "true" : "false"}
-            style="margin:0; width:1.6875rem; height:1.6875rem;"
-            onclick={() => listCollapsed.update((value) => !value)}
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              ><rect x="3" y="4" width="18" height="16" rx="2" /><path
-                d="M9 4v16"
-              />{#if $listCollapsed}<path d="m13 10 2 2-2 2" />{:else}<path
-                  d="m15 10-2 2 2 2"
-                />{/if}</svg
-            ></IconButton
-          >
-        {/if}
+        <!-- 一覧をたたむボタンは置かない。一覧と詳細の間の分割線をドラッグしてたためる。 -->
         <IconButton
           variant="text"
           normalColor="var(--fg-default)"
@@ -1162,19 +1135,23 @@
     background: var(--canvas-default);
     color: var(--fg-default);
   }
+  /* 題名の帯は一覧の帯と同じ高さで、下に区切りの線を引く（左右の帯がそろって見える）。 */
   .detail-header {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--sp3);
-    padding: var(--sp2) var(--sp3);
+    min-height: var(--pane-title-h);
+    padding: 0 var(--sp2) 0 var(--sp4);
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--border-muted);
   }
   .detail-header h2 {
     margin: 0;
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: var(--font-title-md);
-    font-weight: 600;
+    font-size: 1.0625rem;
+    font-weight: 700;
   }
   /* 題名はそのまま押して直せる（名前の欄を別に置かない）。読むときは見出しの見た目。 */
   .detail-title-button {
@@ -1252,7 +1229,7 @@
     box-shadow: var(--shadow-dialog);
   }
   .inspector-section {
-    padding: var(--sp3);
+    padding: var(--inspector-pad-y) var(--inspector-pad-x);
   }
   .inspector-section + .inspector-section {
     border-top: 1px solid var(--border-muted);
@@ -1486,7 +1463,7 @@
   }
   /* ラベルの始まりを、値の文字（押せる欄の内側の余白のぶん右）とそろえる。 */
   .detail-field > .detail-label {
-    padding-left: var(--sp2);
+    padding-left: 0;
   }
   .detail-field-wide :global(.tag-field) {
     min-width: 0;
@@ -1522,9 +1499,11 @@
   }
   /* 押すとその場で選べる欄（状態・日付）。読むときは文字と同じ見た目にし、
      ホバーで押せることを示す。 */
+  /* 右の欄の値は、地より一段明るい塗りの箱に入れる（押せば直せる場所だと分かる）。
+     枠線は引かない。 */
   .detail-control.inline {
     border-color: transparent;
-    background-color: transparent;
+    background-color: var(--canvas-default);
   }
   .detail-control.inline:hover,
   .detail-control.inline:focus-within {
@@ -1543,9 +1522,9 @@
   }
   .detail-control.reading {
     border-color: transparent;
-    background: transparent;
+    background: var(--canvas-default);
     height: auto;
-    min-height: var(--tree-row-height);
+    min-height: var(--field-min-h);
   }
   .detail-label {
     display: flex;

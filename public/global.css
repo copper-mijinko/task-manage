@@ -14,6 +14,14 @@
   /* ツリーの行の高さ。一覧なので、1 行に本文 14px が収まる範囲でできるだけ
      詰める。36px では画面に入る行数が少なかった。 */
   --tree-row-height: 2rem;
+  /* 標準: 本文と属性の欄はゆったり（案Bの余白）。コンパクトで詰める。 */
+  --pane-title-h: 2.5rem;
+  --doc-pad-y: var(--sp4);
+  --doc-pad-x: 1.375rem;
+  --doc-line-height: 1.8;
+  --inspector-pad-y: var(--sp3);
+  --inspector-pad-x: 0.875rem;
+  --field-min-h: 1.75rem;
 
   /* Spacing — 4pt グリッド。rem で持つのでコンポーネント側の rem 指定と
      同じスケールに乗る（1rem = 16px）。 */
@@ -69,6 +77,15 @@
   --shadow-dialog: 0 12px 40px color-mix(in srgb, var(--theme-color-Black-main) 35%, transparent);
   --scrim: color-mix(in srgb, var(--theme-color-Black-main) 45%, transparent);
 
+  /* 画面の文字。日本語の書体を名指ししないと、OS が選ぶ書体（Windows では角ばった
+     MS ゴシックになることがある）で出て読みにくかった。英数字は Segoe UI、かなと漢字は
+     読みやすさを考えた UD 書体（本文の編集欄の BIZ UDゴシックと同じ一族）を先に、
+     無ければ Meiryo UI・游ゴシック UI・ヒラギノの順に使う。 */
+  --font-ui:
+    "Segoe UI", "BIZ UDPGothic", "BIZ UDPゴシック", "Meiryo UI", "Yu Gothic UI", "Hiragino Sans",
+    "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "IPAPGothic", system-ui,
+    sans-serif;
+
   /* Typography scale — 同じく rem。利用者のフォントサイズ設定に追従する。 */
   --font-display: 1.75rem;
   --font-headline: 1.5rem;
@@ -122,7 +139,8 @@
      行側はドット・ラベル・▼が並び、6rem ではいちばん長い「キャンセル」が
      「キャン…」に切れていた（layout.spec.js）。 */
   --col-min-status: 6.75rem;
-  --col-min-date: 6rem;
+  /* 一覧の日付は今年なら年を省く（12/12）。別の年（2025/12/12）がちょうど入る幅。 */
+  --col-min-date: 5rem;
   --col-min-count: 3.75rem;
   /* タグ列は中身が短いチップ 1〜2 個。3rem では「タグ」の見出ししか
      読めず、6〜7 文字のタグ（design / release）が「+N」と並ぶと「de…」
@@ -184,6 +202,13 @@
    ============================================================ */
 .density-compact {
   --tree-row-height: 1.75rem;
+  --pane-title-h: 2rem;
+  --doc-pad-y: var(--sp2);
+  --doc-pad-x: var(--sp3);
+  --doc-line-height: 1.6;
+  --inspector-pad-y: var(--sp2);
+  --inspector-pad-x: var(--sp2);
+  --field-min-h: 1.5rem;
   --elevation-1: none;
   --elevation-2: none;
   --elevation-3: none;
@@ -233,9 +258,7 @@ body {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell,
-    "Helvetica Neue", sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--font-body-md);
 }
 

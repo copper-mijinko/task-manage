@@ -150,7 +150,14 @@
   };
 </script>
 
-<div class="SearchBoxRoot" data-page-search-skip bind:this={root_el}>
+<!-- 対象（全文・タグ）と「本文」は、欄に入ったとき・使っているときだけ出す。
+     ふだんは「一覧を絞る」だけの欄にする（小さな部品が並んでうるさかった）。 -->
+<div
+  class="SearchBoxRoot"
+  class:Engaged={terms.length > 0 || !!search_text || searchMode === "tags" || memoSearchEnabled}
+  data-page-search-skip
+  bind:this={root_el}
+>
   <select
     class="SearchMode"
     aria-label="絞り込みの対象"
@@ -240,6 +247,10 @@
 </div>
 
 <style>
+  .SearchBoxRoot:not(:focus-within):not(.Engaged) .SearchMode,
+  .SearchBoxRoot:not(:focus-within):not(.Engaged) .MemoToggle {
+    display: none;
+  }
   /* 対象（全文・タグ）は欄の中の小さな切り替え。箱にすると入力欄の中にもう 1 つ欄が
      あるように見えた。 */
   .SearchMode {

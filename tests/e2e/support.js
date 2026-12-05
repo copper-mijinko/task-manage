@@ -243,9 +243,9 @@ export async function overflow(page, item, role = "menuitem") {
   await page.getByRole(role, { name: item, exact: true }).click();
 }
 
-/** ツールバーの右端の「列の設定」を開く。 */
+/** 「⋯」（表示と操作）から「列の設定」を開く。 */
 export async function columnSettings(page) {
-  await page.getByRole("button", { name: "列の設定", exact: true }).click();
+  await overflow(page, "列の設定…");
 }
 
 /** 保存が終わるまで待つ（ヘッダの保存状態）。 */

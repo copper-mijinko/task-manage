@@ -23,7 +23,10 @@ const blank = (text) => {
   const value = (text ?? "").replace("↳", "").trim();
   if (value === "—" || value === "未設定") return "";
   // 日付は設定の書式（既定は 2026/10/10）で出る。ファイルの値（ISO）と比べられるようにそろえる。
-  return value.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3");
+  // 一覧の今年の日付は年を省く（10/10）。
+  return value
+    .replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3")
+    .replace(/^(\d{2})\/(\d{2})$/, `${new Date().getFullYear()}-$1-$2`);
 };
 
 /** ツリーの行に出ている値。 */
@@ -33,7 +36,10 @@ function rowView(page, path) {
     return {
       name: element.querySelector('input[type="text"]')?.value ?? "",
       status: text(".s-label"),
-      start: text('[aria-label$="の開始日"]'),
+      // 開始日の列は既定で隠れている。出ていないときは null（比べない）。
+      start: element.querySelector('[aria-label$="の開始日"]')
+        ? text('[aria-label$="の開始日"]')
+        : null,
       due: text('[aria-label$="の期限日"]'),
     };
   });
@@ -76,7 +82,12 @@ async function expectAgreement(app, path, expected) {
   await expect
     .poll(async () => {
       const r = await rowView(page, path);
-      return { name: r.name, status: blank(r.status), start: blank(r.start), due: blank(r.due) };
+      return {
+        name: r.name,
+        status: blank(r.status),
+        start: r.start === null ? expected.start : blank(r.start),
+        due: blank(r.due),
+      };
     })
     .toEqual({
       name: expected.name,
