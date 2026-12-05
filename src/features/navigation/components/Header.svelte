@@ -526,11 +526,12 @@
       >
     </div>
 
-    <!-- テーマの切り替え。「Dark / Light」の英字の代わりに、いまのテーマを月・太陽の
-         アイコンで出す（押すともう一方へ）。設定の ⚙ と同じ作りのボタン。 -->
+    <!-- テーマの切り替え。つまみが滑るトグルの形で、両端に月（ダーク）と太陽（ライト）。
+         英字の「Dark / Light」は出さない。つまみの側がいまのテーマ。 -->
     <button
       type="button"
-      class="SettingsBtn ThemeBtn"
+      class="ThemeSwitch"
+      class:Light={$theme == "light"}
       role="switch"
       aria-checked={$theme == "light" ? "true" : "false"}
       aria-label="ライトテーマ"
@@ -539,17 +540,15 @@
         $theme = $theme == "dark" ? "light" : "dark";
       }}
     >
-      {#if $theme == "light"}
-        <svg viewBox="0 0 24 24" aria-hidden="true"
-          ><circle cx="12" cy="12" r="4" /><path
-            d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-          /></svg
-        >
-      {:else}
-        <svg viewBox="0 0 24 24" aria-hidden="true"
-          ><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /></svg
-        >
-      {/if}
+      <span class="ThemeKnob" aria-hidden="true"></span>
+      <svg class="ThemeIcon Moon" viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /></svg
+      >
+      <svg class="ThemeIcon Sun" viewBox="0 0 24 24" aria-hidden="true"
+        ><circle cx="12" cy="12" r="4" /><path
+          d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+        /></svg
+      >
     </button>
 
     <button
@@ -1055,13 +1054,58 @@
     height: 0.825rem;
     fill: none;
   }
-  .ThemeBtn svg {
-    width: 1rem;
-    height: 1rem;
+  .ThemeSwitch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    width: 3.25rem;
+    height: 1.5rem;
+    margin: 0 var(--sp1);
+    padding: 0 0.3rem;
+    box-sizing: border-box;
+    border: none;
+    border-radius: 999px;
+    background-color: var(--on-theme-surface-active);
+    color: var(--on-theme-text-muted);
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+  }
+  .ThemeSwitch:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
+  }
+  .ThemeKnob {
+    position: absolute;
+    top: 0.125rem;
+    left: 0.125rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    background-color: var(--theme-color-Black-main);
+    transition: left 0.2s;
+  }
+  .ThemeSwitch.Light .ThemeKnob {
+    left: calc(100% - 1.375rem);
+    background-color: var(--theme-color-White-main);
+  }
+  .ThemeIcon {
+    position: relative;
+    width: 0.75rem;
+    height: 0.75rem;
+    fill: none;
     stroke: currentcolor;
-    stroke-width: 2;
+    stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  /* つまみの上のアイコン（いまのテーマ）は、つまみの色に対して読める色にする。 */
+  .ThemeSwitch:not(.Light) .Moon {
+    color: var(--theme-color-White-main);
+  }
+  .ThemeSwitch.Light .Sun {
+    color: var(--theme-color-Black-main);
   }
 
   /* Window controls (frameless window) */
