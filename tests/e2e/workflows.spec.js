@@ -620,3 +620,36 @@ test("the detail pane folds the list away to give the body the whole width, and 
     await expect(row(page, "root/work/spec")).toBeVisible();
   });
 });
+
+// 本文の上は題名だけ。属性・添付・つながりは右の欄で、詳細が狭いときは本文に重ねて
+// 出し（Esc でしまう）、広いときは本文の横に並べる。
+test("the side panel overlays the body when the detail is narrow and sits beside it when wide", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const detail = page.getByRole("region", { name: "ノード詳細" });
+    const panel = detail.getByRole("complementary", { name: "属性", exact: true });
+    const toggle = detail.getByRole("button", { name: "属性の欄", exact: true });
+    const body = detail.getByLabel("本文", { exact: true });
+    await expect(detail.getByRole("tab")).toHaveCount(0);
+
+    // 狭い詳細では、押したときだけ重ねて出す（本文の幅は変わらない）。
+    await expect(panel).toBeHidden();
+    const bodyWidth = (await body.boundingBox()).width;
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("button", { name: "ステータス", exact: true })).toBeVisible();
+    expect((await body.boundingBox()).width).toBe(bodyWidth);
+    await panel.getByRole("button", { name: "ステータス", exact: true }).focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    // 一覧をたたんで広くすると、欄は本文の横に並ぶ。
+    await detail.getByRole("button", { name: "一覧をたたむ", exact: true }).click();
+    await expect(panel).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const [panelBox, bodyBox] = [await panel.boundingBox(), await body.boundingBox()];
+    expect(bodyBox.x + bodyBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+  });
+});

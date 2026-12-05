@@ -308,3 +308,28 @@ export const sidebarCollapsed = writable<boolean>(true);
  * 切り替える。一覧と詳細の分割（MainPage の SplitPanes）の、一覧の側をたたむのと同じ。
  */
 export const listCollapsed = writable<boolean>(false);
+
+/**
+ * 詳細の右の欄（属性・記録・添付・つながり）を出しているか。本文の上には題名だけを
+ * 置き、ノードの属性はこの欄で見て直す。詳細が広いときは本文の横に並び、狭いときは
+ * 本文の上に重ねて出す（狭いときは押したときだけ）。広いときの出し入れはアプリの設定に覚える。
+ */
+const INSPECTOR_KEY = "layout.detail.inspector";
+function createInspectorStore() {
+  const { subscribe, set } = writable<boolean>(true);
+  let loaded = false;
+  return {
+    subscribe,
+    set(value: boolean) {
+      set(value);
+      platform.setMetaData(INSPECTOR_KEY, value);
+    },
+    async load() {
+      if (loaded) return;
+      loaded = true;
+      const value = await platform.getMetaData(INSPECTOR_KEY);
+      if (typeof value === "boolean") set(value);
+    },
+  };
+}
+export const detailInspectorOpen = createInspectorStore();

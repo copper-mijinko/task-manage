@@ -30,10 +30,9 @@ describe("TaskAttachments", () => {
       },
     });
 
-    // 0 件のときは件数を繰り返さず、受け口だけを出す。
+    // 0 件のときも、見出しの「添付を追加」だけ（受け口の説明文は出さない）。
     expect(screen.queryByRole("list", { name: "添付ファイル" })).not.toBeInTheDocument();
-    expect(screen.getByText("詳細のどこにでもファイルをドロップ")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "ファイルを選択" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添付を追加" })).toBeInTheDocument();
   });
 
   test("renders every attachment in the grid list and keeps the count in sync", () => {

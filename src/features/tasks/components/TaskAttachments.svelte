@@ -224,9 +224,9 @@
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
 >
-  <!-- 0 件のときはタブが「添付 (0)」と言っていて、入口は下の領域の
-       「ファイルを選択」がある。件数とクリップ記号をここで繰り返さない。 -->
-  <div class="attachments-header" class:attachments-header-hidden={attachmentList.length === 0}>
+  <!-- 見出しは件数と「添付を追加」だけ。受け口の説明は出さない（ファイルは詳細の
+       どこに落としても添付になる。ヘルプに書く）。 -->
+  <div class="attachments-header">
     <span class="attachment-label" id="lbl-attachment-count">添付</span>
     <output class="attachment-count" aria-labelledby="lbl-attachment-count"
       >{attachmentList.length}</output
@@ -362,30 +362,6 @@
        言っているので、ここは受け口だけを出す。
        ドロップを受けるのは実際にはこの帯ではなく添付欄ぜんたい
        (.attachments-field の ondrop) なので、文言もそう書く。 -->
-  {#if canUseAttachments && !readOnly}
-    <div
-      class="attachment-drop-hint"
-      class:attachment-drop-hint-empty={attachmentList.length === 0}
-    >
-      {#if attachmentList.length === 0}
-        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M21.4 11.6L12.2 20.8C9.7 23.3 5.6 23.3 3.1 20.8C0.6 18.3 0.6 14.2 3.1 11.7L12.7 2.1C14.5 0.4 17.3 0.4 19.1 2.1C20.8 3.9 20.8 6.7 19.1 8.5L9.8 17.8C8.8 18.8 7.2 18.8 6.2 17.8C5.2 16.8 5.2 15.2 6.2 14.2L14.8 5.6"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-        <span>詳細のどこにでもファイルをドロップ</span>
-        <button type="button" class="ui-action" disabled={isBusy} onclick={chooseFiles}
-          >ファイルを選択</button
-        >
-      {:else}
-        <span>詳細のどこにでもファイルをドロップして添付</span>
-      {/if}
-    </div>
-  {/if}
   {#if errorMessage}
     <div class="attachment-error" role="alert">{errorMessage}</div>
   {/if}
@@ -405,30 +381,6 @@
 </div>
 
 <style>
-  .attachment-drop-hint {
-    margin: var(--sp2) 0 0;
-    padding: var(--sp3);
-    border: 1px dashed var(--border-muted);
-    border-radius: var(--shape-sm);
-    color: var(--fg-muted);
-    text-align: center;
-    font-size: var(--font-body-sm);
-  }
-  /* 添付が無いときは、画面でいちばん大きな面を受け口そのものにする。
-     44px の帯と 24px のクリップ記号しか入口が無い状態をやめる。 */
-  .attachment-drop-hint-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--sp3);
-    min-height: 11.5rem;
-  }
-  .attachment-drop-hint-empty .drop-icon {
-    width: 1.75rem;
-    height: 1.75rem;
-    opacity: 0.5;
-  }
   .attachments-field {
     display: flex;
     flex-direction: column;
@@ -448,9 +400,6 @@
     align-items: center;
     min-width: 0;
     gap: var(--sp1);
-  }
-  .attachments-header-hidden {
-    display: none;
   }
   .attachment-label {
     flex: 0 0 auto;

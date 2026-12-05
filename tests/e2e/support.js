@@ -254,10 +254,20 @@ export async function saved(page) {
 }
 
 /**
- * 詳細ペインの「つながり」タブ（所属する場所・リンク元）を開く（既定は「本文」タブ）。
- * 属性（状態・日付・タグ・まとめて編集の鉛筆）はタブに関係なくいつも見えている。
+ * 詳細の右の欄（属性・記録・添付・所属する場所・リンク元）を出す。本文の上は題名だけで、
+ * 欄はしまってあることがある（詳細が狭いときは既定でしまう）。出ていれば何もしない。
  * `scope` はページ・ウィンドウ・詳細ペインのどれでもよい。
  */
-export async function links(scope) {
-  await scope.getByRole("tab", { name: "つながり", exact: true }).click();
+export async function inspector(scope) {
+  const toggle = scope.getByRole("button", { name: "属性の欄", exact: true });
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
 }
+/** 右の欄をしまう（詳細が狭いときは本文に重なるので、本文を触る前に）。 */
+export async function hideInspector(scope) {
+  const toggle = scope.getByRole("button", { name: "属性の欄", exact: true });
+  if ((await toggle.getAttribute("aria-pressed")) === "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+}
+/** 所属する場所・リンク元を見る（右の欄にある）。 */
+export const links = inspector;

@@ -3492,16 +3492,18 @@
     overflow: hidden;
   }
 
+  /* 表示の切り替えは本文の右上に浮かせる（帯にして本文の高さを削らない）。 */
   .preview-bar {
     position: sticky;
     top: 0;
     z-index: 1;
     display: flex;
     justify-content: flex-end;
-    padding: 2px var(--sp2);
-    /* 編集のツールバーと同じ面（本文と一続き）。下の細い線だけで分ける。 */
-    border-bottom: 1px solid var(--border-muted);
-    background-color: var(--canvas-default);
+    height: 0;
+    overflow: visible;
+  }
+  .preview-bar > .memo-mode-dropdown {
+    margin: var(--sp1) var(--sp2) 0 0;
   }
 
   .preview:focus-visible {

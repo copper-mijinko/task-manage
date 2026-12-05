@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { graphAt, writeWorkspaceFiles, links } from "./support.js";
+import { graphAt, writeWorkspaceFiles, links, inspector, hideInspector } from "./support.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -11,7 +11,6 @@ test("revision conflict preserves body input and retry keeps external changes", 
   try {
     const page = app.window;
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     // 別のウィンドウの変更（この画面へは通知が届かない）を、要求元を除く通知の
@@ -94,7 +93,6 @@ test("body conversion flushes edits and the replacement editor saves the new for
   try {
     const page = app.window;
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page.locator(".cm-content").fill("Pending before conversion");
@@ -104,7 +102,7 @@ test("body conversion flushes edits and the replacement editor saves the new for
     await expect(page.locator(".ql-editor")).toContainText("Pending before conversion");
     await page.locator(".body-toolbar").getByRole("button", { name: "編集", exact: true }).click();
     await page.locator(".ql-editor").fill("Edited after conversion");
-    await page.getByRole("tab", { name: "つながり", exact: true }).click();
+    await inspector(page);
     await expect.poll(() => graphOf(app).nodes.shared.format).toBe("quill");
     await expect
       .poll(() =>
@@ -115,7 +113,6 @@ test("body conversion flushes edits and the replacement editor saves the new for
       .toBe("Edited after conversion\n");
     await select(page, "root/alpha/review");
     await select(page, "root/beta/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await expect(page.locator(".ql-editor")).toContainText("Edited after conversion");
   } finally {
     await cleanup(app);
@@ -127,7 +124,6 @@ test("Markdown diagrams fit their SVG after a theme change and editor remount", 
   try {
     const page = app.window;
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page
@@ -170,7 +166,6 @@ test("closing with a pending Markdown edit persists it before the window exits",
   try {
     const context = { tempDir: app.tempDir, workspacePath: app.workspacePath };
     await select(app.window, "root/alpha/shared");
-    await app.window.getByRole("tab", { name: "本文", exact: true }).click();
     await app.window.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await app.window.getByRole("option", { name: "編集", exact: true }).click();
     await app.window.locator(".cm-content").fill("Saved during window close");
@@ -197,9 +192,8 @@ test("detail view state leaves records unchanged and pending body saves keep the
     const page = app.window;
     await select(page, "root/alpha/shared");
     const before = graphOf(app);
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
-    await page.getByRole("tab", { name: /^添付/ }).click();
-    await page.getByRole("tab", { name: "つながり", exact: true }).click();
+    await inspector(page);
+    await hideInspector(page);
     await page.getByRole("button", { name: "列の設定", exact: true }).click();
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).fill("180");
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).blur();
@@ -207,7 +201,6 @@ test("detail view state leaves records unchanged and pending body saves keep the
     // 閉じたら開いたボタンへフォーカスが戻る。
     await expect(page.getByRole("button", { name: "列の設定", exact: true })).toBeFocused();
     expect(graphOf(app)).toEqual(before);
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page.locator(".cm-content").fill("Pending shared body");
@@ -251,9 +244,9 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     await expect.poll(() => graphOf(app).nodes.alpha.parents.map((p) => p.id)).toEqual(["root"]);
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: /添付/ }).click();
-    // 本文タブの画像の挿入にもファイルの入力があるので、添付タブの中に絞る。
-    await page.locator('#detail-panel-attachments input[type="file"]').setInputFiles({
+    await inspector(page);
+    // 本文の画像の挿入にもファイルの入力があるので、右の欄の中に絞る。
+    await page.locator('.detail-inspector input[type="file"]').setInputFiles({
       name: "notes.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("TreeGrid attachment"),
@@ -269,7 +262,7 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
     await app.electronApp.close();
     app = await launch(context);
     await select(app.window, "root/alpha/shared");
-    await app.window.getByRole("tab", { name: /^添付/ }).click();
+    await inspector(app.window);
     await expect(app.window.getByRole("button", { name: /notes.txt/ }).first()).toBeVisible();
   } finally {
     await cleanup(app);
