@@ -924,7 +924,7 @@
     /* 行の区切りだけを引く（セルの縦罫線は引かない）。薄くしすぎると行の
        切れ目が読めないので、区切り線の標準色をそのまま使う。 */
     border-bottom: 1px solid var(--border-muted);
-    --backgroundColor: var(--theme-color-Main-light);
+    --backgroundColor: var(--canvas-default);
   }
   .TableRow.NoEnter {
     animation: none;
@@ -989,7 +989,7 @@
     --backgroundColor: color-mix(
       in srgb,
       var(--theme-color-Primary-main) 6%,
-      var(--theme-color-Main-light)
+      var(--canvas-default)
     );
   }
   .TableRow.Selected.EchoRow::after {
@@ -1107,11 +1107,7 @@
      はっきりさせて「ここから下がこのプロジェクト」と読めるようにする。
      色は足さない（色は期限の緊急度に予約してある）。 */
   .TableRow.RootRow {
-    --backgroundColor: color-mix(
-      in srgb,
-      var(--theme-color-Sub-main) 5%,
-      var(--theme-color-Main-light)
-    );
+    --backgroundColor: color-mix(in srgb, var(--theme-color-Sub-main) 5%, var(--canvas-default));
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 22%, transparent);
   }
   .TableRow.RootRow :global(.highlight-display),

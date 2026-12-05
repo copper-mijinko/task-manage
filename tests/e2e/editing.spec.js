@@ -13,7 +13,7 @@ import {
   saved,
   select,
   visibleRows,
-  overview,
+  links,
 } from "./support.js";
 
 /** 名前入力中のノード名を確定する（追加直後は名前の入力になる）。 */
@@ -151,7 +151,7 @@ test("detail pane: name, status, dates, tags and body edits save, reject an inve
   await run(createWorkspace(), async (app) => {
     let page = app.window;
     await select(page, "root/work/spec");
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     const detail = page.getByRole("region", { name: "ノード詳細" });
 
@@ -326,7 +326,7 @@ test("detail edit mode stays on across rows; archive needs no confirmation and i
     const page = app.window;
     const detail = page.getByRole("region", { name: "ノード詳細" });
     await select(page, "root/work/spec");
-    await overview(detail);
+    await links(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await expect(detail.getByRole("textbox", { name: "ノード名", exact: true })).toHaveValue(
       "Spec"

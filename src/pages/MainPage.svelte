@@ -1545,12 +1545,8 @@
 {/if}
 
 <style>
-  :global(.density-compact) .tree-workspace {
-    border-radius: 0;
-  }
+  /* 一覧は浮いたカードにせず、全面に置く（区切りは分割線）。docs/design.md */
   .tree-workspace {
-    border-radius: var(--shape-lg);
-    box-shadow: var(--elevation-1);
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -1564,7 +1560,7 @@
      同じ色を敷くと帯が二本並んで境目が読めなくなるので、カード内の見出しは
      下地に近いグレーで面を分ける。 */
   .tree-heading {
-    background: var(--canvas-subtle);
+    background: var(--canvas-default);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1645,29 +1641,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* 一覧と詳細は全面に並べ、分割線で区切る（浮いたカードの余白をやめた）。 */
   div.Content {
     display: flex;
     flex: 1;
     flex-direction: row;
     box-sizing: border-box;
     height: 100%;
-    background-color: var(--theme-color-Main-dark);
+    background-color: var(--canvas-default);
     margin: 0;
-    padding: var(--sp2);
+    padding: 0;
     overflow: auto;
-  }
-  :global(.density-compact) div.Content {
-    padding: 0;
-  }
-  /* Each card has its own gutter, including along the split boundary. */
-  div.Content > :global(.SplitPaneRoot) > :global(.Pane:not(.PaneCollapsed):not(.PaneMini)) {
-    padding: var(--sp2);
-  }
-  :global(.density-compact)
-    div.Content
-    > :global(.SplitPaneRoot)
-    > :global(.Pane:not(.PaneCollapsed):not(.PaneMini)) {
-    padding: 0;
   }
   .TbGroup {
     display: flex;
@@ -1694,7 +1678,6 @@
     box-sizing: border-box;
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
     flex-shrink: 0;
-    container-type: inline-size;
   }
   .TbRow {
     display: flex;
@@ -1739,6 +1722,27 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  /* 幅があるときは、操作と絞り込みを 1 段にまとめる（帯を減らして一覧を広く）。
+     並びは 操作 → 絞り込み → 列の設定。docs/design.md */
+  @container list-body (min-width: 44rem) {
+    .TaskListToolbar {
+      flex-direction: row;
+      align-items: center;
+      gap: var(--sp2);
+    }
+    .TbButtonsRow {
+      display: contents;
+    }
+    .TbSearchRow {
+      order: 1;
+      flex: 1 1 14rem;
+      width: auto;
+    }
+    .TbEnd {
+      order: 2;
+      margin-left: 0;
+    }
+  }
   .TbSep {
     display: inline-block;
     width: 1px;
@@ -1752,6 +1756,7 @@
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
+    container: list-body / inline-size;
   }
   .ListBodyHidden {
     display: none;

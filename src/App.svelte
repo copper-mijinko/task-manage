@@ -359,7 +359,7 @@
     box-sizing: border-box;
     height: 100vh;
     width: 100vw;
-    background-color: var(--theme-color-Main-dark);
+    background-color: var(--canvas-default);
     margin: 0;
     padding: 0;
     overflow: hidden;

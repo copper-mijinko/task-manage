@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { graphAt, writeWorkspaceFiles, overview } from "./support.js";
+import { graphAt, writeWorkspaceFiles, links } from "./support.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -104,7 +104,7 @@ test("body conversion flushes edits and the replacement editor saves the new for
     await expect(page.locator(".ql-editor")).toContainText("Pending before conversion");
     await page.locator(".body-toolbar").getByRole("button", { name: "編集", exact: true }).click();
     await page.locator(".ql-editor").fill("Edited after conversion");
-    await page.getByRole("tab", { name: "概要", exact: true }).click();
+    await page.getByRole("tab", { name: "つながり", exact: true }).click();
     await expect.poll(() => graphOf(app).nodes.shared.format).toBe("quill");
     await expect
       .poll(() =>
@@ -199,7 +199,7 @@ test("detail view state leaves records unchanged and pending body saves keep the
     const before = graphOf(app);
     await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("tab", { name: /^添付/ }).click();
-    await page.getByRole("tab", { name: "概要", exact: true }).click();
+    await page.getByRole("tab", { name: "つながり", exact: true }).click();
     await page.getByRole("button", { name: "列の設定", exact: true }).click();
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).fill("180");
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).blur();
@@ -242,7 +242,7 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
   try {
     const page = app.window;
     await select(page, "root/alpha");
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "所属先を追加", exact: true }).click();
     await page.getByRole("textbox", { name: "親ノードを追加", exact: true }).fill("review");
     await page.getByRole("listbox", { name: "親の候補" }).getByRole("option").first().click();
@@ -615,7 +615,7 @@ test("detail windows share canonical edits and history", async () => {
         detail.evaluate(() => document.documentElement.classList.contains("density-compact"))
       )
       .toBe(true);
-    await overview(detail);
+    await links(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).fill("window edit");
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -636,7 +636,7 @@ test("shared node edits, atomic bulk undo and graph persistence across restart",
   try {
     const page = app.window;
     await select(page, "root/beta/shared");
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("updated shared");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -781,7 +781,7 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
     await expect(page.locator(".detail-header h2")).toHaveText("shared");
     await page.getByRole("button", { name: "進む", exact: true }).click();
     await expect(page.locator(".detail-header h2")).toHaveText("alpha");
-    await overview(page);
+    await links(page);
     await select(page, "alpha/review");
     const labels = page.locator(".detail-label");
     const positions = await labels.evaluateAll((nodes) =>
@@ -821,7 +821,7 @@ test("drop copy preserves source edges and creates an independently editable sub
     expect(copy.parents.some((p) => p.id === "beta")).toBe(true);
     expect(graphOf(app).nodes.shared).toEqual(original);
     await select(page, `root/beta/${copy.id}`);
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("Independent copy");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();

@@ -12,7 +12,7 @@ import {
   row,
   run,
   select,
-  overview,
+  links,
   columnSettings,
 } from "./support.js";
 
@@ -62,7 +62,7 @@ async function walkMainScreens(page, check, suffix) {
   await check(`一覧${suffix}`);
 
   await select(page, "root/work/long");
-  await overview(page);
+  await links(page);
   await check(`詳細・概要${suffix}`);
   const detail = page.getByRole("region", { name: "ノード詳細" });
   await detail.getByRole("button", { name: "編集", exact: true }).click();
@@ -76,7 +76,7 @@ async function walkMainScreens(page, check, suffix) {
   await check(`本文・表示モード選択${suffix}`);
   await page.getByRole("option", { name: "編集", exact: true }).click();
   await check(`本文・編集${suffix}`);
-  await page.getByRole("tab", { name: "概要", exact: true }).click();
+  await page.getByRole("tab", { name: "つながり", exact: true }).click();
 
   await select(page, "root/work/shared");
   await check(`詳細・多親${suffix}`);
@@ -261,7 +261,7 @@ test("the layout audit itself detects overlap, clipping, hidden controls and off
     // 実際に起きた崩れ（所属する場所で名前とチップが同じ列に重なる）を
     // 再現すると、それも拾えること。
     await select(page, "root/work/spec");
-    await overview(page);
+    await links(page);
     await page.addStyleTag({
       content: ".parent-location .parent-link { grid-column: 2 !important; }",
     });
@@ -288,7 +288,7 @@ test("less common states stay clean: inherited dates, archived rows, relation ed
     await check("受け継いだ期限");
 
     // 所属先の追加パネル。
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "所属先を追加" }).click();
     await check("所属先の追加");
     await page.keyboard.press("Escape");

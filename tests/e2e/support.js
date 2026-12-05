@@ -254,9 +254,10 @@ export async function saved(page) {
 }
 
 /**
- * 詳細ペインの「概要」タブを開く（既定は「本文」タブ）。`scope` はページ・ウィンドウ・
- * 詳細ペインのどれでもよい。
+ * 詳細ペインの「つながり」タブ（所属する場所・リンク元）を開く（既定は「本文」タブ）。
+ * 属性（状態・日付・タグ・まとめて編集の鉛筆）はタブに関係なくいつも見えている。
+ * `scope` はページ・ウィンドウ・詳細ペインのどれでもよい。
  */
-export async function overview(scope) {
-  await scope.getByRole("tab", { name: "概要", exact: true }).click();
+export async function links(scope) {
+  await scope.getByRole("tab", { name: "つながり", exact: true }).click();
 }

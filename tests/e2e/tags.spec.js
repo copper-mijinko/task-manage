@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { overview } from "./support.js";
+import { links } from "./support.js";
 
 const WS_PROJECT_ID = "ws-proj-tagged";
 const WS_TASK_ID = "ws-task-tagged";
@@ -150,7 +150,7 @@ test("tag input adds a chip and the tag persists after app restart", async () =>
 
     // Dispatch click directly on the row element to avoid child stopPropagation
     await graphNode(window1, "Design Notes").click();
-    await overview(window1);
+    await links(window1);
     await window1.getByRole("button", { name: "編集", exact: true }).click();
 
     // The imported memo is a graph node, so edit its tags in the shared inspector.

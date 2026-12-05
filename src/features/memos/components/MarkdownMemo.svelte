@@ -1809,7 +1809,7 @@
   const editorTheme = EditorView.theme({
     "&": {
       height: "100%",
-      backgroundColor: "var(--theme-color-Main-light)",
+      backgroundColor: "var(--canvas-default)",
       color: "var(--theme-color-Sub-light)",
     },
     ".cm-scroller": {
@@ -3497,8 +3497,9 @@
     display: flex;
     justify-content: flex-end;
     padding: 2px var(--sp2);
-    border-bottom: 1px solid var(--theme-color-Shadow-main);
-    background-color: var(--canvas-subtle);
+    /* 編集のツールバーと同じ面（本文と一続き）。下の細い線だけで分ける。 */
+    border-bottom: 1px solid var(--border-muted);
+    background-color: var(--canvas-default);
   }
 
   .preview:focus-visible {

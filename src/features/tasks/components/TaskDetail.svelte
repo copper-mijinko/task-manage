@@ -618,7 +618,32 @@
     use:detailFileDrop
   >
     <header class="detail-header">
-      <h2>{cardTitle}</h2>
+      <h2 class="detail-title">
+        {#if editingName}
+          <input
+            bind:this={fieldEditor}
+            class="detail-title-input"
+            type="text"
+            value={name}
+            aria-label="ノード名"
+            oninput={handleNameInput}
+            onblur={() => (editingProperties ? flushNameChange() : finishFieldEdit())}
+            onkeydown={(event) => {
+              if (editingProperties || event.isComposing) return;
+              if (event.key === "Enter" || event.key === "Escape") {
+                event.preventDefault();
+                finishFieldEdit();
+              }
+            }}
+          />
+        {:else if isArchived}{cardTitle}
+        {:else}<button
+            type="button"
+            class="detail-title-button"
+            aria-label={`ノード名を変更（${name || "未設定"}）`}
+            onclick={() => editField("name")}>{cardTitle || "未設定"}</button
+          >{/if}
+      </h2>
       <div class="task-detail-actions">
         <IconButton
           variant="text"
@@ -647,8 +672,173 @@
       onaction={handleDetailMenuAction}
       onclose={closeDetailMenu}
     />
+    <!-- 属性はタブに隠さず、いつも題名の下に見せる（状態・期限を確かめながら本文を
+         読み書きする）。docs/design.md -->
+    <div class="detail-props">
+      {#if isArchived}
+        <div class="archived-banner" role="status">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              fill="none"
+            />
+          </svg>
+          <span>このノードはアーカイブ済みです。編集するには復元してください。</span>
+        </div>
+      {/if}
+      <div class="overview-actions">
+        <IconButton
+          variant="text"
+          normalColor="var(--fg-default)"
+          activeColor="var(--accent-fg)"
+          ariaLabel={editingProperties ? "編集終了" : "編集"}
+          tooltipContent={editingProperties ? "編集終了" : "編集"}
+          style="margin:0; width:1.6875rem; height:1.6875rem;"
+          disabled={isArchived}
+          onclick={async () => {
+            if ((await memoEditor?.flush()) === false) return;
+            flushNameChange();
+            editingProperties = !editingProperties;
+          }}
+          ><svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            aria-hidden="true"
+            >{#if editingProperties}<path d="m5 12 4 4L19 6" />{:else}<path
+                d="m15 4 5 5-11 11H4v-5L15 4Z M13 6l5 5"
+              />{/if}</svg
+          ></IconButton
+        >
+      </div>
+      <div class="detail-fields">
+        <label class="detail-field">
+          <span class="detail-label">ステータス</span>
+          <div
+            class="detail-control"
+            class:reading={isArchived}
+            class:inline={!editingProperties && !isArchived}
+          >
+            {#if !isArchived}
+              <StatusSelect
+                emptyLabel="未設定"
+                status={node.data.status ?? ""}
+                ariaLabel="ステータス"
+                style="height: 100%; --status-font-size: var(--font-body-md); --status-text-color: var(--fg-default); --status-label-flex: 0 1 auto;"
+                onchange={(event) => changeTaskField("status", event.value)}
+              />
+            {:else}<span class="detail-value"
+                >{node.data.status ? statusLabel(node.data.status) : "未設定"}</span
+              >{/if}
+          </div>
+        </label>
+
+        <label class="detail-field">
+          <span class="detail-label">開始日</span>
+          <div
+            class="detail-control"
+            class:reading={isArchived}
+            class:inline={!editingProperties && !isArchived}
+          >
+            {#if !isArchived}
+              <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
+              <DateInput
+                emptyLabel="未設定"
+                displayOnly={!editingProperties}
+                is_dark={isDark}
+                id="detail-start-date"
+                backgroundColor={"var(--theme-color-Main-light)"}
+                style={detailDateStyle}
+                value={node.data["start date"] ?? ""}
+                ariaLabel="開始日"
+                showUrgency={false}
+                onchange={(event) => changeTaskField("start date", event.target.value || undefined)}
+              />
+            {:else}<span class="detail-value" class:unset={!node.data["start date"]}
+                >{formatDateValue(node.data["start date"], $date_time_format) || "未設定"}</span
+              >{/if}
+          </div>
+        </label>
+
+        <label class="detail-field">
+          <span class="detail-label">期限日</span>
+          <div
+            class="detail-control"
+            class:reading={isArchived}
+            class:inline={!editingProperties && !isArchived}
+          >
+            {#if !isArchived}
+              <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
+              <DateInput
+                emptyLabel="未設定"
+                displayOnly={!editingProperties}
+                is_dark={isDark}
+                id="detail-due-date"
+                backgroundColor={"var(--theme-color-Main-light)"}
+                style={detailDateStyle}
+                value={node.data["due date"] ?? ""}
+                ariaLabel="期限日"
+                status={node.data["status"]}
+                onchange={(event) => changeTaskField("due date", event.target.value || undefined)}
+              />
+            {:else}<span class="detail-value" class:unset={!node.data["due date"]}
+                >{formatDateValue(node.data["due date"], $date_time_format) || "未設定"}</span
+              >{/if}
+          </div>
+        </label>
+
+        <div class="detail-field detail-field-wide">
+          <span class="detail-label" id="lbl-task-tags">タグ</span>
+          {#if editingTags}<div
+              class="detail-tags-editor"
+              bind:this={fieldEditor}
+              onfocusout={(event) => !editingProperties && finishWhenFocusLeaves(event)}
+            >
+              <TagField
+                tags={taskTags}
+                suggestions={allTags}
+                disabled={isArchived}
+                showLabels={false}
+                ariaLabel="ノードのタグ"
+                onchange={(event) => saveTaskTags(event.tags)}
+              />
+            </div>{:else}<div class="detail-control reading">
+              {#if isArchived}<span class="detail-value" class:unset={!taskTags.length}
+                  >{taskTags.join(" · ") || "未設定"}</span
+                >
+              {:else}<button
+                  type="button"
+                  class="detail-value detail-value-button"
+                  class:unset={!taskTags.length}
+                  aria-label={`タグを編集（${taskTags.join("、") || "未設定"}）`}
+                  onclick={() => editField("tags")}>{taskTags.join(" · ") || "未設定"}</button
+                >{/if}
+            </div>{/if}
+        </div>
+      </div>
+      {#if node.data["created"] || node.data["completed"] || node.data["updated"]}
+        <!-- 自動で記録される日時（入力しない）。 -->
+        <p class="detail-record" aria-label="記録">
+          {#if node.data["created"]}<span
+              >作成 {formatDateTimeValue(node.data["created"], $date_time_format)}</span
+            >{/if}
+          {#if node.data["updated"]}<span
+              >更新 {formatDateTimeValue(node.data["updated"], $date_time_format)}</span
+            >{/if}
+          {#if node.data["completed"]}<span
+              >完了 {formatDateTimeValue(node.data["completed"], $date_time_format)}</span
+            >{/if}
+          {#if staleInfo}<span class="detail-stale">{staleInfo.days} 日止まっています</span>{/if}
+        </p>
+      {/if}
+    </div>
     <div class="detail-tabs" role="tablist" aria-label="ノードの内容">
-      {#each [{ id: "overview", label: "概要" }, { id: "attachments", label: "添付 (" + attachments.length + ")" }, { id: "body", label: "本文" }] as tab}
+      {#each [{ id: "body", label: "本文" }, { id: "attachments", label: "添付 (" + attachments.length + ")" }, { id: "links", label: "つながり" }] as tab}
         <button
           role="tab"
           id={"detail-tab-" + tab.id}
@@ -657,7 +847,7 @@
           tabindex={activeTab === tab.id ? 0 : -1}
           onclick={() => changeTab(tab.id)}
           onkeydown={(event) => {
-            const ids = ["overview", "attachments", "body"];
+            const ids = ["body", "attachments", "links"];
             let index = ids.indexOf(activeTab);
             if (event.key === "ArrowRight") index = (index + 1) % 3;
             else if (event.key === "ArrowLeft") index = (index + 2) % 3;
@@ -681,206 +871,11 @@
       <div
         class="detail-pane"
         role="tabpanel"
-        id="detail-panel-overview"
-        aria-labelledby="detail-tab-overview"
-        hidden={activeTab !== "overview"}
+        id="detail-panel-links"
+        aria-labelledby="detail-tab-links"
+        hidden={activeTab !== "links"}
       >
-        {#if isArchived}
-          <div class="archived-banner" role="status">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                fill="none"
-              />
-            </svg>
-            <span>このノードはアーカイブ済みです。編集するには復元してください。</span>
-          </div>
-        {/if}
-        <div class="overview-actions">
-          <IconButton
-            variant="text"
-            normalColor="var(--fg-default)"
-            activeColor="var(--accent-fg)"
-            ariaLabel={editingProperties ? "編集終了" : "編集"}
-            tooltipContent={editingProperties ? "編集終了" : "編集"}
-            style="margin:0; width:1.6875rem; height:1.6875rem;"
-            disabled={isArchived}
-            onclick={async () => {
-              if ((await memoEditor?.flush()) === false) return;
-              flushNameChange();
-              editingProperties = !editingProperties;
-              activeTab = "overview";
-            }}
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              aria-hidden="true"
-              >{#if editingProperties}<path d="m5 12 4 4L19 6" />{:else}<path
-                  d="m15 4 5 5-11 11H4v-5L15 4Z M13 6l5 5"
-                />{/if}</svg
-            ></IconButton
-          >
-        </div>
         <div class="detail-container">
-          <div class="detail-fields">
-            <label class="detail-field">
-              <span class="detail-label">ノード名</span>
-              <div class="detail-control" class:reading={!editingName}>
-                {#if editingName}
-                  <input
-                    bind:this={fieldEditor}
-                    class="detail-input"
-                    type="text"
-                    value={name}
-                    aria-label="ノード名"
-                    oninput={handleNameInput}
-                    onblur={() => (editingProperties ? flushNameChange() : finishFieldEdit())}
-                    onkeydown={(event) => {
-                      if (editingProperties || event.isComposing) return;
-                      if (event.key === "Enter" || event.key === "Escape") {
-                        event.preventDefault();
-                        finishFieldEdit();
-                      }
-                    }}
-                  />
-                {:else if isArchived}<span class="detail-value">{name || "未設定"}</span>
-                {:else}<button
-                    type="button"
-                    class="detail-value detail-value-button"
-                    aria-label={`ノード名を変更（${name || "未設定"}）`}
-                    onclick={() => editField("name")}>{name || "未設定"}</button
-                  >{/if}
-              </div>
-            </label>
-
-            <label class="detail-field">
-              <span class="detail-label">ステータス</span>
-              <div
-                class="detail-control"
-                class:reading={isArchived}
-                class:inline={!editingProperties && !isArchived}
-              >
-                {#if !isArchived}
-                  <StatusSelect
-                    emptyLabel="未設定"
-                    status={node.data.status ?? ""}
-                    ariaLabel="ステータス"
-                    style="height: 100%; --status-font-size: var(--font-body-md); --status-text-color: var(--fg-default); --status-label-flex: 0 1 auto;"
-                    onchange={(event) => changeTaskField("status", event.value)}
-                  />
-                {:else}<span class="detail-value"
-                    >{node.data.status ? statusLabel(node.data.status) : "未設定"}</span
-                  >{/if}
-              </div>
-            </label>
-
-            <label class="detail-field">
-              <span class="detail-label">開始日</span>
-              <div
-                class="detail-control"
-                class:reading={isArchived}
-                class:inline={!editingProperties && !isArchived}
-              >
-                {#if !isArchived}
-                  <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
-                  <DateInput
-                    emptyLabel="未設定"
-                    displayOnly={!editingProperties}
-                    is_dark={isDark}
-                    id="detail-start-date"
-                    backgroundColor={"var(--theme-color-Main-light)"}
-                    style={detailDateStyle}
-                    value={node.data["start date"] ?? ""}
-                    ariaLabel="開始日"
-                    showUrgency={false}
-                    onchange={(event) =>
-                      changeTaskField("start date", event.target.value || undefined)}
-                  />
-                {:else}<span class="detail-value" class:unset={!node.data["start date"]}
-                    >{formatDateValue(node.data["start date"], $date_time_format) || "未設定"}</span
-                  >{/if}
-              </div>
-            </label>
-
-            <label class="detail-field">
-              <span class="detail-label">期限日</span>
-              <div
-                class="detail-control"
-                class:reading={isArchived}
-                class:inline={!editingProperties && !isArchived}
-              >
-                {#if !isArchived}
-                  <!-- 読むときは設定の書式で日付を出し、押すとその場で選べる。 -->
-                  <DateInput
-                    emptyLabel="未設定"
-                    displayOnly={!editingProperties}
-                    is_dark={isDark}
-                    id="detail-due-date"
-                    backgroundColor={"var(--theme-color-Main-light)"}
-                    style={detailDateStyle}
-                    value={node.data["due date"] ?? ""}
-                    ariaLabel="期限日"
-                    status={node.data["status"]}
-                    onchange={(event) =>
-                      changeTaskField("due date", event.target.value || undefined)}
-                  />
-                {:else}<span class="detail-value" class:unset={!node.data["due date"]}
-                    >{formatDateValue(node.data["due date"], $date_time_format) || "未設定"}</span
-                  >{/if}
-              </div>
-            </label>
-
-            <div class="detail-field detail-field-wide">
-              <span class="detail-label" id="lbl-task-tags">タグ</span>
-              {#if editingTags}<div
-                  class="detail-tags-editor"
-                  bind:this={fieldEditor}
-                  onfocusout={(event) => !editingProperties && finishWhenFocusLeaves(event)}
-                >
-                  <TagField
-                    tags={taskTags}
-                    suggestions={allTags}
-                    disabled={isArchived}
-                    showLabels={false}
-                    ariaLabel="ノードのタグ"
-                    onchange={(event) => saveTaskTags(event.tags)}
-                  />
-                </div>{:else}<div class="detail-control reading">
-                  {#if isArchived}<span class="detail-value" class:unset={!taskTags.length}
-                      >{taskTags.join(" · ") || "未設定"}</span
-                    >
-                  {:else}<button
-                      type="button"
-                      class="detail-value detail-value-button"
-                      class:unset={!taskTags.length}
-                      aria-label={`タグを編集（${taskTags.join("、") || "未設定"}）`}
-                      onclick={() => editField("tags")}>{taskTags.join(" · ") || "未設定"}</button
-                    >{/if}
-                </div>{/if}
-            </div>
-          </div>
-          {#if node.data["created"] || node.data["completed"] || node.data["updated"]}
-            <!-- 自動で記録される日時（入力しない）。 -->
-            <p class="detail-record" aria-label="記録">
-              {#if node.data["created"]}<span
-                  >作成 {formatDateTimeValue(node.data["created"], $date_time_format)}</span
-                >{/if}
-              {#if node.data["updated"]}<span
-                  >更新 {formatDateTimeValue(node.data["updated"], $date_time_format)}</span
-                >{/if}
-              {#if node.data["completed"]}<span
-                  >完了 {formatDateTimeValue(node.data["completed"], $date_time_format)}</span
-                >{/if}
-              {#if staleInfo}<span class="detail-stale">{staleInfo.days} 日止まっています</span
-                >{/if}
-            </p>
-          {/if}
           {#if !isProjectRoot}
             <section class="parent-context" aria-label="所属する場所">
               <h3>所属する場所</h3>
@@ -958,8 +953,8 @@
               {/if}
             </section>
           {/if}
-          {#if activeTab === "overview"}
-            <!-- 全ノードの本文を読むので、概要を開いているときだけ（起動・選択のたびに読まない）。 -->
+          {#if activeTab === "links"}
+            <!-- 全ノードの本文を読むので、つながりを開いているときだけ（起動・選択のたびに読まない）。 -->
             <Backlinks nodeId={node.id} rootId={linkRootId} />
           {/if}
         </div>
@@ -1123,9 +1118,6 @@
 {/if}
 
 <style>
-  :global(.density-compact) .node-detail {
-    border-radius: 0;
-  }
   /* ファイルを持って詳細ペインの上に来たら、どこに落としても添付になることを示す。 */
   .node-detail.FileDragOver {
     outline: 2px dashed var(--accent-fg);
@@ -1147,8 +1139,6 @@
   }
   .node-detail {
     position: relative;
-    border-radius: var(--shape-lg);
-    box-shadow: var(--elevation-1);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -1171,6 +1161,52 @@
     overflow-wrap: anywhere;
     font-size: var(--font-title-md);
     font-weight: 600;
+  }
+  /* 題名はそのまま押して直せる（名前の欄を別に置かない）。読むときは見出しの見た目。 */
+  .detail-title-button {
+    display: block;
+    width: 100%;
+    min-height: var(--tap-min);
+    margin: 0 0 0 calc(-1 * var(--sp1));
+    padding: 0 var(--sp1);
+    border: none;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: text;
+  }
+  .detail-title-button:hover {
+    background-color: var(--hover-bg);
+  }
+  .detail-title-button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .detail-title-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--tap-min);
+    margin: 0 0 0 calc(-1 * var(--sp1));
+    padding: 0 var(--sp1);
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-xs);
+    background-color: var(--canvas-subtle);
+    color: var(--fg-default);
+    font: inherit;
+  }
+  .detail-title-input:focus {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 0;
+  }
+  /* 属性の段。状態・開始日・期限日・タグを横に並べ、ラベルは値の上に小さく。 */
+  .detail-props {
+    position: relative;
+    flex: 0 0 auto;
+    padding: 0 var(--sp3) var(--sp3);
+    container: detail-props / inline-size;
   }
   /* ファイルのタブ。帯ははっきり沈んだ面にし、選んだタブだけページと同じ面にして下の線を
      切る（タブとページがひと続きに見える。つなぎ目の角も丸める）。選んだかどうかは、面の差・タブの縁取り・文字の
@@ -1266,7 +1302,14 @@
     font-size: var(--font-body-sm);
   }
   .parent-context {
-    margin-top: var(--sp5);
+    margin-top: 0;
+  }
+  /* つながりタブの最初の見出し（所属する場所が無いルートではリンク元）は上をあけない。 */
+  .detail-container > :global(:first-child) {
+    margin-top: 0;
+  }
+  .detail-container > :global(:first-child h3) {
+    margin-top: 0;
   }
   /* text ボタンは枠を持たないのに Button primitive の左右 padding (16px) を
      そのまま持つので、行頭が上の所属先の名前より内側にずれて見えていた。
@@ -1397,8 +1440,6 @@
     height: 100%;
     padding: var(--sp6);
     box-sizing: border-box;
-    border-radius: var(--shape-lg);
-    box-shadow: var(--elevation-1);
     background: var(--canvas-default);
     color: color-mix(in srgb, var(--theme-color-Sub-main) 70%, transparent);
     text-align: center;
@@ -1439,12 +1480,14 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 16px;
-    margin: 8px 0 0;
+    margin: var(--sp1) 0 0;
+    /* 属性のラベル・値と左端をそろえる。 */
+    padding-left: var(--sp2);
     color: var(--theme-color-Sub-main);
     font-size: var(--font-label-sm);
   }
 
-  /* 鉛筆（まとめて編集）。これだけで 1 行を使わないよう、最初の欄の右に重ねる。 */
+  /* 鉛筆（まとめて編集）。属性の段の右端に置く。 */
   .overview-actions {
     position: absolute;
     top: var(--sp3);
@@ -1495,13 +1538,13 @@
   }
   .detail-fields {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: start;
-    gap: var(--sp2);
+    gap: var(--sp1) var(--sp3);
     flex: 0 0 auto;
     min-width: 0;
     /* 右上に重ねた鉛筆と、欄の値が重ならないだけ右をあける。 */
-    padding-right: var(--tap-min);
+    padding-right: calc(var(--tap-min) + var(--sp3));
     /* タグ欄は枠を TagField 自身が描くので、他項目の .detail-control と
        同じ高さになるよう寸法を渡す。渡さないと 1.3125rem の既定値のままで、
        1 行だけ背の低い入力欄が混ざる。 */
@@ -1509,16 +1552,17 @@
   }
   .detail-field {
     display: grid;
-    grid-template-columns: 4.5rem minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: var(--sp2);
+    gap: 0;
     min-width: 0;
     color: var(--theme-color-Sub-main);
   }
-  /* タグは値が可変長なので、2 カラムのフィールドグリッドを跨いで
-     1 行まるごと使う。 */
-  .detail-field-wide {
-    grid-column: 1 / -1;
+  /* 幅があれば 状態・開始日・期限日・タグ を 1 段に（タグは長いので広め）。 */
+  @container detail-props (min-width: 34rem) {
+    .detail-fields {
+      grid-template-columns: repeat(3, minmax(0, 8.5rem)) minmax(0, 1fr);
+    }
   }
   /* 中身は短い語が 1〜2 個。他項目と同じだけ横に伸ばすと、空のときに
      幅いっぱいの空箱が出るので上限を切って左に寄せる。 */
@@ -1585,29 +1629,15 @@
   .detail-label {
     display: flex;
     align-items: center;
-    min-height: var(--tree-row-height);
     flex: 0 0 auto;
     min-width: 0;
-    color: var(--theme-color-Sub-main);
-    font-size: var(--font-label-md);
+    padding-left: var(--sp2);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
     font-weight: 500;
     letter-spacing: 0.01em;
     line-height: 1.3;
     user-select: none;
-  }
-  .detail-input {
-    width: 100%;
-    height: 100%;
-    box-sizing: border-box;
-    border: 0;
-    padding: 0 var(--sp2);
-    color: var(--theme-color-Sub-main);
-    background-color: transparent;
-    font-size: var(--font-body-md);
-  }
-  .detail-input:focus {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: 2px;
   }
   .detail-control {
     display: flex;

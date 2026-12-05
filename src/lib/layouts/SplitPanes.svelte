@@ -696,12 +696,12 @@
     content: "";
     position: absolute;
     top: 0;
-    left: 4px;
-    width: 3px;
+    left: 5px;
+    width: 1px;
     height: 100%;
-    /* ふだんは線を引かない（ペインのあいだの隙間で区切りは分かる）。つまみの点だけ
-       薄く出し、ホバー・ドラッグ中に強調の色の線を出す。 */
-    background-color: transparent;
+    /* ペインは全面に並べるので、ふだんは細い線で区切る。ホバー・ドラッグ中は
+       強調の色の太い線にする。 */
+    background-color: var(--border-muted);
     border-radius: 1.5px;
     opacity: 0.85;
     transition:
@@ -710,10 +710,10 @@
       opacity 0.15s ease;
   }
   .SplitPaneRoot.Vertical > :global(.Resizer::before) {
-    top: 4px;
+    top: 5px;
     left: 0;
     width: 100%;
-    height: 3px;
+    height: 1px;
   }
   /* Grip dots — make the resizer easier to spot at a glance */
   .SplitPaneRoot > :global(.Resizer::after) {
