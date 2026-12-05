@@ -291,7 +291,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     id: "daily",
     title: "日ごと",
     intro: [
-      "一覧の上の「一覧／マップ／日ごと」で「日ごと」を選ぶと、ノードを日付ごとに出します。上がこれから（明日〜1 週間）の予定、「今日」の線より下がこれまでの記録（完了した・入れた）です。",
+      "一覧の上の「一覧／マップ／日ごと」で「日ごと」を選ぶと、ノードを日付ごとに出します。上がこれから（明日〜1 週間）の予定、「今日」の欄より下がこれまでの記録（完了した・入れた）です。",
     ],
     groups: [
       {
@@ -314,7 +314,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   },
   {
     id: "search",
-    title: "探す・画面を検索",
+    title: "探す・画面内を検索",
     groups: [
       {
         title: "探す（小さな窓で探して開く）",
@@ -335,7 +335,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
       },
       {
-        title: "画面を検索（目印を付ける）",
+        title: "画面内を検索（目印を付ける）",
         items: [
           {
             keys: [["Ctrl", "F"]],

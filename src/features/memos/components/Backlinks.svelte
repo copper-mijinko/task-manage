@@ -71,9 +71,12 @@
 </section>
 
 <style>
+  /* 詳細の概要の節の見出し（所属する場所）と同じ大きさ・色。 */
   .Backlinks h3 {
-    margin: var(--sp3) 0 var(--sp1);
+    margin: var(--sp5) 0 var(--sp1);
+    color: var(--fg-muted);
     font-size: var(--font-label-md);
+    font-weight: 600;
   }
   ul {
     margin: 0;

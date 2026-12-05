@@ -384,7 +384,7 @@ test("the parent list in the detail pane lays out name, current-path chip and me
       .locator(".parent-location")
       .first();
     await expect(location.getByRole("button", { name: "Work", exact: true })).toBeVisible();
-    await expect(location.getByText("現在の表示経路")).toBeVisible();
+    await expect(location.getByText("いま見ている場所")).toBeVisible();
     const boxes = await location.evaluate((element) =>
       [".parent-link", ".parent-chip", ".IconButton"].map((selector) => {
         const rect = element.querySelector(selector).getBoundingClientRect();

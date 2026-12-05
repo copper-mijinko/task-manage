@@ -914,8 +914,17 @@
       if (!root) return;
       const a = canvas.getBoundingClientRect();
       const b = root.getBoundingClientRect();
-      if ($map_layout === "right") canvas.scrollLeft += b.left - (a.left + 24);
-      else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+      if ($map_layout === "right") {
+        // 右だけ: 全体が視野に収まるなら、木全体を真ん中に（左に寄せると右が空く）。
+        // 収まらないときは、中心を左端寄りに置く。
+        let right = b.right;
+        for (const node of canvas.querySelectorAll(".Node")) {
+          right = Math.max(right, node.getBoundingClientRect().right);
+        }
+        const width = right - b.left;
+        if (width + 48 <= a.width) canvas.scrollLeft += b.left + width / 2 - (a.left + a.width / 2);
+        else canvas.scrollLeft += b.left - (a.left + 24);
+      } else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
       canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
     });
   }

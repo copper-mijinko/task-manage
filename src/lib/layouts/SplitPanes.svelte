@@ -699,7 +699,9 @@
     left: 4px;
     width: 3px;
     height: 100%;
-    background-color: color-mix(in srgb, var(--theme-color-Sub-dark) 48%, transparent);
+    /* ふだんは線を引かない（ペインのあいだの隙間で区切りは分かる）。つまみの点だけ
+       薄く出し、ホバー・ドラッグ中に強調の色の線を出す。 */
+    background-color: transparent;
     border-radius: 1.5px;
     opacity: 0.85;
     transition:
@@ -722,7 +724,7 @@
     width: 3px;
     height: 1.125rem;
     transform: translateY(-50%);
-    background-image: radial-gradient(circle, var(--theme-color-Main-main) 1px, transparent 1.2px);
+    background-image: radial-gradient(circle, var(--border-default) 1px, transparent 1.2px);
     background-size: 3px 4px;
     background-repeat: repeat-y;
     opacity: 0.9;
@@ -734,7 +736,7 @@
     width: 1.125rem;
     height: 3px;
     transform: translateX(-50%);
-    background-image: radial-gradient(circle, var(--theme-color-Main-main) 1px, transparent 1.2px);
+    background-image: radial-gradient(circle, var(--border-default) 1px, transparent 1.2px);
     background-size: 4px 3px;
     background-repeat: repeat-x;
   }

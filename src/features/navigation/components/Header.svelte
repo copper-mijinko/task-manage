@@ -302,7 +302,15 @@
   <!-- Page-search: highlight matches on screen only; does NOT filter rows. -->
   <!-- 一覧の絞り込み（行を減らす）と並ぶので、こちらは色を付けるだけだと
        文言とツールチップではっきりさせる。 -->
-  <label class="SearchField" aria-label="画面内を検索" title="画面内を検索" data-page-search-skip>
+  <!-- ふだんは小さく、入力中・語があるときだけ広げる。「探す」（窓で探して開く）と
+       並ぶので、こちらは「画面内を検索」と書いて役割を分ける。 -->
+  <label
+    class="SearchField"
+    class:Expanded={queryText}
+    aria-label="画面内を検索"
+    title="画面内を検索（Ctrl+F）"
+    data-page-search-skip
+  >
     <svg class="SearchIcon" viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="11" cy="11" r="7" />
       <path d="M21 21L16.5 16.5" />
@@ -311,7 +319,7 @@
       bind:this={searchInputEl}
       type="search"
       class="SearchInput"
-      placeholder="画面を検索…"
+      placeholder="画面内を検索"
       value={queryText}
       oninput={handleSearchInput}
       onkeydown={handleSearchKeydown}
@@ -504,10 +512,16 @@
       aria-atomic="true"
       data-testid="save-status-indicator"
       data-status={$saveStatus}
+      title={saveStatusLabel($saveStatus)}
     >
+      <!-- 保存済みはふだんの状態なので、点だけにして文字は読み上げにだけ残す。保存待ち・
+           保存中・失敗のときは文字も出す（失敗は必ず目に入るように）。 -->
       <span class="SaveDot" aria-hidden="true"></span>
-      <span class="SaveLabel" class:visually-hidden-narrow={compactHeader}
-        >{saveStatusLabel($saveStatus)}</span
+      <span
+        class="SaveLabel"
+        class:visually-hidden-narrow={compactHeader ||
+          $saveStatus === "saved" ||
+          $saveStatus === "idle"}>{saveStatusLabel($saveStatus)}</span
       >
     </div>
 
@@ -657,23 +671,24 @@
     justify-content: left;
     align-items: center;
     gap: var(--sp2);
-    box-shadow: var(--elevation-2);
     width: 100%;
     height: 100%;
     box-sizing: border-box;
     padding-left: var(--sp1);
-    background-color: var(--theme-color-Theme-main);
-    --fg-default: var(--on-theme-text);
-    /* muted を default と同値にすると、プレースホルダーが入力値と同じ色に
-       なり「空欄かどうか」が判別できなくなる。濃紺用の専用 muted を使う。 */
-    --fg-muted: var(--on-theme-text-muted);
-    --hover-bg: var(--on-theme-surface-hover);
-    /* 濃い帯の上では、強調色(#1565c0)の選択の枠が 1.85:1 しかなく見えない。
-       帯の上の文字と同じ明るい色で枠を描く。 */
-    --focus-ring-color: var(--on-theme-text);
-    /* 押している間の層。帯の上の文字は白いので、文字色を重ねる共通の層だと面が
-       明るくなり、文字との差が小さくなる。帯の上では薄い黒を重ね、押すと暗くする。 */
-    --pressed-layer: color-mix(in srgb, var(--theme-color-Black-main) 18%, transparent);
+    /* 帯はペインと同じ中立の面にする（以前は濃紺で、色相の違う帯だけが浮いていた）。
+       帯の中の部品は「帯の上の色」（--on-theme-*）で描いているので、ここでそれを
+       テーマの文字・面の色に読み替える。強調の青は主の操作（追加）とバッジだけに使う。 */
+    background-color: var(--canvas-default);
+    border-bottom: 1px solid var(--border-muted);
+    --on-theme-text: var(--fg-default);
+    --on-theme-text-muted: var(--fg-muted);
+    --on-theme-surface: color-mix(in srgb, var(--fg-default) 6%, transparent);
+    --on-theme-surface-hover: var(--hover-bg);
+    --on-theme-surface-active: color-mix(in srgb, var(--fg-default) 16%, transparent);
+    --on-theme-success: var(--success-fg);
+    --on-theme-warning: var(--attention-fg);
+    --on-theme-error: var(--danger-fg);
+    --on-theme-error-light: var(--danger-fg);
     color: var(--fg-default);
     position: sticky;
     top: 0;
@@ -683,7 +698,7 @@
   .Container :global(.ui-action) {
     background-color: transparent;
     color: var(--on-theme-text);
-    border-color: color-mix(in srgb, var(--theme-color-White-main) 35%, transparent);
+    border-color: var(--border-muted);
   }
   /* 上の透明の指定が、共通のホバー(.ui-action:hover)を打ち消していたので、
      帯の上用の面の色で、ホバーを指定し直す。押下は共通の層(--pressed-layer)で
@@ -779,8 +794,8 @@
     display: flex;
     align-items: center;
     gap: var(--sp1);
-    flex: 1 1 auto;
-    max-width: 18.75rem;
+    flex: 0 1 11rem;
+    max-width: 11rem;
     min-width: 3.75rem;
     padding: 2px var(--sp2);
     border: 1px solid transparent;
@@ -798,6 +813,11 @@
   .SearchField:focus-within {
     background-color: var(--on-theme-surface-hover);
     border-color: var(--accent-fg);
+  }
+  .SearchField:focus-within,
+  .SearchField.Expanded {
+    flex-basis: 18.75rem;
+    max-width: 18.75rem;
   }
   .SearchIcon {
     width: 0.75rem;
@@ -945,18 +965,16 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* クイック追加は帯の上の主な操作。明るい面に濃い文字で、ほかのボタンと分ける。
-     帯はどちらのテーマでも濃紺なので、色はテーマに依らず固定する（テーマの色を使うと、
-     ダークでは文字が明るくなって明るい面に埋もれた）。 */
+  /* クイック追加は帯の上の主な操作。強調の色で塗り、ほかのボタンと分ける。 */
   .QuickAddButton {
     margin-left: var(--sp2);
     padding: 0 var(--sp3) 0 var(--sp2);
-    background-color: var(--on-theme-text);
-    color: var(--theme-color-Theme-main);
+    background-color: var(--accent-emphasis);
+    color: var(--accent-on-emphasis);
     font-weight: 700;
   }
   .QuickAddButton:hover:not(:disabled) {
-    background-color: var(--theme-color-White-main);
+    background-color: color-mix(in srgb, var(--accent-emphasis) 86%, var(--fg-default));
   }
   .QuickAddButton .HeaderToolIcon {
     stroke-width: 2.2;
@@ -982,8 +1000,8 @@
     height: 0.9375rem;
     padding: 0 0.225rem;
     border-radius: var(--shape-pill);
-    background-color: var(--on-theme-primary-light);
-    color: var(--theme-color-Theme-dark);
+    background-color: var(--accent-emphasis);
+    color: var(--accent-on-emphasis);
     font-size: var(--font-label-sm);
     font-weight: 700;
     line-height: 0.9375rem;
