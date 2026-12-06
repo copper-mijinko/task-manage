@@ -2917,9 +2917,16 @@
     height: 100%;
     min-height: 0;
     overflow: hidden;
-    background-color: var(--theme-color-Main-light);
+    /* 詳細のタブのページと同じ面（選んだタブとつながる）。 */
+    background-color: var(--canvas-default);
     border: var(--memo-wrapper-border);
     box-sizing: border-box;
+  }
+
+  /* 何も書いていないうちは行番号を出さない（案内の文だけにする）。案内の文は空の
+     ときだけ CodeMirror が置くので、それを目印にする。 */
+  .wrapper :global(.cm-editor:has(.cm-placeholder) .cm-gutters) {
+    display: none;
   }
 
   .wrapper :global(.cm-tooltip-autocomplete) {

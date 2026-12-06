@@ -247,31 +247,19 @@
       ></path></svg
     >
   </IconButton>
-  <IconButton
+  <!-- 本文も対象にするかの切り替え。絵（クリップボード）では意味が伝わらなかったので、
+       「本文」と書いたオン・オフのボタンにする。オンは面と強調の色で示す。 -->
+  <button
+    type="button"
+    class="MemoToggle"
+    class:on={memoSearchEnabled}
     onclick={toggleMemoSearch}
-    ariaLabel={memoSearchEnabled ? "メモ本文を検索対象から外す" : "メモ本文も検索する"}
-    ariaPressed={memoSearchEnabled ? "true" : "false"}
-    variant="text"
-    use_ripple={true}
-    normalColor={memoSearchEnabled
-      ? "var(--theme-color-Primary-main)"
-      : "var(--theme-color-Sub-main)"}
-    activeColor={memoSearchEnabled
-      ? "var(--theme-color-Primary-text)"
-      : "var(--theme-color-Sub-main)"}
-    tooltipContent={memoSearchEnabled ? "メモを検索対象から除外" : "メモも検索対象に含める"}
-    style={"margin: 0; box-shadow: none; width: var(--tap-min); height: var(--tap-min); --backgroundColor: transparent; flex-shrink: 0;"}
+    aria-label={memoSearchEnabled ? "メモ本文を検索対象から外す" : "メモ本文も検索する"}
+    aria-pressed={memoSearchEnabled ? "true" : "false"}
+    use:tooltip={{
+      content: memoSearchEnabled ? "メモを検索対象から除外" : "メモも検索対象に含める",
+    }}>本文</button
   >
-    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
-      ><path
-        d="M9 12h6M9 16h6M7 4H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2h-2M9 4h6a1 1 0 010 2H9a1 1 0 010-2z"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      ></path></svg
-    >
-  </IconButton>
 </div>
 
 <style>
@@ -389,5 +377,32 @@
   }
   .SearchBoxInput::placeholder {
     color: color-mix(in srgb, var(--theme-color-Sub-main) 55%, transparent);
+  }
+  .MemoToggle {
+    flex-shrink: 0;
+    min-height: calc(var(--tap-min) - 4px);
+    margin: 0 2px;
+    padding: 0 var(--sp2);
+    border: 1px solid var(--border-muted);
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: var(--font-label-sm);
+    cursor: pointer;
+  }
+  .MemoToggle:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .MemoToggle.on {
+    border-color: var(--accent-fg);
+    background-color: var(--accent-subtle);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .MemoToggle:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
   }
 </style>

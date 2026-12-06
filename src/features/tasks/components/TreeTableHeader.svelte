@@ -968,7 +968,9 @@
     top: 50%;
     transform: translateY(-50%);
     display: inline-flex;
-    opacity: 0.55;
+    /* 並べ替え・絞り込みの印は、見出しにマウスを載せたとき・フォーカスがあるとき・
+       並べ替え中／絞り込み中だけ出す（ふだんは見出しの文字だけにして静かにする）。 */
+    opacity: 0;
     transition: opacity 0.12s ease;
   }
   /* 図像は見出し（11px）に対して控えめに。ボタン自体は 24px のまま
@@ -1095,7 +1097,7 @@
     padding: 0 var(--sp1);
     box-sizing: border-box;
     overflow: hidden;
-    opacity: 0.55;
+    opacity: 0;
     transition: opacity 0.12s ease;
   }
   .HeaderFilterGroup {

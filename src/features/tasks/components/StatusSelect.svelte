@@ -124,7 +124,9 @@
     <!-- 未設定は「ステータスなし」の 7 文字を全行に並べると、列の中でいちばん
          目立つ文字列になってしまう。日付や件数と同じくダッシュにして、
          正式な呼び名は title と選択肢の側に残す。 -->
-    <span class="s-label">{status ? statusLabel(status) : emptyLabel}</span>
+    <span class="s-label" class:Dash={!status && emptyLabel === "—"}
+      >{status ? statusLabel(status) : emptyLabel}</span
+    >
     <svg class="s-caret" viewBox="0 0 12 12" aria-hidden="true">
       <path
         d="M3 4.5L6 7.5L9 4.5"
@@ -209,8 +211,9 @@
        ドロップダウンの選択肢（.s-option）は元々この形なので、見た目も
        そちらに揃う。色分けはドットで残り、Open は中抜き、Canceled は
        打ち消し線と、色以外の手掛かりも保つ。 */
-    color: var(--theme-color-Sub-main);
-    font-size: var(--font-label-md);
+    /* 詳細の欄では、ほかの値と同じ大きさ・色にする（--status-font-size・--status-text-color）。 */
+    color: var(--status-text-color, var(--theme-color-Sub-main));
+    font-size: var(--status-font-size, var(--font-label-md));
     font-weight: 500;
     cursor: pointer;
     min-width: 0;
@@ -245,6 +248,10 @@
   .s-chip[data-status=""] .s-label {
     color: var(--fg-muted);
   }
+  /* 一覧の「—」は空きの印なので、さらに薄くする（日付・添付数の「—」と同じ）。 */
+  .s-chip[data-status=""] .s-label.Dash {
+    color: var(--empty-dash);
+  }
   .s-chip[data-status="Open"] .s-dot {
     background: color-mix(in srgb, var(--dot-color) 30%, transparent);
     border: 1.5px solid var(--dot-color);
@@ -259,7 +266,9 @@
     opacity: 0.75;
   }
   .s-label {
-    flex: 1 1 auto;
+    /* 一覧ではセルいっぱいに伸ばして ⌄ を右端へ。詳細では値のすぐ後ろに置く
+       （--status-label-flex: 0 1 auto）。 */
+    flex: var(--status-label-flex, 1 1 auto);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

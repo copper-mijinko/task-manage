@@ -38,11 +38,15 @@
      24px 角を保つので、当たり判定は変わらない。 */
   --tree-indent: 1rem;
 
+  /* 一覧の空きの印「—」。値ではないので、文字より十分に薄くする（日付・ステータス・
+     添付数などで揃える）。 */
+  --empty-dash: color-mix(in srgb, var(--fg-muted) 40%, transparent);
+
   /* Shape */
   --shape-xs: 4px;
   --shape-sm: 8px;
   --shape-md: 12px;
-  --shape-lg: 16px;
+  --shape-lg: 12px;
   --shape-pill: 100px;
 
   /* Elevation */
@@ -155,12 +159,14 @@
   --detail-window-pad: var(--sp2);
   /* Inner padding around the MemoTab container inside TaskDetail's memo
      pane. 4px in comfortable, 0 in compact (memo runs edge-to-edge). */
-  --memotab-pad: var(--sp1);
+  /* 本文はタブのページいっぱいに出す（タブとページがつながって見えるよう、余白と枠を
+     付けない）。 */
+  --memotab-pad: 0px;
   /* Outer frame around the Markdown editor wrapper. Compact drops it so
      the memo bleeds into the Card edge. Quill's own frame is removed
      separately via a :global(.density-compact) override in QuillMemo
      because its internal frame comes from the Quill library CSS. */
-  --memo-wrapper-border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 45%, transparent);
+  --memo-wrapper-border: none;
 }
 
 /* ============================================================
@@ -229,6 +235,33 @@ body {
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell,
     "Helvetica Neue", sans-serif;
   font-size: var(--font-body-md);
+}
+
+/* OS の部品（チェックボックス・セレクト・数値入力・日付）をテーマに合わせる。
+   色の組（ダーク・ライト）を OS に伝え、チェックの色を強調の色にする。 */
+html {
+  color-scheme: var(--color-scheme, dark);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent-emphasis);
+}
+select {
+  min-height: var(--tap-min);
+  padding: 0 var(--sp1);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--shape-xs);
+  background-color: var(--canvas-subtle);
+  color: var(--fg-default);
+  font: inherit;
+  font-size: var(--font-label-md);
+}
+/* 数値の上下のつまみは、小さく当たりにくいうえ見た目がうるさいので出さない
+   （↑↓ キーとホイールで変えられる）。 */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
 a {

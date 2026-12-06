@@ -96,6 +96,7 @@
       tabindex={tabIndex}
       class:Inherited={isInherited}
       class:Empty={!displayDate}
+      class:Dash={!displayDate && emptyLabel === "—"}
       {disabled}
       title={inputTitle}
       aria-label={ariaLabel}
@@ -159,6 +160,11 @@
      詳細のステータス・タグの「未設定」と同じ色（決まり H）。 */
   .DateValue.Empty {
     color: var(--fg-muted);
+  }
+  /* 一覧の「—」は値ではなく空きの印。列がにぎやかにならないよう、さらに薄くする
+     （添付数などの空きの「—」と同じ）。 */
+  .DateValue.Empty.Dash {
+    color: var(--empty-dash);
   }
   .DateValue.Inherited {
     font-style: italic;

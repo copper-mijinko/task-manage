@@ -112,7 +112,15 @@
   let previewTime = $derived(formatTime(now, $date_time_format));
 </script>
 
-<Modal {show} {toggle} width="80%" height="80%" label="設定" closeButton={false}>
+<!-- 項目は少ないので、中身に見合う大きさにする（以前は画面の 8 割で、下半分が空いていた）。 -->
+<Modal
+  {show}
+  {toggle}
+  width="min(46rem, 90%)"
+  height="min(32rem, 85%)"
+  label="設定"
+  closeButton={false}
+>
   <div class="Container">
     <header class="Header">
       <h2 class="Title">設定</h2>
@@ -392,10 +400,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--sp3);
-    padding: var(--sp3);
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 18%, transparent);
-    border-radius: var(--shape-sm);
-    background-color: var(--theme-color-Main-main);
+    /* 項目ごとの箱はやめ、区切り線で並べる。 */
+    padding: var(--sp3) 0;
+    border-bottom: 1px solid var(--border-muted);
   }
   .FieldLabel {
     font-size: var(--font-body-md);

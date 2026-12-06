@@ -771,7 +771,7 @@
                     emptyLabel="未設定"
                     status={node.data.status ?? ""}
                     ariaLabel="ステータス"
-                    style="height: 100%; font-size: var(--font-body-md);"
+                    style="height: 100%; --status-font-size: var(--font-body-md); --status-text-color: var(--fg-default); --status-label-flex: 0 1 auto;"
                     onchange={(event) => changeTaskField("status", event.value)}
                   />
                 {:else}<span class="detail-value"
@@ -893,7 +893,7 @@
                     >{nodePathById[parentId] || "ワークスペース内の所属先"}</small
                   >
                   {#if ($active_row_path || "").split("/").at(-2) === parentId}<span
-                      class="parent-chip">現在の表示経路</span
+                      class="parent-chip">いま見ている場所</span
                     >{/if}
                   <IconButton
                     variant="text"
@@ -1246,6 +1246,9 @@
     min-height: 0;
     overflow: auto;
   }
+  .detail-pane {
+    position: relative;
+  }
   .attachment-pane {
     padding: var(--sp4);
   }
@@ -1263,7 +1266,7 @@
     font-size: var(--font-body-sm);
   }
   .parent-context {
-    margin-top: var(--sp6);
+    margin-top: var(--sp5);
   }
   /* text ボタンは枠を持たないのに Button primitive の左右 padding (16px) を
      そのまま持つので、行頭が上の所属先の名前より内側にずれて見えていた。
@@ -1272,8 +1275,12 @@
     padding-left: 0;
     padding-right: var(--sp2);
   }
+  /* 概要の中の節の見出し（所属する場所・リンク元）。題名より小さい 1 つの大きさに
+     そろえ、値と見分けるため弱い色にする。 */
   h3 {
-    font-size: var(--font-title-md);
+    margin: 0 0 var(--sp1);
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
     font-weight: 600;
   }
   /* 1 行 = 1 つの所属先。以前はリンク・経路・状態・メニューが素の空白だけで
@@ -1437,10 +1444,12 @@
     font-size: var(--font-label-sm);
   }
 
+  /* 鉛筆（まとめて編集）。これだけで 1 行を使わないよう、最初の欄の右に重ねる。 */
   .overview-actions {
-    display: flex;
-    justify-content: flex-end;
-    padding: var(--sp2) var(--sp4) 0;
+    position: absolute;
+    top: var(--sp3);
+    right: var(--sp3);
+    z-index: 1;
   }
   .task-detail-actions {
     display: inline-flex;
@@ -1491,6 +1500,8 @@
     gap: var(--sp2);
     flex: 0 0 auto;
     min-width: 0;
+    /* 右上に重ねた鉛筆と、欄の値が重ならないだけ右をあける。 */
+    padding-right: var(--tap-min);
     /* タグ欄は枠を TagField 自身が描くので、他項目の .detail-control と
        同じ高さになるよう寸法を渡す。渡さないと 1.3125rem の既定値のままで、
        1 行だけ背の低い入力欄が混ざる。 */

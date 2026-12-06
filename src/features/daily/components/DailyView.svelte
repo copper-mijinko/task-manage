@@ -13,7 +13,7 @@
    * 「日ごと」の一覧。一覧のペインで、ツリーの代わりにノードを日付ごとに出す。
    *
    * 上が新しい日付。これから（明日〜1 週間）の予定、今日、これまでの記録（完了した・
-   * 入れた）の順。今日の線より上が今週の予定、下が履歴になる。押すとそのノードを開く
+   * 入れた）の順。今日の欄より上が今週の予定、下が履歴になる。押すとそのノードを開く
    * （一覧はこのまま。今日のものを順に片付けられる）。
    */
   const application = getContext(TREEGRID_APPLICATION);
@@ -249,10 +249,14 @@
   .Day {
     padding-top: var(--sp2);
   }
+  /* 今日の欄。太い線で挟む代わりに、薄い強調の面と細い枠で囲む（予定と記録の境目は
+     この欄で分かる）。 */
   .Day.Today {
     margin: var(--sp2) 0;
-    border-top: 2px solid var(--theme-color-Primary-main);
-    border-bottom: 2px solid var(--theme-color-Primary-main);
+    padding-bottom: var(--sp1);
+    border: 1px solid color-mix(in srgb, var(--accent-fg) 35%, transparent);
+    border-radius: var(--shape-sm);
+    background-color: color-mix(in srgb, var(--accent-subtle) 55%, transparent);
   }
   .DayHeading {
     display: flex;
@@ -263,7 +267,7 @@
     font-size: var(--font-label-md);
   }
   .Day.Today .DayHeading {
-    color: var(--theme-color-Primary-main);
+    color: var(--accent-fg);
   }
   .DayRelation {
     color: var(--fg-muted);

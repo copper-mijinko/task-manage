@@ -658,32 +658,9 @@
             </svg>
           </span>
         {:else}
-          <span
-            class="SharedMarkSingle"
-            role="img"
-            aria-label="この場所にだけあります"
-            title="この場所にだけあります"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect
-                x="5.5"
-                y="3.5"
-                width="13"
-                height="17"
-                rx="2.5"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-              />
-              <path
-                d="M9 9.5h6M9 14h4"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
+          <!-- ふつうのノード（1 か所だけ）は印を出さない。名前の開始位置を揃える枠だけ
+               残す（全部の行に同じ絵が並ぶと、意味のある印が埋もれる）。 -->
+          <span class="SharedMarkSingle" aria-hidden="true"></span>
         {/if}
         {#if node.cycleReference}<span
             class="cycle-reference"
@@ -1166,12 +1143,11 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 1px var(--sp1);
-    border-radius: var(--shape-pill);
-    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 12%, transparent);
-    color: var(--theme-color-Sub-main);
-    font-size: var(--font-label-sm);
-    font-weight: 600;
+    /* 押せない数なので札（塗り）にしない。ほかの列の値と同じ文字の扱い。 */
+    padding: 0;
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
   }
@@ -1181,7 +1157,7 @@
     flex-shrink: 0;
   }
   .CountEmpty {
-    color: color-mix(in srgb, var(--theme-color-Sub-main) 32%, transparent);
+    color: var(--empty-dash);
     font-size: var(--font-label-md);
     user-select: none;
   }
@@ -1276,9 +1252,7 @@
     width: 0.7125rem;
     height: 0.7125rem;
   }
-  /* 1 か所だけの行。名前の開始位置を揃える枠でもあるので、点だけだとゴミの
-     ように見えてしまう。ノートの絵にして「ふつうのノード」と読めるようにし、
-     色は本文より落として名前の邪魔をしない。 */
+  /* 1 か所だけの行の枠（中は空）と、Inbox・ナレッジの印。名前の開始位置を揃える。 */
   .TableData .SharedMarkSingle {
     flex: 0 0 auto;
     display: inline-flex;

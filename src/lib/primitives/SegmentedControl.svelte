@@ -56,16 +56,17 @@
 </div>
 
 <style>
+  /* 「一覧の出し方」（一覧／マップ／日ごと）・日ごとのまとめ方と同じ見た目の切り替え。
+     枠の中に選択肢を並べ、選んだものだけ面を敷いて太字にする（塗りの強調色は使わない）。 */
   .SegmentedControl {
     display: inline-flex;
     align-items: stretch;
     flex: 0 0 auto;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 34%, transparent);
-    border-radius: var(--shape-xs);
-    background-color: var(--theme-color-Main-light);
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-sm);
   }
-
   .SegmentOption {
     display: inline-flex;
     align-items: center;
@@ -75,9 +76,9 @@
     padding: 0 var(--sp2);
     margin: 0;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--shape-xs);
     background-color: transparent;
-    color: var(--theme-color-Sub-main);
+    color: var(--fg-muted);
     font-size: var(--font-label-md);
     line-height: 1;
     cursor: pointer;
@@ -85,25 +86,15 @@
       background-color 0.12s ease,
       color 0.12s ease;
   }
-
-  .SegmentOption + .SegmentOption {
-    border-left: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 48%, transparent);
-    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--theme-color-Main-light) 65%, transparent);
-  }
-
-  /* 選択中の塗りは、その上のラベルが AA を満たす濃さの Primary を使う。
-     `main` だとライトテーマで白文字との比が 4.37:1 にとどまる。 */
   .SegmentOption.active {
-    background-color: var(--theme-color-Primary-text);
-    color: var(--theme-color-Main-light);
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+    font-weight: 600;
     cursor: default;
   }
-
   .SegmentOption:not(.active):hover {
-    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 10%, transparent);
-    color: var(--theme-color-Primary-main);
+    color: var(--fg-default);
   }
-
   .SegmentOption:focus-visible {
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
