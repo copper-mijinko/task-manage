@@ -439,6 +439,10 @@
   }
   let attachments = $derived(node ? (node.data["attachments"] ?? []) : []);
   let attachmentsField = $state();
+  /** 本文に落としたファイルを添付にする。足した添付を返し、本文がそこへリンクを書く。 */
+  async function attachDroppedToBody(files) {
+    return (await attachmentsField?.attach(files)) ?? [];
+  }
   let fileDragOver = $state(false);
   /**
    * 詳細ペインのどこにファイルを落としても添付にする。以前は「添付」タブの欄の中
@@ -755,6 +759,7 @@
                   saveImage={assetSaver(node.id)}
                   resolveAsset={assetResolver(node.id)}
                   openAsset={assetOpener(node.id)}
+                  attachFiles={isArchived ? undefined : attachDroppedToBody}
                   saveMemo={bodySaveCallback(node)}
                   content={nodeBody}
                   readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}

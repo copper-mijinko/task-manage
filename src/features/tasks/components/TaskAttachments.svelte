@@ -85,9 +85,14 @@
    * （TaskDetail）。足した数を返す（足せなかったら 0）。
    */
   export async function addFiles(files) {
-    const before = attachmentList.length;
-    await saveFiles(files);
-    return Math.max(0, attachmentList.length - before);
+    return (await saveFiles(files)).length;
+  }
+  /**
+   * 添付を足して、足した添付（名前と本文に書く場所）を返す。本文に落としたファイルを
+   * 添付にしてリンクを書くとき（TaskDetail → MarkdownMemo）に使う。
+   */
+  export async function attach(files) {
+    return (await saveFiles(files)).map(({ name, relativePath }) => ({ name, relativePath }));
   }
   /** 添付のフォルダーを開く。`attachment` を渡すと、そのファイルを選んだ状態で開く。 */
   async function openFolder(attachment) {
@@ -102,10 +107,11 @@
       errorMessage = userErrorMessage(e);
     }
   }
+  /** 添付を保存して記録する。足した添付を返す（足せなかったら空）。 */
   async function saveFiles(files) {
-    if (readOnly || isBusy || !canUseAttachments) return;
+    if (readOnly || isBusy || !canUseAttachments) return [];
     const fileList = Array.from(files ?? []);
-    if (fileList.length === 0) return;
+    if (fileList.length === 0) return [];
     const id = taskId;
     const existing = [...attachmentList];
     isBusy = true;
@@ -117,8 +123,10 @@
         added.push({ id: crypto.randomUUID(), name: file.name, relativePath, size: file.size });
       }
       await application.update(id, { attachments: [...existing, ...added] });
+      return added;
     } catch (e) {
       errorMessage = userErrorMessage(e);
+      return [];
     } finally {
       isBusy = false;
     }

@@ -65,6 +65,11 @@
   import quillIcons from "quill/ui/icons.js";
   import { toMarkdown } from "@features/memos/utils/memo_utils";
   import { sanitizeMarkdownHtml } from "@features/memos/utils/markdown_security";
+  import {
+    attachmentMarkdown,
+    decodeAssetHref,
+    isNodeAssetHref,
+  } from "@features/memos/utils/attachment_links";
   import * as platform from "@lib/ipc/platform";
   import { theme } from "@stores/theme";
   import { saveStatus } from "@stores/ui";
@@ -115,6 +120,13 @@
     resolveAsset?: ((relativePath: string) => Promise<string | null>) | undefined;
     /** 本文の画像を、OS の既定のプログラムで開く（ノードのフォルダーの中の画像）。 */
     openAsset?: ((relativePath: string) => Promise<unknown>) | undefined;
+    /**
+     * 本文に落としたファイルを添付にする。足した添付（名前と本文に書く場所）を返す。
+     * 渡されたときだけ、本文に落としたファイルを添付にしてリンクを書く。
+     */
+    attachFiles?:
+      | ((files: File[]) => Promise<{ name: string; relativePath: string }[]>)
+      | undefined;
   }
 
   let {
@@ -128,6 +140,7 @@
     saveImage = undefined,
     resolveAsset = undefined,
     openAsset = undefined,
+    attachFiles = undefined,
   }: Props = $props();
 
   let container: HTMLElement | undefined = $state();
@@ -429,6 +442,69 @@
 
       return `<a href="#" class="wiki-link ${resolvedClass}" data-memo-link="${escapeHtml(target)}">${escapeHtml(alias)}</a>`;
     });
+  }
+
+  function hasDroppedFiles(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  }
+  function canAttachByDrop(event: DragEvent): boolean {
+    return Boolean(attachFiles) && !readOnly && hasDroppedFiles(event);
+  }
+
+  /**
+   * 本文にファイルを落としたら、添付に足して、その場所にリンク（画像は画像）を書く。
+   * 編集中は落とした位置に、読んでいるとき（プレビュー）は本文の最後に足す。
+   */
+  async function attachDroppedFiles(
+    files: File[],
+    editorView: EditorView | null,
+    at: number | null
+  ) {
+    if (!attachFiles || files.length === 0) return;
+    let added: { name: string; relativePath: string }[] = [];
+    try {
+      added = await attachFiles(files);
+    } catch (error) {
+      saveError = userErrorMessage(error);
+      return;
+    }
+    if (added.length === 0) return;
+    const text = added.map((file) => attachmentMarkdown(file.name, file.relativePath)).join("\n");
+    if (editorView && editorView === view) {
+      const doc = editorView.state.doc;
+      const pos = Math.min(at ?? editorView.state.selection.main.head, doc.length);
+      const before = pos > 0 && doc.sliceString(pos - 1, pos) !== "\n" ? "\n" : "";
+      const after = pos < doc.length && doc.sliceString(pos, pos + 1) !== "\n" ? "\n" : "";
+      const insert = `${before}${text}${after}`;
+      editorView.dispatch({
+        changes: { from: pos, to: pos, insert },
+        selection: { anchor: pos + insert.length },
+        scrollIntoView: true,
+        userEvent: "input.drop",
+      });
+      editorView.focus();
+      return;
+    }
+    const base = currentContent;
+    const separator = base === "" ? "" : base.endsWith("\n") ? "" : "\n";
+    const nextContent = `${base}${separator}${text}\n`;
+    currentContent = nextContent;
+    void updateRenderedHtml(nextContent);
+    flushSave(nextContent);
+  }
+
+  function handlePreviewDragOver(event: DragEvent) {
+    if (!canAttachByDrop(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  }
+  function handlePreviewDrop(event: DragEvent) {
+    if (!canAttachByDrop(event)) return;
+    event.preventDefault();
+    // 詳細ペイン全体の受け口（添付だけする）に二重に渡さない。
+    event.stopPropagation();
+    void attachDroppedFiles(Array.from(event.dataTransfer?.files ?? []), view, null);
   }
 
   function flushSave(nextContent: string) {
@@ -1452,6 +1528,14 @@
       })
     );
 
+    // 本文の相対リンク（添付など、ノードのフォルダーのファイル）は、押したらそのファイルを開く。
+    template.content.querySelectorAll("a[href]").forEach((anchor) => {
+      const href = anchor.getAttribute("href") ?? "";
+      if (anchor.hasAttribute("data-memo-link") || !isNodeAssetHref(href)) return;
+      anchor.setAttribute("data-asset-path", decodeAssetHref(href));
+      anchor.classList.add("asset-link");
+    });
+
     return template.innerHTML;
   }
 
@@ -2052,6 +2136,15 @@
       EditorView.lineWrapping,
       history(),
       EditorView.domEventHandlers({
+        // ファイルを落としたら添付にして、落とした位置にリンクを書く（CodeMirror の既定は
+        // ファイルの中身を文字として入れようとする）。
+        drop(event, editorView) {
+          if (!canAttachByDrop(event)) return false;
+          event.preventDefault();
+          const at = editorView.posAtCoords({ x: event.clientX, y: event.clientY });
+          void attachDroppedFiles(Array.from(event.dataTransfer?.files ?? []), editorView, at);
+          return true;
+        },
         paste(event, editorView) {
           const imageItem = Array.from(event.clipboardData?.items ?? []).find((item) =>
             item.type.startsWith("image/")
@@ -2323,6 +2416,15 @@
     if (link?.dataset.memoLink) {
       e.preventDefault();
       openMemoLink?.(link.dataset.memoLink);
+      return;
+    }
+    if (link?.dataset.assetPath && openAsset) {
+      e.preventDefault();
+      try {
+        await openAsset(link.dataset.assetPath);
+      } catch (error) {
+        saveError = userErrorMessage(error);
+      }
       return;
     }
     if (link?.href) {
@@ -2792,6 +2894,8 @@
           <div
             class="live-preview"
             aria-label="Markdownプレビュー"
+            ondragover={handlePreviewDragOver}
+            ondrop={handlePreviewDrop}
             onclick={handlePreviewClick}
             onkeydown={handlePreviewKeydown}
           >
@@ -2810,6 +2914,8 @@
     <div
       class="preview-mode"
       class:emptyContent={!hasRenderedContent}
+      ondragover={handlePreviewDragOver}
+      ondrop={handlePreviewDrop}
       onclick={handlePreviewClick}
       onkeydown={handlePreviewKeydown}
     >

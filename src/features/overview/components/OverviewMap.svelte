@@ -1283,12 +1283,12 @@
         >
       {/each}
       {#if filtering}
-        <span class="FilterMode" role="radiogroup" aria-label="一致しない枝">
+        <span class="FilterMode ui-segmented" role="radiogroup" aria-label="一致しない枝">
           {#each FILTER_MODES as mode (mode.value)}
             <button
               type="button"
               role="radio"
-              class="FilterModeOption"
+              class="ui-segment"
               aria-checked={$map_filter_mode === mode.value ? "true" : "false"}
               use:tooltip={tip(mode.title)}
               onclick={() => map_filter_mode.set(mode.value)}>{mode.label}</button
@@ -1666,31 +1666,7 @@
     outline-offset: -2px;
   }
   .FilterMode {
-    display: inline-flex;
     margin-left: var(--sp1);
-    padding: 1px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
-  }
-  .FilterModeOption {
-    min-height: calc(var(--tap-min) - 8px);
-    padding: 0 var(--sp1);
-    border: 0;
-    border-radius: var(--shape-xs);
-    background: transparent;
-    color: var(--fg-muted);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .FilterModeOption[aria-checked="true"] {
-    background-color: var(--hover-bg);
-    color: var(--fg-default);
-    font-weight: 600;
-  }
-  .FilterModeOption:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
   }
   /* 右側の道具: アイコンのボタン（名前はツールチップと読み上げで示す）。 */
   .Tools,

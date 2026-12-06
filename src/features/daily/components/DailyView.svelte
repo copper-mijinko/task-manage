@@ -115,13 +115,13 @@
     <strong class="DailyTitle">日ごと</strong>
     <HelpMark label="日ごとの見方" section="daily" />
     <!-- まとめ方: そのまま並べる（今日まず何をやるか）か、プロジェクトごと（件数が多い日・振り返り）。 -->
-    <div class="Grouping" role="radiogroup" aria-label="まとめ方">
+    <div class="Grouping ui-segmented" role="radiogroup" aria-label="まとめ方">
       {#each GROUPINGS as option (option.value)}
         <button
           type="button"
           role="radio"
           aria-checked={$daily_grouping === option.value ? "true" : "false"}
-          class="GroupingOption"
+          class="ui-segment"
           onclick={() => daily_grouping.set(option.value)}>{option.label}</button
         >
       {/each}
@@ -202,33 +202,7 @@
     outline-offset: -2px;
   }
   .Grouping {
-    display: inline-flex;
-    flex: 0 0 auto;
     margin-left: auto;
-    padding: 2px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
-  }
-  .GroupingOption {
-    min-height: calc(var(--tap-min) - 6px);
-    padding: 0 var(--sp2);
-    border: 0;
-    border-radius: var(--shape-xs);
-    background: transparent;
-    color: var(--fg-muted);
-    font: inherit;
-    font-size: var(--font-label-sm);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .GroupingOption[aria-checked="true"] {
-    background-color: var(--hover-bg);
-    color: var(--fg-default);
-    font-weight: 600;
-  }
-  .GroupingOption:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
   }
   .Group + .Group {
     margin-top: var(--sp1);

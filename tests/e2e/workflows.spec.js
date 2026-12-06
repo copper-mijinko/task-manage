@@ -669,3 +669,48 @@ test("the side panel sits beside the body when the detail is wide and overlays i
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
   });
 });
+
+// 本文にファイルを落とすと、添付にしたうえで、その場所にリンク（画像は画像）を書く。
+// 読んでいるとき（プレビュー）に落としたら本文の最後に足し、詳細全体の受け口と二重に添付しない。
+test("files dropped on the body become attachments and are linked in the body", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const detail = page.getByRole("region", { name: "ノード詳細" });
+    const dropOn = (selector, files) =>
+      page.evaluate(
+        ({ selector, files }) => {
+          const target = document.querySelector(selector);
+          const box = target.getBoundingClientRect();
+          const transfer = new DataTransfer();
+          for (const { name, type, text } of files)
+            transfer.items.add(new File([text], name, { type }));
+          const init = {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: transfer,
+            clientX: box.left + 20,
+            clientY: box.top + 12,
+          };
+          target.dispatchEvent(new DragEvent("dragover", init));
+          target.dispatchEvent(new DragEvent("drop", init));
+        },
+        { selector, files }
+      );
+
+    await dropOn(".preview-mode", [{ name: "仕様 v2.pdf", type: "application/pdf", text: "%PDF" }]);
+    const link = detail.locator(".preview-mode a.asset-link", { hasText: "仕様 v2.pdf" });
+    await expect(link).toBeVisible();
+    await expect.poll(() => graphOf(app).nodes.spec.attachments?.length ?? 0).toBe(1);
+    const [attachment] = graphOf(app).nodes.spec.attachments;
+    expect(attachment.name).toBe("仕様 v2.pdf");
+    await expect
+      .poll(() =>
+        fs.readFileSync(path.join(app.workspacePath, "work", "spec", "_index.md"), "utf8")
+      )
+      .toContain(`[仕様 v2.pdf](<${attachment.relativePath}>)`);
+    expect(
+      fs.existsSync(path.join(app.workspacePath, "work", "spec", attachment.relativePath))
+    ).toBe(true);
+  });
+});

@@ -172,7 +172,9 @@
       offset += paneSizes[index];
       // Keep the full 5px hit target inside the root even when the end pane
       // is collapsed to zero at the far edge.
-      const position = Math.max(0, Math.min(rootSize - 5, offset - 3));
+      // つかむ範囲（11px、CSS の margin で 3px 左へずらす）の中心を境目に合わせる。
+      // offset - 3 だと線とつまみが 0.5px 左に寄り、カードの間の中央からずれて見えた。
+      const position = Math.max(0, Math.min(rootSize - 5, offset - 2.5));
       resizer.style[isVertical ? "top" : "left"] = `${position}px`;
       const valueNow = rootSize > 0 ? Math.round((offset / rootSize) * 100) : 0;
       resizer.setAttribute("aria-valuemin", "0");

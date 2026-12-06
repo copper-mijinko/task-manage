@@ -159,7 +159,6 @@
               options={densityOptions}
               value={$ui_density}
               ariaLabel="表示密度"
-              size="md"
               onchange={handleDensityChange}
             />
           </div>
@@ -180,7 +179,6 @@
               options={ancestorOptions}
               value={$tree_ancestors}
               ariaLabel="一覧の上の階層"
-              size="md"
               onchange={handleAncestorsChange}
             />
           </div>
@@ -262,7 +260,6 @@
               options={formatOptions}
               value={$date_time_format}
               ariaLabel="日付・時刻フォーマット"
-              size="md"
               onchange={handleFormatChange}
             />
           </div>

@@ -794,12 +794,12 @@
               <HelpMark label="マップの操作" section="map" />
             {/if}
             <!-- 一覧（ツリー）・俯瞰マップ・日ごと。範囲（パンくず）はどれも同じ。 -->
-            <div class="ViewSwitch" role="radiogroup" aria-label="一覧の出し方">
+            <div class="ViewSwitch ui-segmented" role="radiogroup" aria-label="一覧の出し方">
               {#each LIST_VIEWS as option (option.value)}
                 <button
                   type="button"
                   role="radio"
-                  class="ViewOption"
+                  class="ui-segment"
                   aria-checked={currentListView === option.value ? "true" : "false"}
                   title={option.title}
                   onclick={() => chooseListView(option.value)}>{option.label}</button
@@ -1207,33 +1207,7 @@
     color: var(--fg-default);
   }
   .ViewSwitch {
-    display: inline-flex;
-    flex: none;
     margin-left: auto;
-    padding: 2px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
-  }
-  .ViewOption {
-    min-height: calc(var(--tap-min) - 6px);
-    padding: 0 var(--sp2);
-    border: 0;
-    border-radius: var(--shape-xs);
-    background: transparent;
-    color: var(--fg-muted);
-    font: inherit;
-    font-size: var(--font-label-sm);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .ViewOption[aria-checked="true"] {
-    background-color: var(--hover-bg);
-    color: var(--fg-default);
-    font-weight: 600;
-  }
-  .ViewOption:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
   }
   .HeadingTrail {
     display: flex;
