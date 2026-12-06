@@ -38,6 +38,7 @@
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
   import { parentIdsOf } from "@lib/utils/parent_links";
   import {
     convertMemoContent,
@@ -136,6 +137,10 @@
     else if (item.action === "setToday") application.setToday([node.id], true);
     else if (item.action === "unsetToday") application.setToday([node.id], false);
     else if (item.action === "window") openTaskDetailInWindow();
+    else if (item.action === "attachmentsFolder")
+      void Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
+        showNotice(userErrorMessage(error))
+      );
     else if (item.action === "format")
       requestBodyFormat(bodyFormat === "markdown" ? "quill" : "markdown");
   }
@@ -596,6 +601,7 @@
         ]
       : []),
     ...(showOpenWindowAction ? [{ title: "別のウィンドウで開く", action: "window" }] : []),
+    { title: "添付のフォルダを開く", action: "attachmentsFolder" },
     {
       // 何から何へ変えるのかを名前で言う（「形式を変換」では読めなかった）。
       title: `本文を ${bodyFormat === "markdown" ? "Quill" : "Markdown"} 形式に変換`,

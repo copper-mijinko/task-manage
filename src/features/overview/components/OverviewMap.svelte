@@ -15,6 +15,7 @@
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
   import { tooltip } from "@lib/actions";
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { map_layout } from "@features/overview/stores/map_layout";
@@ -660,6 +661,11 @@
             },
             { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
           ]),
+      {
+        title: "添付のフォルダを開く",
+        action: "attachmentsFolder",
+        icon: MENU_ICON.attachmentsFolder,
+      },
       ...(node.parentCount > 1 && parentId
         ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
         : []),
@@ -704,6 +710,10 @@
     else if (action === "setToday") await application.setToday([node.id], true);
     else if (action === "unsetToday") await application.setToday([node.id], false);
     else if (action === "addToKnowledge") await application.addToKnowledge([node.id]);
+    else if (action === "attachmentsFolder")
+      await Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
+        showNotice(userErrorMessage(error))
+      );
     else if (action === "detach")
       await application.connect(
         { childId: node.id, removeParentId: parentId },

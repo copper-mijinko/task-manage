@@ -224,6 +224,12 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "openWindow",
           icon: MENU_ICON.openWindow,
         },
+        // 添付のフォルダー（無ければ作る）。詳細の右の欄の添付の見出しのボタンと同じ。
+        {
+          title: "添付のフォルダを開く",
+          action: "openAttachmentsFolder",
+          icon: MENU_ICON.attachmentsFolder,
+        },
       ],
       // 今日やるもの（期限を書かずに選ぶ）。日ごとの一覧の「今日」に出る。
       !isRoot && !archived && !application.isInbox(nodeId)

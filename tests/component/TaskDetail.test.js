@@ -221,6 +221,20 @@ describe("TaskDetail", () => {
     expect(record.textContent).toMatch(/\d+ 日止まっています/);
   });
 
+  // 詳細の「⋯」から、そのノードの添付のフォルダーを開ける。
+  test("opens the attachments folder from the detail menu", async () => {
+    table_selected_id.set("task-2");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "添付のフォルダを開く" }));
+    await settle();
+    expect(backend.api.wsOpenGraphAssetFolder).toHaveBeenCalledWith(
+      TEST_WORKSPACE,
+      "task-2",
+      undefined
+    );
+  });
+
   test("opens the selected task detail from the card header action", async () => {
     table_selected_id.set("task-2");
     await renderDetail();

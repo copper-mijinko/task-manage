@@ -10,6 +10,8 @@
 
 <script>
   import { getContext } from "svelte";
+  import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
   import { date_time_format, tree_row_numbers } from "@stores/preferences";
@@ -481,6 +483,10 @@
       setKnowledge: () => application.setKnowledge(id),
       unsetKnowledge: () => application.setKnowledge(null),
       openWindow: () => application.openDetail(id, data.name, path),
+      openAttachmentsFolder: () =>
+        void Promise.resolve(application.openAssetFolder(id)).catch((error) =>
+          showNotice(userErrorMessage(error))
+        ),
     };
     handlers[action]?.();
   }

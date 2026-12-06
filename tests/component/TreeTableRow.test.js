@@ -76,6 +76,20 @@ describe("TreeTableRow", () => {
     expect(onaddbelow).toHaveBeenCalledWith({ id: "task-1", path: "project-1/task-1" });
   });
 
+  // 行の「…」から、そのノードの添付のフォルダーを開ける（右の欄を出さなくてよい）。
+  test("opens the node's attachments folder from the row menu", async () => {
+    const openAssetFolder = vi.fn().mockResolvedValue({ success: true });
+    const props = createProps();
+    renderWithApplicationStub(
+      TreeTableRow,
+      { ...props, row: { ...props.row, path: "project-1/task-1" } },
+      applicationStub({ openAssetFolder })
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "添付のフォルダを開く" }));
+    expect(openAssetFolder).toHaveBeenCalledWith("task-1");
+  });
+
   // 名前の入力中は、Space・矢印キーを入力欄の操作に使う（行の選択・移動に取らない）。
   test("leaves Space and arrow keys to a text field inside the row", async () => {
     const onnavigate = vi.fn();
