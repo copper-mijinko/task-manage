@@ -7,6 +7,7 @@ import TreeTableRow from "@features/tasks/components/TreeTableRow.svelte";
 import { writable } from "svelte/store";
 import { tree_row_numbers } from "@stores/preferences";
 import { applicationStub, renderWithApplicationStub } from "../helpers/application_stub.js";
+import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
 describe("TreeTableRow", () => {
   function createProps() {
@@ -88,6 +89,19 @@ describe("TreeTableRow", () => {
     await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
     await fireEvent.click(await screen.findByRole("menuitem", { name: "添付のフォルダを開く" }));
     expect(openAssetFolder).toHaveBeenCalledWith("task-1");
+  });
+
+  // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。
+  test("the row menu follows the shared node-menu order", async () => {
+    const props = createProps();
+    renderWithApplicationStub(TreeTableRow, {
+      ...props,
+      row: { ...props.row, path: "project-1/task-1" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
+    const groups = expectNodeMenuOrder(await screen.findByRole("menu", { name: "ノードの操作" }));
+    expect(groups.at(0)).toBe("name");
+    expect(groups.at(-1)).toBe("remove");
   });
 
   // 名前の入力中は、Space・矢印キーを入力欄の操作に使う（行の選択・移動に取らない）。

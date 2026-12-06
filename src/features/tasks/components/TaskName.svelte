@@ -9,6 +9,7 @@
   import { ripple, tooltip, dismissAllTooltips } from "@lib/actions";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import { nodeMenu } from "@features/tasks/utils/node_menu";
   import { pageSearchQuery } from "@features/search/stores/search";
   import { active_row_path, pending_rename_id } from "@stores/ui";
   import { activePanelId } from "@stores/panel_coordinator";
@@ -69,17 +70,6 @@ delete (= archive) ではなく restore / permanently delete を出す。
   let menuPosition = $state({ x: 0, y: 0 });
   const menuOwnerId = Math.random().toString(36).slice(2);
 
-  // メニュー項目の定義（7グループ。空グループは区切り線が連続しないよう自動的にスキップ）
-  function withSeparators(groups) {
-    const result = [];
-    for (const group of groups) {
-      if (!group.length) continue;
-      if (result.length > 0) result.push({ type: "separator" });
-      result.push(...group);
-    }
-    return result;
-  }
-
   let isMulti = $derived(selectionCount > 1);
   /** 「今日に入れる」で入れてあるか（外すまで残る）。 */
   let isToday = $derived(Boolean($recordsStore?.[nodeId]?.today));
@@ -106,9 +96,10 @@ delete (= archive) ではなく restore / permanently delete を出す。
   );
 
   let menuItems = $derived(
-    withSeparators([
-      // 1. Rename — anchor-only; disabled in multi-select / archived.
-      [
+    // まとまりと順番は node_menu.ts の決まり（詳細・マップの「…」と同じ）。
+    nodeMenu({
+      // Rename — anchor-only; disabled in multi-select / archived.
+      name: [
         {
           title: "名前を変更",
           action: "rename",
@@ -117,8 +108,8 @@ delete (= archive) ではなく restore / permanently delete を出す。
           icon: MENU_ICON.rename,
         },
       ],
-      // 2. Add — anchor-only; disabled in multi-select / archived.
-      [
+      // Add — anchor-only; disabled in multi-select / archived.
+      add: [
         ...(!isRoot
           ? [
               {
@@ -138,9 +129,9 @@ delete (= archive) ではなく restore / permanently delete を出す。
           icon: MENU_ICON.addChild,
         },
       ],
-      // 3. Clipboard — copy is bulk-aware; paste disallowed onto archived
+      // Clipboard — copy is bulk-aware; paste disallowed onto archived
       // (archived は読み取り専用なので子追加が禁止扱い)。
-      [
+      clipboard: [
         {
           title: `${countPrefix}切り取り`,
           action: "cutTask",
@@ -163,8 +154,8 @@ delete (= archive) ではなく restore / permanently delete を出す。
           icon: MENU_ICON.paste,
         },
       ],
-      // 4. Expand/collapse — single-row only; disabled in multi.
-      hasChildren
+      // Expand/collapse — single-row only; disabled in multi.
+      view: hasChildren
         ? [
             {
               title: expanded ? "折りたたむ" : "展開",
@@ -174,9 +165,9 @@ delete (= archive) ではなく restore / permanently delete を出す。
             },
           ]
         : [],
-      // 5. Move — bulk-aware when the row is part of the multi-selection.
+      // Move — bulk-aware when the row is part of the multi-selection.
       // archived 行はツリー位置の変更も禁止。
-      [
+      place: [
         {
           title: `${countPrefix}上に移動`,
           action: "moveUp",
@@ -218,7 +209,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
         },
       ],
       // 詳細を別のウィンドウで開く（詳細の「⋯」と同じ名前）。この行のノード 1 つ分。
-      [
+      open: [
         {
           title: "別のウィンドウで開く",
           action: "openWindow",
@@ -232,43 +223,45 @@ delete (= archive) ではなく restore / permanently delete を出す。
         },
       ],
       // 今日やるもの（期限を書かずに選ぶ）。日ごとの一覧の「今日」に出る。
-      !isRoot && !archived && !application.isInbox(nodeId)
-        ? [
-            {
-              title: isToday ? "今日から外す" : "今日に入れる",
-              action: isToday ? "unsetToday" : "setToday",
-              icon: MENU_ICON.today,
-            },
-          ]
-        : [],
       // ナレッジ。いまの置き場所はそのままに、ナレッジの置き場所にも置く（多親）。
-      !isRoot && !archived
-        ? [
-            {
-              title: "ナレッジにも置く",
-              action: "addToKnowledge",
-              disabled: Boolean(addToKnowledgeReason),
-              disabledReason: addToKnowledgeReason,
-              icon: MENU_ICON.knowledge,
-            },
-            ...(!application.isInbox(nodeId)
-              ? [
-                  {
-                    title: isKnowledgePlace
-                      ? "ナレッジの置き場所をやめる"
-                      : "ナレッジの置き場所にする",
-                    action: isKnowledgePlace ? "unsetKnowledge" : "setKnowledge",
-                    disabled: isMulti,
-                    icon: MENU_ICON.knowledgePlace,
-                  },
-                ]
-              : []),
-          ]
-        : [],
-      // 7. Delete / Restore — bulk-aware when the row is part of the multi-selection.
+      mark: [
+        ...(!isRoot && !archived && !application.isInbox(nodeId)
+          ? [
+              {
+                title: isToday ? "今日から外す" : "今日に入れる",
+                action: isToday ? "unsetToday" : "setToday",
+                icon: MENU_ICON.today,
+              },
+            ]
+          : []),
+        ...(!isRoot && !archived
+          ? [
+              {
+                title: "ナレッジにも置く",
+                action: "addToKnowledge",
+                disabled: Boolean(addToKnowledgeReason),
+                disabledReason: addToKnowledgeReason,
+                icon: MENU_ICON.knowledge,
+              },
+              ...(!application.isInbox(nodeId)
+                ? [
+                    {
+                      title: isKnowledgePlace
+                        ? "ナレッジの置き場所をやめる"
+                        : "ナレッジの置き場所にする",
+                      action: isKnowledgePlace ? "unsetKnowledge" : "setKnowledge",
+                      disabled: isMulti,
+                      icon: MENU_ICON.knowledgePlace,
+                    },
+                  ]
+                : []),
+            ]
+          : []),
+      ],
+      // Delete / Restore — bulk-aware when the row is part of the multi-selection.
       // archived 行では「復元」「完全に削除」を出す。それ以外は通常の delete
       // （実体としては archive に振り替えられる）。
-      !isRoot
+      remove: !isRoot
         ? archived
           ? [
               {
@@ -302,7 +295,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
               },
             ]
         : [],
-    ])
+    })
   );
 
   let lastSubmittedText = null;

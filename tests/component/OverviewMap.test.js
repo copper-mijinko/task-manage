@@ -6,6 +6,7 @@ import { active_row_path, clearSelection, show_completed } from "@stores/ui";
 import { map_trail } from "@features/overview/stores/map_trail";
 import { map_layout } from "@features/overview/stores/map_layout";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
+import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
 /** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノード・ダブルクリックで中心にする。 */
 function project() {
@@ -153,6 +154,16 @@ describe("OverviewMap", () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     await settle();
     expect(map).toHaveTextContent("一致 1 件");
+  });
+
+  // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。
+  test("the map menu follows the shared node-menu order", async () => {
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
+    await fireEvent.click(stage.querySelector('[aria-label="First Taskの操作"]'));
+    const groups = expectNodeMenuOrder(screen.getByRole("menu", { name: "ノードの操作" }));
+    expect(groups.at(0)).toBe("name");
+    expect(groups.at(-1)).toBe("remove");
   });
 
   test("adds a child from a label's menu and names it in place", async () => {

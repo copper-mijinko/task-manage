@@ -22,6 +22,8 @@
   import Dialog from "@lib/primitives/Dialog.svelte";
   import Modal from "@lib/primitives/Modal.svelte";
   import TaskMenu from "./TaskMenu.svelte";
+  import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import { nodeMenu } from "@features/tasks/utils/node_menu";
   import StatusSelect from "@features/tasks/components/StatusSelect.svelte";
   import TaskAttachments from "@features/tasks/components/TaskAttachments.svelte";
   import DateInput from "@lib/primitives/DateInput.svelte";
@@ -555,60 +557,97 @@
               ? "すでにナレッジにあります"
               : ""
   );
-  let detailMenuItems = $derived([
-    ...(node
-      ? [
-          {
-            title: "移動…",
-            action: "move",
-            disabled: isArchived || application.isProtected(node.id),
-            disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
-          },
-          { title: "別の場所にコピー…", action: "copy", disabled: isArchived },
-          ...(!application.isInbox(node.id)
-            ? [
-                {
-                  title: node.data["today"] ? "今日から外す" : "今日に入れる",
-                  action: node.data["today"] ? "unsetToday" : "setToday",
-                  disabled: isArchived,
-                  disabledReason: isArchived ? "アーカイブ済みです" : "",
-                },
-              ]
-            : []),
-          {
-            title: "ナレッジにも置く",
-            action: "knowledge",
-            disabled: isArchived || Boolean(knowledgeReason),
-            disabledReason: isArchived ? "アーカイブ済みです" : knowledgeReason,
-          },
-          ...(isArchived
-            ? [
-                {
-                  title: "復元",
-                  action: "restore",
-                  disabled: application.isProtected(node.id),
-                },
-              ]
-            : []),
-          {
-            title: isArchived ? "完全に削除" : "アーカイブ",
-            action: "danger",
-            danger: isArchived,
-            caution: !isArchived,
-            disabled: application.isProtected(node.id),
-            disabledReason: protectedReason,
-          },
-        ]
-      : []),
-    ...(showOpenWindowAction ? [{ title: "別のウィンドウで開く", action: "window" }] : []),
-    { title: "添付のフォルダを開く", action: "attachmentsFolder" },
-    {
-      // 何から何へ変えるのかを名前で言う（「形式を変換」では読めなかった）。
-      title: `本文を ${bodyFormat === "markdown" ? "Quill" : "Markdown"} 形式に変換`,
-      action: "format",
-      disabled: isArchived,
-    },
-  ]);
+  // まとまりと順番は node_menu.ts の決まり（行・マップの「…」と同じ）。
+  let detailMenuItems = $derived(
+    nodeMenu({
+      clipboard: node
+        ? [
+            {
+              title: "別の場所にコピー…",
+              action: "copy",
+              disabled: isArchived,
+              icon: MENU_ICON.copy,
+            },
+          ]
+        : [],
+      place: node
+        ? [
+            {
+              title: "移動…",
+              action: "move",
+              disabled: isArchived || application.isProtected(node.id),
+              disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
+              icon: MENU_ICON.moveTo,
+            },
+          ]
+        : [],
+      mark: node
+        ? [
+            ...(!application.isInbox(node.id)
+              ? [
+                  {
+                    title: node.data["today"] ? "今日から外す" : "今日に入れる",
+                    action: node.data["today"] ? "unsetToday" : "setToday",
+                    disabled: isArchived,
+                    disabledReason: isArchived ? "アーカイブ済みです" : "",
+                    icon: MENU_ICON.today,
+                  },
+                ]
+              : []),
+            {
+              title: "ナレッジにも置く",
+              action: "knowledge",
+              disabled: isArchived || Boolean(knowledgeReason),
+              disabledReason: isArchived ? "アーカイブ済みです" : knowledgeReason,
+              icon: MENU_ICON.knowledge,
+            },
+          ]
+        : [],
+      open: [
+        ...(showOpenWindowAction
+          ? [{ title: "別のウィンドウで開く", action: "window", icon: MENU_ICON.openWindow }]
+          : []),
+        {
+          title: "添付のフォルダを開く",
+          action: "attachmentsFolder",
+          icon: MENU_ICON.attachmentsFolder,
+        },
+      ],
+      format: [
+        {
+          // 何から何へ変えるのかを名前で言う（「形式を変換」では読めなかった）。
+          title: `本文を ${bodyFormat === "markdown" ? "Quill" : "Markdown"} 形式に変換`,
+          action: "format",
+          disabled: isArchived,
+          icon: MENU_ICON.convert,
+        },
+      ],
+      // 元に戻せない・しまう操作はいつも一番下（行・マップと同じ色分け）。
+      remove: node
+        ? [
+            ...(isArchived
+              ? [
+                  {
+                    title: "復元",
+                    action: "restore",
+                    disabled: application.isProtected(node.id),
+                    icon: MENU_ICON.restore,
+                  },
+                ]
+              : []),
+            {
+              title: isArchived ? "完全に削除" : "アーカイブ",
+              action: "danger",
+              danger: isArchived,
+              caution: !isArchived,
+              disabled: application.isProtected(node.id),
+              disabledReason: protectedReason,
+              icon: isArchived ? MENU_ICON.trash : MENU_ICON.archive,
+            },
+          ]
+        : [],
+    })
+  );
   let editContextKey = $derived(
     [$selected_type ?? "", $selected_id ?? "", $table_selected_id ?? ""].join(":")
   );

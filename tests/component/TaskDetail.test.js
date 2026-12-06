@@ -14,6 +14,7 @@ import { clearSelection, detailInspectorOpen } from "@stores/ui";
 import { notice } from "@stores/notice";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 import { TEST_WORKSPACE, graphFromTree, makeBodiesLazy } from "../helpers/graph_backend.js";
+import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
 function createProjectData() {
   return {
@@ -233,6 +234,14 @@ describe("TaskDetail", () => {
       "task-2",
       undefined
     );
+  });
+  // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。
+  test("the detail menu follows the shared node-menu order", async () => {
+    table_selected_id.set("task-2");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
+    const groups = expectNodeMenuOrder(screen.getByRole("menu", { name: "ノードの操作" }));
+    expect(groups).toEqual(["clipboard", "place", "mark", "open", "format", "remove"]);
   });
 
   test("opens the selected task detail from the card header action", async () => {

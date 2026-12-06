@@ -1,5 +1,6 @@
 <script>
   import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import { nodeMenu } from "@features/tasks/utils/node_menu";
   import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { getContext, onDestroy, onMount, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
@@ -633,15 +634,16 @@
     const archived = Boolean($records?.[node.id]?.archived);
     const isToday = Boolean($records?.[node.id]?.today);
     const protectedNode = application.isProtected?.(node.id);
-    const items = [
-      { title: "名前を変更", action: "rename", shortcut: "F2", icon: MENU_ICON.rename },
-      { type: "separator" },
-      ...(isRoot
-        ? []
-        : [{ title: "下にノードを追加", action: "addBelow", icon: MENU_ICON.addBelow }]),
-      { title: "子ノードを追加", action: "addChild", icon: MENU_ICON.addChild },
-      { type: "separator" },
-      ...(isRoot
+    // まとまりと順番は node_menu.ts の決まり（行・詳細の「…」と同じ）。
+    const items = nodeMenu({
+      name: [{ title: "名前を変更", action: "rename", shortcut: "F2", icon: MENU_ICON.rename }],
+      add: [
+        ...(isRoot
+          ? []
+          : [{ title: "下にノードを追加", action: "addBelow", icon: MENU_ICON.addBelow }]),
+        { title: "子ノードを追加", action: "addChild", icon: MENU_ICON.addChild },
+      ],
+      view: isRoot
         ? []
         : [
             {
@@ -650,47 +652,47 @@
               shortcut: "ダブルクリック",
               icon: MENU_ICON.center,
             },
-          ]),
-      ...(protectedNode || isRoot
-        ? []
-        : [
-            {
-              title: isToday ? "今日から外す" : "今日に入れる",
-              action: isToday ? "unsetToday" : "setToday",
-              icon: MENU_ICON.today,
-            },
-            { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
-          ]),
-      {
-        title: "添付のフォルダを開く",
-        action: "attachmentsFolder",
-        icon: MENU_ICON.attachmentsFolder,
-      },
-      ...(node.parentCount > 1 && parentId
-        ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
-        : []),
-      ...(protectedNode || isRoot
-        ? []
-        : [
-            { type: "separator" },
-            {
-              title: "アーカイブ",
-              action: "archive",
-              disabled: archived,
-              icon: MENU_ICON.archive,
-              caution: true,
-            },
-            { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
-          ]),
-    ];
+          ],
+      place:
+        node.parentCount > 1 && parentId
+          ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
+          : [],
+      mark:
+        protectedNode || isRoot
+          ? []
+          : [
+              {
+                title: isToday ? "今日から外す" : "今日に入れる",
+                action: isToday ? "unsetToday" : "setToday",
+                icon: MENU_ICON.today,
+              },
+              { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
+            ],
+      open: [
+        {
+          title: "添付のフォルダを開く",
+          action: "attachmentsFolder",
+          icon: MENU_ICON.attachmentsFolder,
+        },
+      ],
+      remove:
+        protectedNode || isRoot
+          ? []
+          : [
+              {
+                title: "アーカイブ",
+                action: "archive",
+                disabled: archived,
+                icon: MENU_ICON.archive,
+                caution: true,
+              },
+              { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
+            ],
+    });
     menu = {
       node,
       parentId,
-      items: items.filter(
-        (item, index, list) =>
-          item.type !== "separator" ||
-          (index > 0 && index < list.length - 1 && list[index - 1].type !== "separator")
-      ),
+      items,
       // メニューの幅（約 14rem）が右に収まらなければ、ボタンの右端にそろえて左へ開く。
       position:
         rect.left + 224 > window.innerWidth
