@@ -149,10 +149,11 @@
   /* 一覧の日付は今年なら年を省く（12/12）。別の年（2025/12/12）がちょうど入る幅。 */
   --col-min-date: 5rem;
   --col-min-count: 3.75rem;
-  /* タグ列は中身が短いチップ 1〜2 個。3rem では「タグ」の見出ししか
-     読めず、6〜7 文字のタグ（design / release）が「+N」と並ぶと「de…」
-     に切れていた。チップ 1 個と件数が並んで読める幅を取る。 */
-  --col-min-tags: 4.5rem;
+  /* タグ列はチップ 1 個と「+N」。3rem では「タグ」の見出ししか読めず、
+     4.5rem でも字幅の広いフォント（Linux の DejaVu Sans など）では 6〜7 文字の
+     タグ（design / release）が「+N」に押されて「de…」に切れていた。
+     チップ 1 個と件数が、フォントによらず並んで読める幅を取る。 */
+  --col-min-tags: 6rem;
   --col-min-default: 6rem;
 
   /* Card body padding — overridable by density mode so we don't squash

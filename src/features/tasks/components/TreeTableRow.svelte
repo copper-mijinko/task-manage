@@ -439,10 +439,10 @@
   let guideLines = $derived(row.guideLines ?? []);
   let isLastSibling = $derived(row.isLastSibling ?? false);
   let rowTags = $derived(normalizeTagList(data.tags));
-  // 列幅は限られるので、読める大きさで出せる範囲だけ表示し、残りは「+N」で示す
-  // （全件はセルの title と詳細ペインで確認できる）。3 件以上あるときは
-  // 「+N」の幅を確保するため 1 件だけ出す。
-  let visibleRowTags = $derived(rowTags.slice(0, rowTags.length > 2 ? 1 : 2));
+  // 列幅は限られるので、1 件だけ出し、残りは「+N」で示す（全件はセルの title と
+  // 詳細ペインで確認できる）。以前は 2 件までは並べていたが、既定の列幅では
+  // フォントによって 2 件目に押されて短いタグ名まで「…」になっていた。
+  let visibleRowTags = $derived(rowTags.slice(0, 1));
   let hiddenRowTagCount = $derived(rowTags.length - visibleRowTags.length);
 
   // ノード名の三点リーダメニューで選ばれた操作を、行の操作として親へ渡す。
