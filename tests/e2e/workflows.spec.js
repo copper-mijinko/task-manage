@@ -52,12 +52,16 @@ test("quick capture adds to the Inbox from anywhere, the badge counts it, and th
   });
 });
 
-test("density and column choices survive a restart", async () => {
+test("density, row-number and column choices survive a restart", async () => {
   await run(createWorkspace(), async (app) => {
     let page = app.window;
+    // 行番号は既定で出さない。設定で出すと、再起動後も出る。
+    await expect(page.locator(".RowNumber")).toHaveCount(0);
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
     await page.getByRole("button", { name: "コンパクト", exact: true }).click();
+    await page.getByRole("switch", { name: "一覧の行番号" }).click();
     await page.keyboard.press("Escape");
+    await expect(page.locator(".RowNumber").first()).toHaveText("1");
     await columnSettings(page);
     const dialog = page.getByRole("dialog", { name: "列の設定" });
     await dialog.getByRole("checkbox", { name: "タグ", exact: true }).check();
@@ -74,6 +78,7 @@ test("density and column choices survive a restart", async () => {
       .toBe(true);
     await expect(page.getByRole("columnheader", { name: /タグ/ })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /開始日/ })).toHaveCount(0);
+    await expect(page.locator(".RowNumber").first()).toHaveText("1");
     await expect(row(page, "root/work/spec").getByRole("button", { name: /design/ })).toBeVisible();
   });
 });
@@ -393,7 +398,8 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer a one-c
 
     // Inbox の行には「移動…」のアイコンがある（メニューを開かなくてよい）。
     await page.getByRole("button", { name: "Inboxを開く" }).click();
-    await row(page, `inbox/${bobId}`).click();
+    // 行のまん中は（一覧が狭いと）ステータスの欄になるので、名前の欄を押して選ぶ。
+    await select(page, `inbox/${bobId}`);
     await row(page, `inbox/${bobId}`).getByRole("button", { name: "移動…" }).click();
     const dialog = page.getByRole("dialog", { name: "移動先を選ぶ" });
     await dialog.getByRole("textbox", { name: "移動先の親" }).fill("home");
@@ -402,7 +408,7 @@ test("sorting the Inbox: quick capture takes #tags and today, rows offer a one-c
     await expect.poll(() => childrenOf(app, "home")).toContain("Call Bob");
 
     // 次の項目では、いま使った置き場所が「最近の置き場所」に出て、押せばすぐ移る。
-    await row(page, "inbox/idea").click();
+    await select(page, "inbox/idea");
     await row(page, "inbox/idea").getByRole("button", { name: "移動…" }).click();
     await dialog
       .getByRole("group", { name: "最近の置き場所" })
@@ -438,6 +444,9 @@ test("the map links and re-parents nodes by dragging from the line ends, with un
     await page.getByRole("radio", { name: "マップ" }).click();
     const map = page.getByRole("tree", { name: "俯瞰マップ" });
     await map.getByRole("button", { name: /^Workの子 \d+ 件を開く$/ }).click();
+    // 開いた子は見える所まで寄せる。離れたラベルどうしをつなぐので、全体を収めてから。
+    await expect(map.getByRole("button", { name: "Spec", exact: true })).toBeInViewport();
+    await page.getByRole("button", { name: "全体を収める", exact: true }).click();
     const label = (name) =>
       map.locator(".Node", { has: page.getByRole("button", { name, exact: true }) }).first();
     /** ラベルの線の端（出口・入口）から、別のラベルへドラッグする。 */
@@ -596,5 +605,112 @@ test("完全に削除 works for several selected rows at once, with a confirmati
     expect(Object.values(graphOf(app).nodes).some((node) => node.name === "Spec")).toBe(false);
     await page.getByRole("button", { name: "元に戻す" }).first().click();
     await expect.poll(() => childrenOf(app, "work")).toContain("Spec");
+  });
+});
+
+// 一覧をたたむボタンは置かない。一覧と詳細の間の分割線でたたむ（Home）・戻す（Enter）。
+test("the separator folds the list away to give the body the whole width, and brings it back", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const detail = page.getByRole("region", { name: "ノード詳細" });
+    await expect(detail.getByRole("button", { name: "一覧をたたむ", exact: true })).toHaveCount(0);
+    const separator = page.getByRole("separator", { name: "ツリーと詳細の幅を変更" });
+    const before = await detail.boundingBox();
+
+    await separator.focus();
+    await page.keyboard.press("Home");
+    await expect(row(page, "root/work/spec")).toBeHidden();
+    await expect.poll(async () => (await detail.boundingBox()).width).toBeGreaterThan(before.width);
+    // 属性と本文はそのまま使える。
+    await expect(detail.getByRole("button", { name: "ノード名を変更（Spec）" })).toBeVisible();
+
+    await separator.focus();
+    await page.keyboard.press("Enter");
+    await expect(row(page, "root/work/spec")).toBeVisible();
+  });
+});
+
+// 本文の上は題名だけ。属性・添付・つながりは右の欄で、詳細が広いとき（既定）は本文の
+// 横に並べ、狭いときは押したときだけ本文に重ねて出す（Esc でしまう）。
+test("the side panel sits beside the body when the detail is wide and overlays it when narrow", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const detail = page.getByRole("region", { name: "ノード詳細" });
+    const panel = detail.getByRole("complementary", { name: "属性", exact: true });
+    const toggle = detail.getByRole("button", { name: "属性の欄", exact: true });
+    const body = detail.getByLabel("本文", { exact: true });
+    await expect(detail.getByRole("tab")).toHaveCount(0);
+
+    // 既定の幅では、欄は本文の横に並んで見えている。
+    await expect(panel).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const [panelBox, bodyBox] = [await panel.boundingBox(), await body.boundingBox()];
+    expect(bodyBox.x + bodyBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+    await toggle.click();
+    await expect(panel).toBeHidden();
+    await toggle.click();
+    await expect(panel).toBeVisible();
+
+    // 一覧を広げて詳細を狭くすると、欄は押したときだけ本文に重ねて出す（本文の幅は変わらない）。
+    const separator = page.getByRole("separator", { name: "ツリーと詳細の幅を変更" });
+    await separator.focus();
+    for (let i = 0; i < 5; i += 1) await page.keyboard.press("ArrowRight");
+    await expect(panel).toBeHidden();
+    const bodyWidth = (await body.boundingBox()).width;
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("button", { name: "ステータス", exact: true })).toBeVisible();
+    expect((await body.boundingBox()).width).toBe(bodyWidth);
+    await panel.getByRole("button", { name: "ステータス", exact: true }).focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+// 本文にファイルを落とすと、添付にしたうえで、その場所にリンク（画像は画像）を書く。
+// 読んでいるとき（プレビュー）に落としたら本文の最後に足し、詳細全体の受け口と二重に添付しない。
+test("files dropped on the body become attachments and are linked in the body", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    const detail = page.getByRole("region", { name: "ノード詳細" });
+    const dropOn = (selector, files) =>
+      page.evaluate(
+        ({ selector, files }) => {
+          const target = document.querySelector(selector);
+          const box = target.getBoundingClientRect();
+          const transfer = new DataTransfer();
+          for (const { name, type, text } of files)
+            transfer.items.add(new File([text], name, { type }));
+          const init = {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: transfer,
+            clientX: box.left + 20,
+            clientY: box.top + 12,
+          };
+          target.dispatchEvent(new DragEvent("dragover", init));
+          target.dispatchEvent(new DragEvent("drop", init));
+        },
+        { selector, files }
+      );
+
+    await dropOn(".preview-mode", [{ name: "仕様 v2.pdf", type: "application/pdf", text: "%PDF" }]);
+    const link = detail.locator(".preview-mode a.asset-link", { hasText: "仕様 v2.pdf" });
+    await expect(link).toBeVisible();
+    await expect.poll(() => graphOf(app).nodes.spec.attachments?.length ?? 0).toBe(1);
+    const [attachment] = graphOf(app).nodes.spec.attachments;
+    expect(attachment.name).toBe("仕様 v2.pdf");
+    await expect
+      .poll(() =>
+        fs.readFileSync(path.join(app.workspacePath, "work", "spec", "_index.md"), "utf8")
+      )
+      .toContain(`[仕様 v2.pdf](<${attachment.relativePath}>)`);
+    expect(
+      fs.existsSync(path.join(app.workspacePath, "work", "spec", attachment.relativePath))
+    ).toBe(true);
   });
 });

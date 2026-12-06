@@ -10,9 +10,11 @@
 
 <script>
   import { getContext } from "svelte";
+  import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   const application = getContext(TREEGRID_APPLICATION);
-  import { date_time_format } from "@stores/preferences";
+  import { date_time_format, tree_row_numbers } from "@stores/preferences";
   import { formatDateValue } from "@lib/utils/datetime_shortcuts";
   const tree_data = application.tree;
 
@@ -250,6 +252,15 @@
     // 名前などを入力している欄からの Space・矢印キーは、その欄の文字の操作に使う
     // （行の選択・移動に取らない）。
     if (e.target !== e.currentTarget && isTextEntry(e.target)) return;
+    // 行の中のボタン（…・ステータス・日付）の Space は、そのボタンを押す（Enter と同じ）。
+    // 以前は行の選択に取られ、Space ではボタンが開かなかった。
+    if (
+      e.key === " " &&
+      e.target !== e.currentTarget &&
+      e.target instanceof Element &&
+      e.target.closest("button, a[href], select, [role='button']")
+    )
+      return;
     if (e.key === " ") {
       e.preventDefault();
       select(e);
@@ -428,10 +439,10 @@
   let guideLines = $derived(row.guideLines ?? []);
   let isLastSibling = $derived(row.isLastSibling ?? false);
   let rowTags = $derived(normalizeTagList(data.tags));
-  // 列幅は限られるので、読める大きさで出せる範囲だけ表示し、残りは「+N」で示す
-  // （全件はセルの title と詳細ペインで確認できる）。3 件以上あるときは
-  // 「+N」の幅を確保するため 1 件だけ出す。
-  let visibleRowTags = $derived(rowTags.slice(0, rowTags.length > 2 ? 1 : 2));
+  // 列幅は限られるので、1 件だけ出し、残りは「+N」で示す（全件はセルの title と
+  // 詳細ペインで確認できる）。以前は 2 件までは並べていたが、既定の列幅では
+  // フォントによって 2 件目に押されて短いタグ名まで「…」になっていた。
+  let visibleRowTags = $derived(rowTags.slice(0, 1));
   let hiddenRowTagCount = $derived(rowTags.length - visibleRowTags.length);
 
   // ノード名の三点リーダメニューで選ばれた操作を、行の操作として親へ渡す。
@@ -472,6 +483,10 @@
       setKnowledge: () => application.setKnowledge(id),
       unsetKnowledge: () => application.setKnowledge(null),
       openWindow: () => application.openDetail(id, data.name, path),
+      openAttachmentsFolder: () =>
+        void Promise.resolve(application.openAssetFolder(id)).catch((error) =>
+          showNotice(userErrorMessage(error))
+        ),
     };
     handlers[action]?.();
   }
@@ -530,7 +545,9 @@
       event.preventDefault();
     }}
   >
-    {#if lineNumber > 0}
+    <!-- 行番号は既定で出さない（全行に数字が並んでうるさかった）。設定の「行番号」で出せる。
+         この欄はホバー・選択でチェックボックスになる。 -->
+    {#if $tree_row_numbers && lineNumber > 0}
       <span class="RowNumber" aria-hidden="true" data-page-search-skip>{lineNumber}</span>
     {/if}
     {#if depth > 0}
@@ -744,6 +761,7 @@
       {:else if header.name == "start date"}
         <DateInput
           displayOnly={true}
+          short={true}
           tabIndex={cellTabIndex}
           is_dark={isDark}
           backgroundColor={"var(--backgroundColor)"}
@@ -758,6 +776,7 @@
       {:else if header.name == "due date"}
         <DateInput
           displayOnly={true}
+          short={true}
           tabIndex={cellTabIndex}
           is_dark={isDark}
           backgroundColor={"var(--backgroundColor)"}
@@ -921,10 +940,11 @@
     max-height: var(--tree-row-height, 36px);
     padding: 0;
     width: 100%;
-    /* 行の区切りだけを引く（セルの縦罫線は引かない）。薄くしすぎると行の
-       切れ目が読めないので、区切り線の標準色をそのまま使う。 */
-    border-bottom: 1px solid var(--border-muted);
-    --backgroundColor: var(--theme-color-Main-light);
+    /* 行の区切りだけを引く（セルの縦罫線は引かない）。標準色のままだと罫線が
+       文字より目立って表がうるさく見えたので少し弱める。消すと行の切れ目が
+       読めなくなるので、線そのものは残す。 */
+    border-bottom: 1px solid color-mix(in srgb, var(--border-muted) 60%, transparent);
+    --backgroundColor: var(--canvas-default);
   }
   .TableRow.NoEnter {
     animation: none;
@@ -989,7 +1009,7 @@
     --backgroundColor: color-mix(
       in srgb,
       var(--theme-color-Primary-main) 6%,
-      var(--theme-color-Main-light)
+      var(--canvas-default)
     );
   }
   .TableRow.Selected.EchoRow::after {
@@ -1024,15 +1044,6 @@
   .TableRow:not(:hover) :global(.quick-move-button) {
     display: none;
   }
-  .RowNumber {
-    font-size: var(--font-label-sm);
-    line-height: 1;
-    color: var(--theme-color-Sub-dark);
-    opacity: 0.55;
-    user-select: none;
-    pointer-events: none;
-    font-variant-numeric: tabular-nums;
-  }
   /* 当たり判定 (SC 2.5.8 の 24px) はこの label、グリフは .RowCheckbox が持つ。
      input 自体を 24px にすると、14px の本文や 32px の行に対して
      チェックボックスだけが不釣り合いに大きくなる。 */
@@ -1055,6 +1066,14 @@
     margin: 0;
     cursor: pointer;
     accent-color: var(--theme-color-Primary-dark);
+  }
+  .RowNumber {
+    font-size: var(--font-label-sm);
+    line-height: 1;
+    color: var(--fg-muted);
+    user-select: none;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
   }
   /* チェックボックスを持つ行で hover / 選択中のとき、番号を隠してチェックボックスを出す */
   .TableRow:hover .CheckboxCell.HasCheckbox .RowNumber,
@@ -1106,12 +1125,8 @@
      だけで、木の頂点がどこか一目で分からなかった。名前を太くし、下辺を
      はっきりさせて「ここから下がこのプロジェクト」と読めるようにする。
      色は足さない（色は期限の緊急度に予約してある）。 */
+  /* 塗りの帯は付けない（太字で足りる。帯が一覧の上に余計な面を作っていた）。 */
   .TableRow.RootRow {
-    --backgroundColor: color-mix(
-      in srgb,
-      var(--theme-color-Sub-main) 5%,
-      var(--theme-color-Main-light)
-    );
     border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 22%, transparent);
   }
   .TableRow.RootRow :global(.highlight-display),
@@ -1155,6 +1170,12 @@
     width: 0.85em;
     height: 0.85em;
     flex-shrink: 0;
+  }
+  /* 空の値の「—」は、ホバー中・選択中の行だけに出す（押せば入れられる場所の目印）。
+     全行に並ぶと表がダッシュで埋まって読みにくかった。 */
+  .TableRow:not(:hover):not(.Selected):not(:focus-within) :global(.Dash),
+  .TableRow:not(:hover):not(.Selected):not(:focus-within) .CountEmpty {
+    color: transparent;
   }
   .CountEmpty {
     color: var(--empty-dash);
@@ -1281,6 +1302,8 @@
   /* Indent line — stretched to fill the full row height (including cell padding
      and the row's bottom border) so adjacent rows show one continuous vertical line */
   .TreeLine {
+    /* 木の線は、どの親にぶら下がっているかが追える最低限の濃さ（罫線や文字より弱く）。 */
+    --tree-guide-color: color-mix(in srgb, var(--fg-muted) 22%, transparent);
     position: relative;
     display: inline-block;
     align-self: stretch;
@@ -1304,7 +1327,7 @@
     left: 50%;
     top: 0;
     bottom: 0;
-    border-left: 1px solid color-mix(in srgb, var(--fg-muted) 42%, transparent);
+    border-left: 1px solid var(--tree-guide-color);
   }
   /* 末っ子は「└」。中央で閉じて、下に線を垂らさない。 */
   .TreeLine.GuideEnd::before {
@@ -1323,7 +1346,7 @@
     /* 縦線（枠の中心）から、次の段のトグルが始まる枠の右端までを結ぶ。 */
     left: 50%;
     width: 50%;
-    border-top: 1px solid color-mix(in srgb, var(--fg-muted) 42%, transparent);
+    border-top: 1px solid var(--tree-guide-color);
     pointer-events: none;
   }
 

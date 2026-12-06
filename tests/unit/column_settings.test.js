@@ -25,9 +25,10 @@ describe("column_settings store", () => {
     const settings = get(column_settings);
     expect(settings.find((s) => s.id === "name").visible).toBe(true);
     expect(settings.find((s) => s.id === "status").visible).toBe(true);
-    expect(settings.find((s) => s.id === "start date").visible).toBe(true);
     expect(settings.find((s) => s.id === "due date").visible).toBe(true);
-    expect(settings.find((s) => s.id === "attachments").visible).toBe(true);
+    // 開始日・添付数は既定で隠す（一覧を細く保つ。詳細の右の欄で見える）。
+    expect(settings.find((s) => s.id === "start date").visible).toBe(false);
+    expect(settings.find((s) => s.id === "attachments").visible).toBe(false);
   });
 
   test("name column is always first by default", () => {
@@ -109,8 +110,9 @@ describe("column_settings store", () => {
 
     const settings = get(column_settings);
     expect(settings.find((s) => s.id === "status").visible).toBe(false);
-    expect(settings.find((s) => s.id === "start date").visible).toBe(true);
-    expect(settings.find((s) => s.id === "attachments").visible).toBe(true);
+    // 保存に無い列は既定のまま足される。
+    expect(settings.find((s) => s.id === "start date").visible).toBe(false);
+    expect(settings.find((s) => s.id === "attachments").visible).toBe(false);
   });
 
   test("init preserves saved column ordering", async () => {
@@ -189,9 +191,7 @@ describe("column_settings store", () => {
     expect(DEFAULT_COLUMN_SETTINGS.filter((column) => column.visible).map((c) => c.id)).toEqual([
       "name",
       "status",
-      "start date",
       "due date",
-      "attachments",
     ]);
   });
 });

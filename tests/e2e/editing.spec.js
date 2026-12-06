@@ -13,7 +13,8 @@ import {
   saved,
   select,
   visibleRows,
-  overview,
+  links,
+  hideInspector,
 } from "./support.js";
 
 /** 名前入力中のノード名を確定する（追加直後は名前の入力になる）。 */
@@ -151,7 +152,7 @@ test("detail pane: name, status, dates, tags and body edits save, reject an inve
   await run(createWorkspace(), async (app) => {
     let page = app.window;
     await select(page, "root/work/spec");
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     const detail = page.getByRole("region", { name: "ノード詳細" });
 
@@ -188,10 +189,11 @@ test("detail pane: name, status, dates, tags and body edits save, reject an inve
     // ツリーの行にも同じ値が出る。
     const specRow = row(page, "root/work/spec");
     await expect(specRow.getByRole("textbox", { name: "Spec v2のノード名" })).toBeVisible();
-    // 一覧の日付は設定の書式（既定は 2026/10/12）で出る。
-    await expect(specRow.getByRole("button", { name: "Spec v2の期限日" })).toHaveText("2026/10/12");
-
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
+    // 一覧の日付は設定の書式（既定は 2026/10/12）で、今年なら年を省く（10/12）。
+    await expect(specRow.getByRole("button", { name: "Spec v2の期限日" })).toHaveText(
+      new Date().getFullYear() === 2026 ? "10/12" : "2026/10/12"
+    );
+    await hideInspector(page);
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page.locator(".cm-content").fill("# Spec\n\nsecond draft");
@@ -326,7 +328,7 @@ test("detail edit mode stays on across rows; archive needs no confirmation and i
     const page = app.window;
     const detail = page.getByRole("region", { name: "ノード詳細" });
     await select(page, "root/work/spec");
-    await overview(detail);
+    await links(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await expect(detail.getByRole("textbox", { name: "ノード名", exact: true })).toHaveValue(
       "Spec"
@@ -431,17 +433,12 @@ test("a Quill body stays in edit mode when another node is selected", async () =
     const page = app.window;
     const bodyToolbar = page.locator("section.node-detail .body-toolbar");
     await select(page, "root/a");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await bodyToolbar.getByRole("button", { name: "編集", exact: true }).click();
     await expect(
       bodyToolbar.getByRole("button", { name: "プレビュー", exact: true })
     ).toBeVisible();
     // 別のノードへ移っても、本文は編集できるまま。
     await select(page, "root/b");
-    await expect(page.getByRole("tab", { name: "本文", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    );
     await expect(
       bodyToolbar.getByRole("button", { name: "プレビュー", exact: true })
     ).toBeVisible();
@@ -513,7 +510,6 @@ test("the Markdown toolbar overflows into ⋯ when narrow, and Esc closes only t
   await run(createWorkspace(), async (app) => {
     const page = app.window;
     await select(page, "root/work/spec");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     const toolbar = page.locator("section.node-detail .edit-bar .toolbar");

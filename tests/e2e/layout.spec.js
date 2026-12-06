@@ -12,8 +12,10 @@ import {
   row,
   run,
   select,
-  overview,
+  links,
   columnSettings,
+  inspector,
+  hideInspector,
 } from "./support.js";
 
 /** 長い名前・多親・タグの多いノードを足した、崩れが出やすいワークスペース。 */
@@ -62,24 +64,26 @@ async function walkMainScreens(page, check, suffix) {
   await check(`一覧${suffix}`);
 
   await select(page, "root/work/long");
-  await overview(page);
+  await links(page);
   await check(`詳細・概要${suffix}`);
   const detail = page.getByRole("region", { name: "ノード詳細" });
   await detail.getByRole("button", { name: "編集", exact: true }).click();
   await check(`詳細・編集${suffix}`);
   await detail.getByRole("button", { name: "編集終了", exact: true }).click();
-  await page.getByRole("tab", { name: /^添付/ }).click();
+  await inspector(page);
   await check(`詳細・添付${suffix}`);
-  await page.getByRole("tab", { name: "本文", exact: true }).click();
+  await hideInspector(page);
   await check(`詳細・本文${suffix}`);
   await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
   await check(`本文・表示モード選択${suffix}`);
   await page.getByRole("option", { name: "編集", exact: true }).click();
   await check(`本文・編集${suffix}`);
-  await page.getByRole("tab", { name: "概要", exact: true }).click();
+  await inspector(page);
 
   await select(page, "root/work/shared");
   await check(`詳細・多親${suffix}`);
+  // ダイアログの下では画面が操作できない（inert）ので重なりを見分けられない。重ねた欄はしまう。
+  await hideInspector(page);
 
   await row(page, "root/work/spec").getByRole("button", { name: "ノード操作を開く" }).click();
   await check(`行メニュー${suffix}`);
@@ -261,7 +265,7 @@ test("the layout audit itself detects overlap, clipping, hidden controls and off
     // 実際に起きた崩れ（所属する場所で名前とチップが同じ列に重なる）を
     // 再現すると、それも拾えること。
     await select(page, "root/work/spec");
-    await overview(page);
+    await links(page);
     await page.addStyleTag({
       content: ".parent-location .parent-link { grid-column: 2 !important; }",
     });
@@ -288,7 +292,7 @@ test("less common states stay clean: inherited dates, archived rows, relation ed
     await check("受け継いだ期限");
 
     // 所属先の追加パネル。
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "所属先を追加" }).click();
     await check("所属先の追加");
     await page.keyboard.press("Escape");
@@ -314,6 +318,7 @@ test("less common states stay clean: inherited dates, archived rows, relation ed
     // 入力を受け付けなかったときの表示。
     await select(page, "root/work/build");
     const detail = page.getByRole("region", { name: "ノード詳細" });
+    await inspector(page);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByLabel("期限日", { exact: true }).fill("2026-09-01");
     await expect(page.getByRole("alert")).toContainText("開始日が期限日より後");

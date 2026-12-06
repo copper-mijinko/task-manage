@@ -166,13 +166,21 @@
   };
 
   const positionResizers = (paneSizes) => {
-    const rootSize = split_pane_root.getBoundingClientRect()[primaryDimension];
+    const rootRect = split_pane_root.getBoundingClientRect();
+    const rootSize = rootRect[primaryDimension];
+    const rootStart = isVertical ? rootRect.top : rootRect.left;
     let offset = 0;
     resizers.forEach((resizer, index) => {
       offset += paneSizes[index];
       // Keep the full 5px hit target inside the root even when the end pane
       // is collapsed to zero at the far edge.
-      const position = Math.max(0, Math.min(rootSize - 5, offset - 3));
+      // 横並び: つかむ範囲（12px、CSS の margin で 3px 左へずらす）の中心を、境目を画面の
+      // 画素に丸めた位置に置く。両隣のカードの縁は画素に丸めて描かれるので、カードの間の
+      // 溝の中心もそこになる。中心が画素の途中だと、つまみ（2px）や線がどちらかへ
+      // 1 画素寄って見えた。
+      const position = isVertical
+        ? Math.max(0, Math.min(rootSize - 5, offset - 2.5))
+        : Math.max(0, Math.min(rootSize - 5, Math.round(rootStart + offset) - rootStart - 3));
       resizer.style[isVertical ? "top" : "left"] = `${position}px`;
       const valueNow = rootSize > 0 ? Math.round((offset / rootSize) * 100) : 0;
       resizer.setAttribute("aria-valuemin", "0");
@@ -420,6 +428,12 @@
       let resizerOffset = 0;
 
       const mouseDownHandler = function (e) {
+        if (e.button !== 0) return;
+        // 区切り線の下には一覧の行（ドラッグできる）が潜っている。既定の動きを止めないと、
+        // 動かしたときに行のドラッグや文字の選択が始まり、mouseup が届かずに区切り線が
+        // 掴んだままになっていた。キーボードで続けて操作できるよう、フォーカスは自分で移す。
+        e.preventDefault();
+        resizer.focus({ preventScroll: true });
         let cssText = document.body.style.cssText;
         document.body.style.cssText = cssText + `cursor: ${primaryCursor} !important;`;
 
@@ -671,12 +685,13 @@
     top: 0;
     bottom: 0;
     height: 100%;
-    /* つかめる幅を 5px から 11px へ。left は JS が算出するので、負の margin で
+    /* つかめる幅を 5px から 12px へ。left は JS が算出するので、負の margin で
        見た目の位置を保ったまま当たり判定だけ左右へ広げる（::before / ::after
        の left も合わせてずらす）。
        SC 2.5.8 の 24px には届かないが、分割線の当たり判定を 24px にすると
-       両隣のペーンのクリックを食うため、ここは意図的に 11px で止めている。 */
-    width: 11px;
+       両隣のペーンのクリックを食うため、ここは意図的に 12px で止めている。
+       幅を偶数にして、中心（6px）を画素の境に置く（つまみ・強調の線を左右対称にする）。 */
+    width: 12px;
     margin-left: -3px;
     cursor: col-resize;
     user-select: none;
@@ -696,12 +711,12 @@
     content: "";
     position: absolute;
     top: 0;
-    left: 4px;
-    width: 3px;
+    left: 6px;
+    width: 1px;
     height: 100%;
-    /* ふだんは線を引かない（ペインのあいだの隙間で区切りは分かる）。つまみの点だけ
-       薄く出し、ホバー・ドラッグ中に強調の色の線を出す。 */
-    background-color: transparent;
+    /* コンパクト（全面に並べる）はふだん細い線で区切る。標準はカードの溝で分かるので
+       線を引かない（--pane-divider）。ホバー・ドラッグ中は強調の色の太い線にする。 */
+    background-color: var(--pane-divider, var(--border-muted));
     border-radius: 1.5px;
     opacity: 0.85;
     transition:
@@ -710,22 +725,22 @@
       opacity 0.15s ease;
   }
   .SplitPaneRoot.Vertical > :global(.Resizer::before) {
-    top: 4px;
+    top: 5px;
     left: 0;
     width: 100%;
-    height: 3px;
+    height: 1px;
   }
   /* Grip dots — make the resizer easier to spot at a glance */
   .SplitPaneRoot > :global(.Resizer::after) {
     content: "";
     position: absolute;
     top: 50%;
-    left: 4px;
-    width: 3px;
+    left: 5px;
+    width: 2px;
     height: 1.125rem;
     transform: translateY(-50%);
     background-image: radial-gradient(circle, var(--border-default) 1px, transparent 1.2px);
-    background-size: 3px 4px;
+    background-size: 2px 4px;
     background-repeat: repeat-y;
     opacity: 0.9;
     pointer-events: none;
@@ -746,8 +761,9 @@
   }
   .SplitPaneRoot > :global(.HandlingResizer::before),
   .SplitPaneRoot > :global(.Resizer:hover::before) {
-    width: 5px;
-    left: 0;
+    /* 境目を中心に左右 2px ずつ（以前は左に寄っていた）。 */
+    width: 4px;
+    left: 4px;
     background-color: var(--theme-color-Primary-main);
     opacity: 1;
   }

@@ -15,7 +15,7 @@ import {
   run,
   saved,
   select,
-  overview,
+  links,
 } from "./support.js";
 
 /** 表示上の「値なし」をそろえる（行は「—」、詳細は「未設定」）。 */
@@ -23,7 +23,10 @@ const blank = (text) => {
   const value = (text ?? "").replace("↳", "").trim();
   if (value === "—" || value === "未設定") return "";
   // 日付は設定の書式（既定は 2026/10/10）で出る。ファイルの値（ISO）と比べられるようにそろえる。
-  return value.replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3");
+  // 一覧の今年の日付は年を省く（10/10）。
+  return value
+    .replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3")
+    .replace(/^(\d{2})\/(\d{2})$/, `${new Date().getFullYear()}-$1-$2`);
 };
 
 /** ツリーの行に出ている値。 */
@@ -33,7 +36,10 @@ function rowView(page, path) {
     return {
       name: element.querySelector('input[type="text"]')?.value ?? "",
       status: text(".s-label"),
-      start: text('[aria-label$="の開始日"]'),
+      // 開始日の列は既定で隠れている。出ていないときは null（比べない）。
+      start: element.querySelector('[aria-label$="の開始日"]')
+        ? text('[aria-label$="の開始日"]')
+        : null,
       due: text('[aria-label$="の期限日"]'),
     };
   });
@@ -49,9 +55,11 @@ function detailView(page) {
       const value = field.querySelector(".detail-value, .s-label, .DateValue");
       fields[label] = value?.textContent ?? "";
     }
+    // 名前は題名（h2）そのもの。押すとその場で直せる（名前の欄を別に置かない）。
+    const title = element.querySelector("h2")?.textContent.trim() ?? "";
     return {
-      title: element.querySelector("h2")?.textContent.trim() ?? "",
-      name: fields["ノード名"],
+      title,
+      name: title,
       status: fields["ステータス"],
       start: fields["開始日"],
       due: fields["期限日"],
@@ -74,7 +82,12 @@ async function expectAgreement(app, path, expected) {
   await expect
     .poll(async () => {
       const r = await rowView(page, path);
-      return { name: r.name, status: blank(r.status), start: blank(r.start), due: blank(r.due) };
+      return {
+        name: r.name,
+        status: blank(r.status),
+        start: r.start === null ? expected.start : blank(r.start),
+        due: blank(r.due),
+      };
     })
     .toEqual({
       name: expected.name,
@@ -144,7 +157,7 @@ test("tree row, detail pane, Gantt, sidebar and file agree through edits, undo a
     await page.getByRole("option", { name: "進行中", exact: true }).click();
     // 詳細で開始日を入れる → 行とガント（期限だけ → 期間）が追従する。
     const detail = page.getByRole("region", { name: "ノード詳細" });
-    await overview(detail);
+    await links(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByLabel("開始日", { exact: true }).fill("2026-10-02");
     await expect.poll(() => graphOf(app).nodes.spec.startDate).toBe("2026-10-02");
@@ -344,17 +357,18 @@ test("a node shown under two parents, the Inbox badge and the detail window stay
     await page.getByRole("menuitem", { name: "別のウィンドウで開く", exact: true }).click();
     const detailWindow = await opened;
     const other = detailWindow.getByRole("region", { name: "ノード詳細" });
-    await overview(other);
+    await links(other);
     await other.getByRole("button", { name: "編集", exact: true }).click();
     await other.getByRole("textbox", { name: "ノード名", exact: true }).fill("Shared 2");
     await other.getByRole("textbox", { name: "ノード名", exact: true }).blur();
     await expect.poll(async () => (await rowView(page, "root/work/shared")).name).toBe("Shared 2");
     await expect.poll(async () => (await rowView(page, "root/home/shared")).name).toBe("Shared 2");
     await expect.poll(async () => (await detailView(page)).title).toBe("Shared 2");
-    // 別ウィンドウの見出しは、開いた行（Home の下）の経路を出す。
+    // 別ウィンドウの見出しは、開いた行（Home の下）の経路を出す（編集中は見出しが
+    // 名前の入力欄になるので、編集を終えてから見る）。
+    await other.getByRole("button", { name: "編集終了", exact: true }).click();
     await expect(other.locator("h2")).toHaveText("Workspace / Home / Shared 2");
     // 本体で変えた状態は、別ウィンドウの詳細にも同じ名前で出る。
-    await other.getByRole("button", { name: "編集終了", exact: true }).click();
     await row(page, "root/work/shared")
       .getByRole("button", { name: "Shared 2のステータス" })
       .click();
@@ -378,7 +392,7 @@ test("the parent list in the detail pane lays out name, current-path chip and me
   await run(createWorkspace(), async (app) => {
     const page = app.window;
     await select(page, "root/work/spec");
-    await overview(page);
+    await links(page);
     const location = page
       .getByRole("region", { name: "所属する場所" })
       .locator(".parent-location")

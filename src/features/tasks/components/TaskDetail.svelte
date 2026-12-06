@@ -11,6 +11,8 @@
     selected_id,
     selected_type,
     table_selected_id,
+    listCollapsed,
+    detailInspectorOpen,
   } from "@stores/ui";
   import { tag_index } from "@features/memos/stores/tags";
   import { theme } from "@stores/theme";
@@ -20,6 +22,8 @@
   import Dialog from "@lib/primitives/Dialog.svelte";
   import Modal from "@lib/primitives/Modal.svelte";
   import TaskMenu from "./TaskMenu.svelte";
+  import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import { nodeMenu } from "@features/tasks/utils/node_menu";
   import StatusSelect from "@features/tasks/components/StatusSelect.svelte";
   import TaskAttachments from "@features/tasks/components/TaskAttachments.svelte";
   import DateInput from "@lib/primitives/DateInput.svelte";
@@ -36,6 +40,7 @@
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { date_time_format } from "@stores/preferences";
   import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
   import { parentIdsOf } from "@lib/utils/parent_links";
   import {
     convertMemoContent,
@@ -55,10 +60,11 @@
    * @typedef {Object} Props
    * @property {string} [titleOverride]
    * @property {boolean} [showOpenWindowAction]
+   * @property {boolean} [showListToggle] 一覧をたたむ切り替えを出す（本体の詳細ペインだけ）
    */
 
   /** @type {Props} */
-  let { titleOverride = "", showOpenWindowAction = true } = $props();
+  let { titleOverride = "", showOpenWindowAction = true, showListToggle = true } = $props();
 
   let relationTarget = $state("");
   let copyMode = $state("node");
@@ -84,9 +90,35 @@
 
   const detailDateStyle =
     "border: 0; padding: 0 var(--sp7) 0 var(--sp2); font-size: 0.75rem; background-color: transparent;";
-  // 既定は本文。ノードを選ぶ目的の多くは中身を読む・書くことで、概要（状態・日付）は
-  // 一覧の列でも見える。以前は既定が概要で、書くたびに「本文」タブへ切り替えていた。
-  let activeTab = $state("body");
+  // 本文の上には題名だけを置き、属性・記録・添付・つながりは右の欄に出す（タブは無い）。
+  // 詳細が狭いときは欄を本文に重ねて出すので、押したときだけ出す（広いときの出し入れは覚える）。
+  detailInspectorOpen.load();
+  const INSPECTOR_BESIDE_MIN = 704;
+  let detailMainWidth = $state(0);
+  let inspectorNarrow = $derived(detailMainWidth > 0 && detailMainWidth < INSPECTOR_BESIDE_MIN);
+  let inspectorOverlay = $state(false);
+  let inspectorShown = $derived(inspectorNarrow ? inspectorOverlay : $detailInspectorOpen);
+  function toggleInspector() {
+    if (inspectorNarrow) inspectorOverlay = !inspectorOverlay;
+    else detailInspectorOpen.set(!$detailInspectorOpen);
+  }
+  /** 本文に重ねて出しているときは Esc でしまう。 */
+  function closeOnEscape(element) {
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape" || !inspectorNarrow || event.defaultPrevented) return;
+      // 欄をしまうだけ（選択を外すなど、画面の Esc には渡さない）。フォーカスはボタンへ戻す。
+      event.preventDefault();
+      event.stopPropagation();
+      inspectorOverlay = false;
+      element.closest(".node-detail")?.querySelector('[aria-label="属性の欄"]')?.focus();
+    };
+    element.addEventListener("keydown", onKeyDown);
+    return { destroy: () => element.removeEventListener("keydown", onKeyDown) };
+  }
+  function showInspector() {
+    if (inspectorNarrow) inspectorOverlay = true;
+    else detailInspectorOpen.set(true);
+  }
   let editingProperties = $state(false);
   let editingBody = $state(false);
   let bodyVisited = $state(true);
@@ -107,6 +139,10 @@
     else if (item.action === "setToday") application.setToday([node.id], true);
     else if (item.action === "unsetToday") application.setToday([node.id], false);
     else if (item.action === "window") openTaskDetailInWindow();
+    else if (item.action === "attachmentsFolder")
+      void Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
+        showNotice(userErrorMessage(error))
+      );
     else if (item.action === "format")
       requestBodyFormat(bodyFormat === "markdown" ? "quill" : "markdown");
   }
@@ -138,18 +174,6 @@
   function closeDetailMenu() {
     detailMenu = false;
     detailTrigger?.focus();
-  }
-  async function changeTab(tab) {
-    flushNameChange();
-    if ((await memoEditor?.flush()) === false) return;
-    // タブ内の編集状態は、タブを移ったら閉じる。
-    if (tab !== activeTab) {
-      editingProperties = false;
-      editingBody = false;
-      editingField = null;
-    }
-    activeTab = tab;
-    if (tab === "body") bodyVisited = true;
   }
   async function toggleBodyEditing() {
     if ((await memoEditor?.flush()) === false) return;
@@ -317,8 +341,11 @@
    */
   let editingField = $state(null);
   let fieldEditor = $state();
+  /** 題名を直し始めたときの名前。Esc で取り消すときに戻す。 */
+  let nameBeforeEdit = "";
   async function editField(field) {
     if (isArchived) return;
+    if (field === "name") nameBeforeEdit = name;
     editingField = field;
     await tick();
     const target = fieldEditor?.matches?.("input")
@@ -327,8 +354,24 @@
     target?.focus();
     if (field === "name") target?.select?.();
   }
+  /** @type {HTMLButtonElement | undefined} */
+  let titleButton = $state();
+  /** @type {HTMLButtonElement | undefined} */
+  let tagsButton = $state();
   function finishFieldEdit() {
     flushNameChange();
+    editingField = null;
+  }
+  /**
+   * Esc で欄の編集を取り消す（一覧で名前を直すときの Esc と同じ）。題名は打つそばから
+   * 保存しているので、直し始めたときの名前に戻す。以前は Esc でも打った内容が残った。
+   */
+  function cancelFieldEdit() {
+    if (editingField === "name") {
+      changeDataDebounce.cancel();
+      const live = getLiveNode()?.data?.name ?? "";
+      if (live !== nameBeforeEdit) changeTaskField("name", nameBeforeEdit);
+    }
     editingField = null;
   }
   /** 欄の外へフォーカスが出たら、その欄の編集を終える。 */
@@ -420,6 +463,10 @@
   }
   let attachments = $derived(node ? (node.data["attachments"] ?? []) : []);
   let attachmentsField = $state();
+  /** 本文に落としたファイルを添付にする。足した添付を返し、本文がそこへリンクを書く。 */
+  async function attachDroppedToBody(files) {
+    return (await attachmentsField?.attach(files)) ?? [];
+  }
   let fileDragOver = $state(false);
   /**
    * 詳細ペインのどこにファイルを落としても添付にする。以前は「添付」タブの欄の中
@@ -451,10 +498,10 @@
       if (!accepts(event)) return;
       event.preventDefault();
       const count = await attachmentsField?.addFiles(event.dataTransfer.files);
-      if (count > 0 && activeTab !== "attachments")
+      if (count > 0 && !inspectorShown)
         showNotice(`${count} 件を添付しました`, {
           actionLabel: "添付を見る",
-          action: () => changeTab("attachments"),
+          action: showInspector,
         });
     };
     element.addEventListener("dragover", onDragOver);
@@ -510,63 +557,97 @@
               ? "すでにナレッジにあります"
               : ""
   );
-  let detailMenuItems = $derived([
-    ...(node
-      ? [
-          {
-            title: "移動…",
-            action: "move",
-            disabled: isArchived || application.isProtected(node.id),
-            disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
-          },
-          { title: "別の場所にコピー…", action: "copy", disabled: isArchived },
-          ...(!application.isInbox(node.id)
-            ? [
-                {
-                  title: node.data["today"] ? "今日から外す" : "今日に入れる",
-                  action: node.data["today"] ? "unsetToday" : "setToday",
-                  disabled: isArchived,
-                  disabledReason: isArchived ? "アーカイブ済みです" : "",
-                },
-              ]
-            : []),
-          {
-            title: "ナレッジにも置く",
-            action: "knowledge",
-            disabled: isArchived || Boolean(knowledgeReason),
-            disabledReason: isArchived ? "アーカイブ済みです" : knowledgeReason,
-          },
-          ...(isArchived
-            ? [
-                {
-                  title: "復元",
-                  action: "restore",
-                  disabled: application.isProtected(node.id),
-                },
-              ]
-            : []),
-          {
-            title: isArchived ? "完全に削除" : "アーカイブ",
-            action: "danger",
-            danger: isArchived,
-            caution: !isArchived,
-            disabled: application.isProtected(node.id),
-            disabledReason: protectedReason,
-          },
-        ]
-      : []),
-    ...(showOpenWindowAction ? [{ title: "別のウィンドウで開く", action: "window" }] : []),
-    ...(activeTab === "body"
-      ? [
-          {
-            // 何から何へ変えるのかを名前で言う（「形式を変換」では読めなかった）。
-            title: `本文を ${bodyFormat === "markdown" ? "Quill" : "Markdown"} 形式に変換`,
-            action: "format",
-            disabled: isArchived,
-          },
-        ]
-      : []),
-  ]);
+  // まとまりと順番は node_menu.ts の決まり（行・マップの「…」と同じ）。
+  let detailMenuItems = $derived(
+    nodeMenu({
+      clipboard: node
+        ? [
+            {
+              title: "別の場所にコピー…",
+              action: "copy",
+              disabled: isArchived,
+              icon: MENU_ICON.copy,
+            },
+          ]
+        : [],
+      place: node
+        ? [
+            {
+              title: "移動…",
+              action: "move",
+              disabled: isArchived || application.isProtected(node.id),
+              disabledReason: protectedReason || (isArchived ? "アーカイブ済みです" : ""),
+              icon: MENU_ICON.moveTo,
+            },
+          ]
+        : [],
+      mark: node
+        ? [
+            ...(!application.isInbox(node.id)
+              ? [
+                  {
+                    title: node.data["today"] ? "今日から外す" : "今日に入れる",
+                    action: node.data["today"] ? "unsetToday" : "setToday",
+                    disabled: isArchived,
+                    disabledReason: isArchived ? "アーカイブ済みです" : "",
+                    icon: MENU_ICON.today,
+                  },
+                ]
+              : []),
+            {
+              title: "ナレッジにも置く",
+              action: "knowledge",
+              disabled: isArchived || Boolean(knowledgeReason),
+              disabledReason: isArchived ? "アーカイブ済みです" : knowledgeReason,
+              icon: MENU_ICON.knowledge,
+            },
+          ]
+        : [],
+      open: [
+        ...(showOpenWindowAction
+          ? [{ title: "別のウィンドウで開く", action: "window", icon: MENU_ICON.openWindow }]
+          : []),
+        {
+          title: "添付のフォルダを開く",
+          action: "attachmentsFolder",
+          icon: MENU_ICON.attachmentsFolder,
+        },
+      ],
+      format: [
+        {
+          // 何から何へ変えるのかを名前で言う（「形式を変換」では読めなかった）。
+          title: `本文を ${bodyFormat === "markdown" ? "Quill" : "Markdown"} 形式に変換`,
+          action: "format",
+          disabled: isArchived,
+          icon: MENU_ICON.convert,
+        },
+      ],
+      // 元に戻せない・しまう操作はいつも一番下（行・マップと同じ色分け）。
+      remove: node
+        ? [
+            ...(isArchived
+              ? [
+                  {
+                    title: "復元",
+                    action: "restore",
+                    disabled: application.isProtected(node.id),
+                    icon: MENU_ICON.restore,
+                  },
+                ]
+              : []),
+            {
+              title: isArchived ? "完全に削除" : "アーカイブ",
+              action: "danger",
+              danger: isArchived,
+              caution: !isArchived,
+              disabled: application.isProtected(node.id),
+              disabledReason: protectedReason,
+              icon: isArchived ? MENU_ICON.trash : MENU_ICON.archive,
+            },
+          ]
+        : [],
+    })
+  );
   let editContextKey = $derived(
     [$selected_type ?? "", $selected_id ?? "", $table_selected_id ?? ""].join(":")
   );
@@ -618,8 +699,62 @@
     use:detailFileDrop
   >
     <header class="detail-header">
-      <h2>{cardTitle}</h2>
+      <h2 class="detail-title">
+        {#if editingName}
+          <input
+            bind:this={fieldEditor}
+            class="detail-title-input"
+            type="text"
+            value={name}
+            aria-label="ノード名"
+            oninput={handleNameInput}
+            onblur={() => (editingProperties ? flushNameChange() : finishFieldEdit())}
+            onkeydown={(event) => {
+              if (editingProperties || event.isComposing) return;
+              if (event.key === "Enter" || event.key === "Escape") {
+                event.preventDefault();
+                if (event.key === "Escape") cancelFieldEdit();
+                else finishFieldEdit();
+                // 入力欄が消えるとフォーカスがページの外へ落ち、続けて押した Esc で選択まで
+                // 外れていた。題名のボタンへ戻す。
+                void tick().then(() => titleButton?.focus());
+              }
+            }}
+          />
+        {:else if isArchived}{cardTitle}
+        {:else}<button
+            bind:this={titleButton}
+            type="button"
+            class="detail-title-button"
+            aria-label={`ノード名を変更（${name || "未設定"}）`}
+            onclick={() => editField("name")}>{cardTitle || "未設定"}</button
+          >{/if}
+      </h2>
+      {#if isArchived}<span class="archived-chip" role="status">アーカイブ済み</span>{/if}
       <div class="task-detail-actions">
+        <!-- 右の欄（属性・記録・添付・つながり）を出す・しまう。 -->
+        <IconButton
+          variant="text"
+          normalColor="var(--fg-default)"
+          activeColor="var(--accent-fg)"
+          ariaLabel="属性の欄"
+          tooltipContent="属性"
+          ariaPressed={inspectorShown ? "true" : "false"}
+          style="margin:0; width:1.6875rem; height:1.6875rem;"
+          onclick={toggleInspector}
+          ><!-- 「詳しく」の印（丸に i）。窓の形の絵は「一覧をたたむ」などの画面の形の絵と
+               紛れた。 --><svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            ><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg
+          ></IconButton
+        >
+        <!-- 一覧をたたむボタンは置かない。一覧と詳細の間の分割線をドラッグしてたためる。 -->
         <IconButton
           variant="text"
           normalColor="var(--fg-default)"
@@ -647,118 +782,99 @@
       onaction={handleDetailMenuAction}
       onclose={closeDetailMenu}
     />
-    <div class="detail-tabs" role="tablist" aria-label="ノードの内容">
-      {#each [{ id: "overview", label: "概要" }, { id: "attachments", label: "添付 (" + attachments.length + ")" }, { id: "body", label: "本文" }] as tab}
-        <button
-          role="tab"
-          id={"detail-tab-" + tab.id}
-          aria-controls={"detail-panel-" + tab.id}
-          aria-selected={activeTab === tab.id}
-          tabindex={activeTab === tab.id ? 0 : -1}
-          onclick={() => changeTab(tab.id)}
-          onkeydown={(event) => {
-            const ids = ["overview", "attachments", "body"];
-            let index = ids.indexOf(activeTab);
-            if (event.key === "ArrowRight") index = (index + 1) % 3;
-            else if (event.key === "ArrowLeft") index = (index + 2) % 3;
-            else if (event.key === "Home") index = 0;
-            else if (event.key === "End") index = 2;
-            else return;
-            event.preventDefault();
-            event.stopPropagation();
-            void changeTab(ids[index]);
-            document.getElementById("detail-tab-" + ids[index])?.focus();
-          }}>{tab.label}</button
-        >
-      {/each}
-    </div>
     {#if extraSelectedCount > 0}
       <div class="multi-select-indicator" role="status" aria-live="polite">
         他 {extraSelectedCount} 件選択中
       </div>
     {/if}
-    <div class="task-detail-card-body">
-      <div
-        class="detail-pane"
-        role="tabpanel"
-        id="detail-panel-overview"
-        aria-labelledby="detail-tab-overview"
-        hidden={activeTab !== "overview"}
+    <div class="detail-main" bind:clientWidth={detailMainWidth}>
+      <div class="memo-pane" id="detail-panel-body" aria-label="本文">
+        <div class="body-container">
+          <!-- 形式の名前は例外（Quill）のときだけ出す。Markdown が普通なので、毎回
+             「Markdown」と出すと情報にならない。Quill のメモが残っているときに
+             見分けるための印。 -->
+          {#if bodyFormat !== "markdown"}
+            <div class="body-toolbar" data-page-search-skip>
+              <span class="body-label">Quill 形式</span>
+              <Button
+                variant="text"
+                normalColor="var(--fg-default)"
+                activeColor="var(--accent-fg)"
+                disabled={isArchived}
+                onclick={toggleBodyEditing}
+                content={editingBody ? "プレビュー" : "編集"}
+              />
+            </div>
+          {/if}
+          <!-- 手動の「今すぐ保存」は置かない。自動保存を謳う UI にフロッピーの
+               保存ボタンが併存すると「押さないと保存されないのでは」という疑いを
+               生む。下書きを失いうる操作（形式変換・削除・ページ遷移など）の前は
+             このコンポーネントが memoEditor.flush() を呼んでいる。 -->
+          <div class="body-editor">
+            {#if bodyVisited && bodyUnread}
+              <p class="body-loading" role="status">本文を読み込んでいます…</p>
+            {:else if bodyVisited}
+              {#key `${editContextKey}:${bodyFormat}`}
+                <Memo
+                  bind:this={memoEditor}
+                  freezeTarget={true}
+                  draftKey={`${application.workspacePath}:${node.id}`}
+                  saveImage={assetSaver(node.id)}
+                  resolveAsset={assetResolver(node.id)}
+                  openAsset={assetOpener(node.id)}
+                  attachFiles={isArchived ? undefined : attachDroppedToBody}
+                  saveMemo={bodySaveCallback(node)}
+                  content={nodeBody}
+                  readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}
+                  memoTitles={siblingNodeNames}
+                  {memoLinkOptions}
+                  {openMemoLink}
+                  currentMemoTitle={node?.data?.name ?? ""}
+                  format={bodyFormat}
+                />
+              {/key}
+            {/if}
+          </div>
+        </div>
+      </div>
+      <!-- 属性・記録・添付・つながり。本文の上には題名だけを置き、ここで見て直す。
+           詳細が広ければ本文の横に、狭ければ本文に重ねて出す。docs/design.md -->
+      <aside
+        class="detail-inspector"
+        class:overlay={inspectorNarrow}
+        aria-label="属性"
+        hidden={!inspectorShown}
+        use:closeOnEscape
       >
-        {#if isArchived}
-          <div class="archived-banner" role="status">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M3 7h18v3H3V7zM5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9M10 14h4"
+        <section class="inspector-section" aria-labelledby="inspector-props">
+          <div class="inspector-heading">
+            <h3 id="inspector-props">属性</h3>
+            <IconButton
+              variant="text"
+              normalColor="var(--fg-default)"
+              activeColor="var(--accent-fg)"
+              ariaLabel={editingProperties ? "編集終了" : "編集"}
+              tooltipContent={editingProperties ? "編集終了" : "編集"}
+              style="margin:0; width:1.6875rem; height:1.6875rem;"
+              disabled={isArchived}
+              onclick={async () => {
+                if ((await memoEditor?.flush()) === false) return;
+                flushNameChange();
+                editingProperties = !editingProperties;
+              }}
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
                 stroke="currentColor"
                 stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                fill="none"
-              />
-            </svg>
-            <span>このノードはアーカイブ済みです。編集するには復元してください。</span>
+                aria-hidden="true"
+                >{#if editingProperties}<path d="m5 12 4 4L19 6" />{:else}<path
+                    d="m15 4 5 5-11 11H4v-5L15 4Z M13 6l5 5"
+                  />{/if}</svg
+              ></IconButton
+            >
           </div>
-        {/if}
-        <div class="overview-actions">
-          <IconButton
-            variant="text"
-            normalColor="var(--fg-default)"
-            activeColor="var(--accent-fg)"
-            ariaLabel={editingProperties ? "編集終了" : "編集"}
-            tooltipContent={editingProperties ? "編集終了" : "編集"}
-            style="margin:0; width:1.6875rem; height:1.6875rem;"
-            disabled={isArchived}
-            onclick={async () => {
-              if ((await memoEditor?.flush()) === false) return;
-              flushNameChange();
-              editingProperties = !editingProperties;
-              activeTab = "overview";
-            }}
-            ><svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              aria-hidden="true"
-              >{#if editingProperties}<path d="m5 12 4 4L19 6" />{:else}<path
-                  d="m15 4 5 5-11 11H4v-5L15 4Z M13 6l5 5"
-                />{/if}</svg
-            ></IconButton
-          >
-        </div>
-        <div class="detail-container">
-          <div class="detail-fields">
-            <label class="detail-field">
-              <span class="detail-label">ノード名</span>
-              <div class="detail-control" class:reading={!editingName}>
-                {#if editingName}
-                  <input
-                    bind:this={fieldEditor}
-                    class="detail-input"
-                    type="text"
-                    value={name}
-                    aria-label="ノード名"
-                    oninput={handleNameInput}
-                    onblur={() => (editingProperties ? flushNameChange() : finishFieldEdit())}
-                    onkeydown={(event) => {
-                      if (editingProperties || event.isComposing) return;
-                      if (event.key === "Enter" || event.key === "Escape") {
-                        event.preventDefault();
-                        finishFieldEdit();
-                      }
-                    }}
-                  />
-                {:else if isArchived}<span class="detail-value">{name || "未設定"}</span>
-                {:else}<button
-                    type="button"
-                    class="detail-value detail-value-button"
-                    aria-label={`ノード名を変更（${name || "未設定"}）`}
-                    onclick={() => editField("name")}>{name || "未設定"}</button
-                  >{/if}
-              </div>
-            </label>
-
+          <div class="detail-fields" class:editing={editingProperties}>
             <label class="detail-field">
               <span class="detail-label">ステータス</span>
               <div
@@ -838,10 +954,23 @@
 
             <div class="detail-field detail-field-wide">
               <span class="detail-label" id="lbl-task-tags">タグ</span>
-              {#if editingTags}<div
+              {#if editingTags}
+                <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+                <div
                   class="detail-tags-editor"
+                  role="group"
+                  aria-labelledby="lbl-task-tags"
                   bind:this={fieldEditor}
                   onfocusout={(event) => !editingProperties && finishWhenFocusLeaves(event)}
+                  onkeydown={(event) => {
+                    // Esc: 打ちかけのタグは TagField が捨てる。ここで欄を閉じ、タグのボタンへ戻す
+                    // （狭いときに重ねた右の欄まで閉じない）。
+                    if (event.key !== "Escape" || editingProperties || event.isComposing) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelFieldEdit();
+                    void tick().then(() => tagsButton?.focus());
+                  }}
                 >
                   <TagField
                     tags={taskTags}
@@ -856,6 +985,7 @@
                       >{taskTags.join(" · ") || "未設定"}</span
                     >
                   {:else}<button
+                      bind:this={tagsButton}
                       type="button"
                       class="detail-value detail-value-button"
                       class:unset={!taskTags.length}
@@ -881,159 +1011,99 @@
                 >{/if}
             </p>
           {/if}
-          {#if !isProjectRoot}
-            <section class="parent-context" aria-label="所属する場所">
-              <h3>所属する場所</h3>
-              {#each currentParentIds as parentId}
-                <div class="parent-location">
-                  <button class="parent-link" onclick={() => visitParent(parentId)}
-                    >{nodeNameById[parentId] || parentId}</button
-                  >
-                  <small class="parent-path" title={parentId}
-                    >{nodePathById[parentId] || "ワークスペース内の所属先"}</small
-                  >
-                  {#if ($active_row_path || "").split("/").at(-2) === parentId}<span
-                      class="parent-chip">いま見ている場所</span
-                    >{/if}
-                  <IconButton
-                    variant="text"
-                    normalColor="var(--fg-default)"
-                    activeColor="var(--accent-fg)"
-                    style="margin:0; width:1.5rem; height:1.5rem;"
-                    ariaLabel={(nodeNameById[parentId] || parentId) + "の所属操作"}
-                    disabled={isArchived ||
-                      currentParentIds.length < 2 ||
-                      application.isProtected(node.id)}
-                    onclick={() => {
-                      relationTarget = parentId;
-                      parentEditing = true;
-                    }}
-                    ><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"
-                      ><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle
-                        cx="19"
-                        cy="12"
-                        r="1.5"
-                      /></svg
-                    ></IconButton
-                  >
-                  {#if parentEditing && relationTarget === parentId}
-                    <Button
-                      variant="text"
-                      normalColor="var(--fg-default)"
-                      activeColor="var(--accent-fg)"
-                      content="この所属を外す"
-                      disabled={isArchived || currentParentIds.length < 2}
-                      onclick={() => saveParents(currentParentIds.filter((id) => id !== parentId))}
-                    />
-                  {/if}
-                </div>
-              {/each}
-              {#if parentNotice}<p role="status">{parentNotice}</p>{/if}
-              {#if blockedParent}<Button
+        </section>
+        <section class="inspector-section" aria-label="添付">
+          <TaskAttachments
+            bind:this={attachmentsField}
+            {attachments}
+            readOnly={isArchived}
+            taskId={$table_selected_id ?? null}
+          />
+        </section>
+        {#if !isProjectRoot}
+          <section class="inspector-section parent-context" aria-label="所属する場所">
+            <h3>所属する場所</h3>
+            {#each currentParentIds as parentId}
+              <div class="parent-location">
+                <button class="parent-link" onclick={() => visitParent(parentId)}
+                  >{nodeNameById[parentId] || parentId}</button
+                >
+                <small class="parent-path" title={parentId}
+                  >{nodePathById[parentId] || "ワークスペース内の所属先"}</small
+                >
+                {#if ($active_row_path || "").split("/").at(-2) === parentId}<span
+                    class="parent-chip">いま見ている場所</span
+                  >{/if}
+                <IconButton
                   variant="text"
                   normalColor="var(--fg-default)"
                   activeColor="var(--accent-fg)"
-                  content="絞り込みを解除して表示"
-                  onclick={() => visitParent(blockedParent, true)}
-                />{/if}
-              <Button
+                  style="margin:0; width:1.5rem; height:1.5rem;"
+                  ariaLabel={(nodeNameById[parentId] || parentId) + "の所属操作"}
+                  disabled={isArchived ||
+                    currentParentIds.length < 2 ||
+                    application.isProtected(node.id)}
+                  onclick={() => {
+                    relationTarget = parentId;
+                    parentEditing = true;
+                  }}
+                  ><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"
+                    ><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle
+                      cx="19"
+                      cy="12"
+                      r="1.5"
+                    /></svg
+                  ></IconButton
+                >
+                {#if parentEditing && relationTarget === parentId}
+                  <Button
+                    variant="text"
+                    normalColor="var(--fg-default)"
+                    activeColor="var(--accent-fg)"
+                    content="この所属を外す"
+                    disabled={isArchived || currentParentIds.length < 2}
+                    onclick={() => saveParents(currentParentIds.filter((id) => id !== parentId))}
+                  />
+                {/if}
+              </div>
+            {/each}
+            {#if parentNotice}<p role="status">{parentNotice}</p>{/if}
+            {#if blockedParent}<Button
                 variant="text"
                 normalColor="var(--fg-default)"
                 activeColor="var(--accent-fg)"
-                content="所属先を追加"
+                content="絞り込みを解除して表示"
+                onclick={() => visitParent(blockedParent, true)}
+              />{/if}
+            <Button
+              variant="text"
+              normalColor="var(--fg-default)"
+              activeColor="var(--accent-fg)"
+              content="所属先を追加"
+              disabled={isArchived || application.isProtected(node.id)}
+              onclick={() => {
+                parentEditing = !parentEditing;
+                relationTarget = "";
+              }}
+            />
+            {#if parentEditing}
+              <ParentField
+                parentIds={currentParentIds}
+                candidates={parentCandidates}
+                nameById={nodeNameById}
                 disabled={isArchived || application.isProtected(node.id)}
-                onclick={() => {
-                  parentEditing = !parentEditing;
-                  relationTarget = "";
-                }}
+                onchange={(event) => saveParents(event.parentIds)}
               />
-              {#if parentEditing}
-                <ParentField
-                  parentIds={currentParentIds}
-                  candidates={parentCandidates}
-                  nameById={nodeNameById}
-                  disabled={isArchived || application.isProtected(node.id)}
-                  onchange={(event) => saveParents(event.parentIds)}
-                />
-              {/if}
-            </section>
-          {/if}
-          {#if activeTab === "overview"}
-            <!-- 全ノードの本文を読むので、概要を開いているときだけ（起動・選択のたびに読まない）。 -->
-            <Backlinks nodeId={node.id} rootId={linkRootId} />
-          {/if}
-        </div>
-      </div>
-
-      <div
-        class="attachment-pane"
-        role="tabpanel"
-        id="detail-panel-attachments"
-        aria-labelledby="detail-tab-attachments"
-        hidden={activeTab !== "attachments"}
-      >
-        <TaskAttachments
-          bind:this={attachmentsField}
-          {attachments}
-          readOnly={isArchived}
-          taskId={$table_selected_id ?? null}
-        />
-      </div>
-
-      <div
-        class="memo-pane"
-        role="tabpanel"
-        id="detail-panel-body"
-        aria-labelledby="detail-tab-body"
-        hidden={activeTab !== "body"}
-      >
-        <div class="body-container">
-          <!-- 形式の名前は例外（Quill）のときだけ出す。Markdown が普通なので、毎回
-               「Markdown」と出すと情報にならない。Quill のメモが残っているときに
-               見分けるための印。 -->
-          {#if bodyFormat !== "markdown"}
-            <div class="body-toolbar" data-page-search-skip>
-              <span class="body-label">Quill 形式</span>
-              <Button
-                variant="text"
-                normalColor="var(--fg-default)"
-                activeColor="var(--accent-fg)"
-                disabled={isArchived}
-                onclick={toggleBodyEditing}
-                content={editingBody ? "プレビュー" : "編集"}
-              />
-            </div>
-          {/if}
-          <!-- 手動の「今すぐ保存」は置かない。自動保存を謳う UI にフロッピーの
-                 保存ボタンが併存すると「押さないと保存されないのでは」という疑いを
-                 生む。下書きを失いうる操作（形式変換・削除・ページ遷移など）の前は
-               このコンポーネントが memoEditor.flush() を呼んでいる。 -->
-          <div class="body-editor">
-            {#if bodyVisited && bodyUnread}
-              <p class="body-loading" role="status">本文を読み込んでいます…</p>
-            {:else if bodyVisited}
-              {#key `${editContextKey}:${bodyFormat}`}
-                <Memo
-                  bind:this={memoEditor}
-                  freezeTarget={true}
-                  draftKey={`${application.workspacePath}:${node.id}`}
-                  saveImage={assetSaver(node.id)}
-                  resolveAsset={assetResolver(node.id)}
-                  openAsset={assetOpener(node.id)}
-                  saveMemo={bodySaveCallback(node)}
-                  content={nodeBody}
-                  readOnly={isArchived || (bodyFormat !== "markdown" && !editingBody)}
-                  memoTitles={siblingNodeNames}
-                  {memoLinkOptions}
-                  {openMemoLink}
-                  currentMemoTitle={node?.data?.name ?? ""}
-                  format={bodyFormat}
-                />
-              {/key}
             {/if}
-          </div>
-        </div>
-      </div>
+          </section>
+        {/if}
+        {#if inspectorShown}
+          <!-- 全ノードの本文を読むので、欄を出しているときだけ（しまっている間は読まない）。 -->
+          <section class="inspector-section" aria-label="リンク元">
+            <Backlinks nodeId={node.id} rootId={linkRootId} />
+          </section>
+        {/if}
+      </aside>
     </div>
   </section>
   <Dialog
@@ -1123,9 +1193,6 @@
 {/if}
 
 <style>
-  :global(.density-compact) .node-detail {
-    border-radius: 0;
-  }
   /* ファイルを持って詳細ペインの上に来たら、どこに落としても添付になることを示す。 */
   .node-detail.FileDragOver {
     outline: 2px dashed var(--accent-fg);
@@ -1147,8 +1214,6 @@
   }
   .node-detail {
     position: relative;
-    border-radius: var(--shape-lg);
-    box-shadow: var(--elevation-1);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -1157,106 +1222,123 @@
     width: 100%;
     background: var(--canvas-default);
     color: var(--fg-default);
+    border-radius: var(--pane-radius);
+    box-shadow: var(--pane-shadow);
   }
+  /* 題名の帯は一覧の帯と同じ高さで、下に区切りの線を引く（左右の帯がそろって見える）。 */
   .detail-header {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--sp3);
-    padding: var(--sp2) var(--sp3);
+    min-height: var(--pane-title-h);
+    padding: 0 var(--sp2) 0 var(--sp4);
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--border-muted);
   }
   .detail-header h2 {
     margin: 0;
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: var(--font-title-md);
-    font-weight: 600;
-  }
-  /* ファイルのタブ。帯ははっきり沈んだ面にし、選んだタブだけページと同じ面にして下の線を
-     切る（タブとページがひと続きに見える。つなぎ目の角も丸める）。選んだかどうかは、面の差・タブの縁取り・文字の
-     濃さと太さで示す（角丸の縁に強調の色は入れない）。 */
-  .detail-tabs {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--sp1);
-    padding: var(--sp1) var(--sp3) 0;
-    background: color-mix(in srgb, var(--canvas-default), var(--fg-default) 9%);
-    border-top: 1px solid var(--border-muted);
-    border-bottom: 1px solid var(--border-default);
-  }
-  .detail-tabs button {
-    position: relative;
-    font: inherit;
-    color: var(--fg-muted);
-    background: transparent;
-    border: 1px solid transparent;
-    border-bottom: 0;
-    border-radius: var(--shape-sm) var(--shape-sm) 0 0;
-    padding: var(--sp1) var(--sp3);
-    margin-bottom: -1px;
-    cursor: pointer;
-  }
-  .detail-tabs button:hover:not([aria-selected="true"]) {
-    color: var(--fg-default);
-    background: var(--hover-bg);
-  }
-  .detail-tabs button[aria-selected="true"] {
-    color: var(--fg-default);
-    background: var(--canvas-default);
-    border-color: var(--border-default);
-    /* 帯の下の線を、ページと同じ面で上書きしてつなぐ。 */
-    padding-bottom: calc(var(--sp1) + 1px);
+    font-size: 1.0625rem;
     font-weight: 700;
   }
-  /* タブとページのつなぎ目も角を丸くする（外へ広がる内側の丸み）。正方形の中に、外側の角を
-     中心にした円で「帯の面・縁の線・ページの面」を描く。位置は縁の内側から測るので、ちょうど -r で円の端がタブの縁の線に重なる。 */
-  .detail-tabs button[aria-selected="true"]::before,
-  .detail-tabs button[aria-selected="true"]::after {
-    --tab-curve: var(--shape-sm);
-    content: "";
-    position: absolute;
-    bottom: 0;
-    width: var(--tab-curve);
-    height: var(--tab-curve);
-    pointer-events: none;
+  /* 題名はそのまま押して直せる（名前の欄を別に置かない）。読むときは見出しの見た目。 */
+  .detail-title-button {
+    display: block;
+    width: 100%;
+    min-height: var(--tap-min);
+    margin: 0 0 0 calc(-1 * var(--sp1));
+    padding: 0 var(--sp1);
+    border: none;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: text;
   }
-  .detail-tabs button[aria-selected="true"]::before {
-    left: calc(-1 * var(--tab-curve));
-    background: radial-gradient(
-      circle at 0 0,
-      transparent calc(var(--tab-curve) - 1px),
-      var(--border-default) calc(var(--tab-curve) - 1px),
-      var(--border-default) var(--tab-curve),
-      var(--canvas-default) calc(var(--tab-curve) + 0.5px)
-    );
+  .detail-title-button:hover {
+    background-color: var(--hover-bg);
   }
-  .detail-tabs button[aria-selected="true"]::after {
-    right: calc(-1 * var(--tab-curve));
-    background: radial-gradient(
-      circle at 100% 0,
-      transparent calc(var(--tab-curve) - 1px),
-      var(--border-default) calc(var(--tab-curve) - 1px),
-      var(--border-default) var(--tab-curve),
-      var(--canvas-default) calc(var(--tab-curve) + 0.5px)
-    );
+  .detail-title-button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
   }
-  .detail-pane,
-  .attachment-pane {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
+  .detail-title-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--tap-min);
+    margin: 0 0 0 calc(-1 * var(--sp1));
+    padding: 0 var(--sp1);
+    border: 1px solid var(--border-default);
+    border-radius: var(--shape-xs);
+    background-color: var(--canvas-subtle);
+    color: var(--fg-default);
+    font: inherit;
   }
-  .detail-pane {
+  .detail-title-input:focus {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 0;
+  }
+  /* 本文と右の欄。本文の上には題名だけ。 */
+  .detail-main {
     position: relative;
-  }
-  .attachment-pane {
-    padding: var(--sp4);
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
   }
   .memo-pane {
     display: flex;
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
     overflow: hidden;
+  }
+  /* 右の欄。囲みや影は付けず、一段沈んだ面と細い線で本文と分ける。 */
+  .detail-inspector {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 17rem;
+    width: 17rem;
+    min-height: 0;
+    box-sizing: border-box;
+    overflow: auto;
+    border-left: 1px solid var(--border-muted);
+    background: var(--canvas-subtle);
+  }
+  /* 詳細が狭いときは本文に重ねる（本文の幅を削らない）。 */
+  .detail-inspector.overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    width: min(18rem, 92%);
+    box-shadow: var(--shadow-dialog);
+  }
+  .inspector-section {
+    padding: var(--inspector-pad-y) var(--inspector-pad-x);
+  }
+  .inspector-section + .inspector-section {
+    border-top: 1px solid var(--border-muted);
+  }
+  .inspector-section h3,
+  .inspector-section :global(h3) {
+    margin: 0 0 var(--sp2);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    font-weight: 600;
+  }
+  .inspector-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--sp1);
+  }
+  .inspector-heading h3 {
+    margin: 0;
   }
   [hidden] {
     display: none !important;
@@ -1266,7 +1348,7 @@
     font-size: var(--font-body-sm);
   }
   .parent-context {
-    margin-top: var(--sp5);
+    margin-top: 0;
   }
   /* text ボタンは枠を持たないのに Button primitive の左右 padding (16px) を
      そのまま持つので、行頭が上の所属先の名前より内側にずれて見えていた。
@@ -1397,8 +1479,8 @@
     height: 100%;
     padding: var(--sp6);
     box-sizing: border-box;
-    border-radius: var(--shape-lg);
-    box-shadow: var(--elevation-1);
+    border-radius: var(--pane-radius);
+    box-shadow: var(--pane-shadow);
     background: var(--canvas-default);
     color: color-mix(in srgb, var(--theme-color-Sub-main) 70%, transparent);
     text-align: center;
@@ -1414,15 +1496,6 @@
     font-size: var(--font-title-md);
     font-weight: 600;
   }
-  .task-detail-card-body {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
   .multi-select-indicator {
     padding: var(--sp1) var(--sp3);
     background-color: color-mix(in srgb, var(--theme-color-Primary-main) 14%, transparent);
@@ -1435,97 +1508,58 @@
     color: var(--theme-color-Warning-main);
   }
 
+  /* 記録（作成・更新・完了・止まっている）は属性の下に小さく。 */
   .detail-record {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    margin: 8px 0 0;
+    flex-direction: column;
+    gap: 2px;
+    margin: var(--sp2) 0 0;
     color: var(--theme-color-Sub-main);
     font-size: var(--font-label-sm);
   }
 
-  /* 鉛筆（まとめて編集）。これだけで 1 行を使わないよう、最初の欄の右に重ねる。 */
-  .overview-actions {
-    position: absolute;
-    top: var(--sp3);
-    right: var(--sp3);
-    z-index: 1;
-  }
   .task-detail-actions {
     display: inline-flex;
     align-items: center;
     gap: var(--sp2);
     flex: 0 0 auto;
   }
-  /* Vertical split: the fixed fields block on top (natural height), then
-     the attachments field taking whatever height remains. overflow: auto is
-     only the fallback for panes too short to fit even the fixed fields. */
-  .detail-container {
+  /* アーカイブ済みの印。題名の横に短く（復元の仕方はヘルプ）。 */
+  .archived-chip {
+    flex: 0 0 auto;
+    align-self: center;
+    padding: 1px var(--sp2);
+    border-radius: var(--shape-pill);
+    background-color: color-mix(in srgb, var(--fg-muted) 16%, transparent);
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    white-space: nowrap;
+  }
+  /* 属性は縦に並べ、ラベルは値の上に小さく。読むときも編集のときも同じ高さにして、
+     まとめて編集に入っても並びが動かないようにする。docs/design.md */
+  .detail-fields {
     display: flex;
     flex-direction: column;
-    gap: var(--sp1);
-    flex: 1;
-    width: 100%;
-    min-height: 0;
-    box-sizing: border-box;
-    padding: var(--sp4);
-    overflow: auto;
-    container-type: inline-size;
-  }
-  /* アーカイブ済みの告知帯。スタイルが当たっておらず、寸法指定の無い
-     インライン SVG が幅いっぱい（viewBox 比で高さも）に伸びて、詳細欄の
-     大半を箱の絵が占めていた。 */
-  .archived-banner {
-    display: flex;
-    align-items: center;
     gap: var(--sp2);
-    box-sizing: border-box;
-    margin-bottom: var(--sp3);
-    padding: var(--sp2) var(--sp3);
-    border-radius: var(--shape-sm);
-    background-color: color-mix(in srgb, var(--fg-muted) 10%, transparent);
-    color: var(--fg-muted);
-    font-size: var(--font-body-sm);
-    line-height: 1.5;
-  }
-  .archived-banner svg {
-    flex: 0 0 0.8625rem;
-    width: 0.8625rem;
-    height: 0.8625rem;
-  }
-  .detail-fields {
-    display: grid;
-    grid-template-columns: 1fr;
-    align-content: start;
-    gap: var(--sp2);
-    flex: 0 0 auto;
     min-width: 0;
-    /* 右上に重ねた鉛筆と、欄の値が重ならないだけ右をあける。 */
-    padding-right: var(--tap-min);
     /* タグ欄は枠を TagField 自身が描くので、他項目の .detail-control と
-       同じ高さになるよう寸法を渡す。渡さないと 1.3125rem の既定値のままで、
-       1 行だけ背の低い入力欄が混ざる。 */
+       同じ高さになるよう寸法を渡す。 */
     --detail-control-height: var(--tree-row-height);
   }
   .detail-field {
-    display: grid;
-    grid-template-columns: 4.5rem minmax(0, 1fr);
-    align-items: start;
-    gap: var(--sp2);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     min-width: 0;
     color: var(--theme-color-Sub-main);
   }
-  /* タグは値が可変長なので、2 カラムのフィールドグリッドを跨いで
-     1 行まるごと使う。 */
-  .detail-field-wide {
-    grid-column: 1 / -1;
+  /* ラベルの始まりを、値の文字（押せる欄の内側の余白のぶん右）とそろえる。 */
+  .detail-field > .detail-label {
+    padding-left: 0;
   }
-  /* 中身は短い語が 1〜2 個。他項目と同じだけ横に伸ばすと、空のときに
-     幅いっぱいの空箱が出るので上限を切って左に寄せる。 */
   .detail-field-wide :global(.tag-field) {
-    max-width: 16.5rem;
+    min-width: 0;
   }
-  /* 枠の見え方も .detail-control に合わせる（角丸だけ別値だった）。 */
   .detail-field-wide :global(.tag-chips) {
     border-radius: var(--shape-sm);
   }
@@ -1557,9 +1591,11 @@
   }
   /* 押すとその場で選べる欄（状態・日付）。読むときは文字と同じ見た目にし、
      ホバーで押せることを示す。 */
+  /* 右の欄の値は、地より一段明るい塗りの箱に入れる（押せば直せる場所だと分かる）。
+     枠線は引かない。 */
   .detail-control.inline {
     border-color: transparent;
-    background-color: transparent;
+    background-color: var(--canvas-default);
   }
   .detail-control.inline:hover,
   .detail-control.inline:focus-within {
@@ -1578,36 +1614,22 @@
   }
   .detail-control.reading {
     border-color: transparent;
-    background: transparent;
+    background: var(--canvas-default);
     height: auto;
-    min-height: var(--tree-row-height);
+    min-height: var(--field-min-h);
   }
   .detail-label {
     display: flex;
     align-items: center;
-    min-height: var(--tree-row-height);
     flex: 0 0 auto;
     min-width: 0;
-    color: var(--theme-color-Sub-main);
-    font-size: var(--font-label-md);
+    padding-left: 0;
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
     font-weight: 500;
     letter-spacing: 0.01em;
     line-height: 1.3;
     user-select: none;
-  }
-  .detail-input {
-    width: 100%;
-    height: 100%;
-    box-sizing: border-box;
-    border: 0;
-    padding: 0 var(--sp2);
-    color: var(--theme-color-Sub-main);
-    background-color: transparent;
-    font-size: var(--font-body-md);
-  }
-  .detail-input:focus {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: 2px;
   }
   .detail-control {
     display: flex;
@@ -1688,16 +1710,6 @@
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
-  }
-  @container (max-width: 21rem) {
-    .detail-fields {
-      grid-template-columns: 1fr;
-    }
-  }
-  @media (max-width: 760px) {
-    .detail-fields {
-      grid-template-columns: 1fr;
-    }
   }
   /* 「未設定」は値と見分けられるよう薄く出す（ステータス・日付と同じ色。決まり H）。 */
   .detail-value.unset {

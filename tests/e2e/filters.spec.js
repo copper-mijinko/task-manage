@@ -129,7 +129,9 @@ test("filters follow edits and scope changes, and body search finds text inside 
     await openScope(page, "Work");
     await filterBox(page).fill("draft");
     await expect(row(page, "work/spec")).toHaveCount(0);
-    await page.getByRole("button", { name: "メモ本文も検索する" }).click();
+    // 「本文」の切り替えは、絞り込みの欄に入ったときに出る。
+    await page.getByLabel("ノード一覧を絞り込み").focus();
+    await page.getByRole("switch", { name: "メモ本文も検索する" }).click();
     await expect(row(page, "work/spec")).toBeVisible();
     await expect(row(page, "work/build")).toHaveCount(0);
   });
@@ -243,7 +245,7 @@ test("the created-date column can be shown from the header's right end and sorts
     const page = app.window;
     // 既定の列は変えない（作成日は出ていない）。
     await expect(page.getByRole("columnheader", { name: /作成日/ })).toHaveCount(0);
-    await page.getByRole("button", { name: "列の設定", exact: true }).click();
+    await columnSettings(page);
     await page.getByRole("checkbox", { name: /作成日/ }).check();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("columnheader", { name: /作成日/ })).toBeVisible();

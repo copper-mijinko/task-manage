@@ -65,7 +65,7 @@
   :global(body) {
     margin: 0;
     overflow: hidden;
-    font-family: "Roboto", "Helvetica", "Arial", sans-serif;
+    font-family: var(--font-ui);
   }
   .detail-app {
     display: flex;

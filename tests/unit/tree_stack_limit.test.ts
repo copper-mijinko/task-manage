@@ -1,6 +1,7 @@
 import { get } from "svelte/store";
 import {
   normalizeTreeStackLimit,
+  tree_row_numbers,
   tree_stack_limit,
   TREE_STACK_LIMIT_DEFAULT,
 } from "@stores/preferences";
@@ -36,5 +37,15 @@ describe("tree_stack_limit", () => {
     tree_stack_limit.set(Number.NaN);
     expect(get(tree_stack_limit)).toBe(0);
     tree_stack_limit.set(TREE_STACK_LIMIT_DEFAULT);
+  });
+});
+
+describe("tree_row_numbers", () => {
+  test("is off by default and can be turned on and off", () => {
+    expect(get(tree_row_numbers)).toBe(false);
+    tree_row_numbers.set(true);
+    expect(get(tree_row_numbers)).toBe(true);
+    tree_row_numbers.set(false);
+    expect(get(tree_row_numbers)).toBe(false);
   });
 });

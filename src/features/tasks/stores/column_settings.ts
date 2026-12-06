@@ -19,9 +19,10 @@ const META_KEY = "column_settings";
 export const DEFAULT_COLUMN_SETTINGS: ColumnSetting[] = [
   { id: "name", label: "ノード名", visible: true },
   { id: "status", label: "ステータス", visible: true },
-  { id: "start date", label: "開始日", visible: true },
+  // 開始日・添付数は既定で隠す（一覧は名前・状態・期限だけにして細く保つ。詳細の右の欄で見える）。
+  { id: "start date", label: "開始日", visible: false },
   { id: "due date", label: "期限日", visible: true },
-  { id: "attachments", label: "添付数", visible: true },
+  { id: "attachments", label: "添付数", visible: false },
   // 作成日は既定で非表示（既定の列は変えない）。「いつ入れたか」で並べ替えたいときに出す。
   { id: "created", label: "作成日", visible: false },
   // タグ列は既定で非表示。ノード名の可読幅を削ってまで常時出す情報ではなく、

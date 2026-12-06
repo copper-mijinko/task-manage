@@ -18,6 +18,9 @@
     saveImage?: ((file: File) => Promise<string | null>) | undefined;
     resolveAsset?: ((relativePath: string) => Promise<string | null>) | undefined;
     openAsset?: ((relativePath: string) => Promise<unknown>) | undefined;
+    attachFiles?:
+      | ((files: File[]) => Promise<{ name: string; relativePath: string }[]>)
+      | undefined;
   }
 
   let {
@@ -34,6 +37,7 @@
     saveImage = undefined,
     resolveAsset = undefined,
     openAsset = undefined,
+    attachFiles = undefined,
   }: Props = $props();
 
   // 保存先と下書きのキーは作成時のものに固定する（途中で別ノードに
@@ -146,6 +150,7 @@
         {saveImage}
         {resolveAsset}
         {openAsset}
+        {attachFiles}
       />
     {/if}
   {:else if QuillMemo}

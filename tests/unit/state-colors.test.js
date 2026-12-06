@@ -40,10 +40,8 @@ function styleOf(file) {
 }
 
 /** 選択の枠を直書きしてよい箇所。理由はそれぞれのコメントに書く。 */
-const FOCUS_COLOR_EXCEPTIONS = [
-  // 青い帯の上のボタン。明るい色で描く。
-  { file: "src/features/gantt/components/GanttPanel.svelte", selector: ".ScaleBtn:focus-visible" },
-];
+// ガントの目盛りのボタン（青い帯の上）は一覧のツールバーへ移したので、例外は無い。
+const FOCUS_COLOR_EXCEPTIONS = [];
 
 describe("操作の状態の色", () => {
   const targets = [...svelteFiles, path.join(ROOT, "public/global.css")];

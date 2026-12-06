@@ -2,7 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, _electron as electron } from "@playwright/test";
-import { graphAt, writeWorkspaceFiles, overview } from "./support.js";
+import {
+  graphAt,
+  writeWorkspaceFiles,
+  links,
+  inspector,
+  hideInspector,
+  columnSettings,
+} from "./support.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -11,7 +18,6 @@ test("revision conflict preserves body input and retry keeps external changes", 
   try {
     const page = app.window;
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     // 別のウィンドウの変更（この画面へは通知が届かない）を、要求元を除く通知の
@@ -94,7 +100,6 @@ test("body conversion flushes edits and the replacement editor saves the new for
   try {
     const page = app.window;
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page.locator(".cm-content").fill("Pending before conversion");
@@ -104,7 +109,7 @@ test("body conversion flushes edits and the replacement editor saves the new for
     await expect(page.locator(".ql-editor")).toContainText("Pending before conversion");
     await page.locator(".body-toolbar").getByRole("button", { name: "編集", exact: true }).click();
     await page.locator(".ql-editor").fill("Edited after conversion");
-    await page.getByRole("tab", { name: "概要", exact: true }).click();
+    await inspector(page);
     await expect.poll(() => graphOf(app).nodes.shared.format).toBe("quill");
     await expect
       .poll(() =>
@@ -115,7 +120,6 @@ test("body conversion flushes edits and the replacement editor saves the new for
       .toBe("Edited after conversion\n");
     await select(page, "root/alpha/review");
     await select(page, "root/beta/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await expect(page.locator(".ql-editor")).toContainText("Edited after conversion");
   } finally {
     await cleanup(app);
@@ -127,7 +131,6 @@ test("Markdown diagrams fit their SVG after a theme change and editor remount", 
   try {
     const page = app.window;
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page
@@ -170,7 +173,6 @@ test("closing with a pending Markdown edit persists it before the window exits",
   try {
     const context = { tempDir: app.tempDir, workspacePath: app.workspacePath };
     await select(app.window, "root/alpha/shared");
-    await app.window.getByRole("tab", { name: "本文", exact: true }).click();
     await app.window.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await app.window.getByRole("option", { name: "編集", exact: true }).click();
     await app.window.locator(".cm-content").fill("Saved during window close");
@@ -197,17 +199,15 @@ test("detail view state leaves records unchanged and pending body saves keep the
     const page = app.window;
     await select(page, "root/alpha/shared");
     const before = graphOf(app);
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
-    await page.getByRole("tab", { name: /^添付/ }).click();
-    await page.getByRole("tab", { name: "概要", exact: true }).click();
-    await page.getByRole("button", { name: "列の設定", exact: true }).click();
+    await inspector(page);
+    await hideInspector(page);
+    await columnSettings(page);
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).fill("180");
     await page.getByRole("spinbutton", { name: "ステータスの幅", exact: true }).blur();
     await page.keyboard.press("Escape");
     // 閉じたら開いたボタンへフォーカスが戻る。
-    await expect(page.getByRole("button", { name: "列の設定", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "表示と操作", exact: true })).toBeFocused();
     expect(graphOf(app)).toEqual(before);
-    await page.getByRole("tab", { name: "本文", exact: true }).click();
     await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
     await page.getByRole("option", { name: "編集", exact: true }).click();
     await page.locator(".cm-content").fill("Pending shared body");
@@ -242,7 +242,7 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
   try {
     const page = app.window;
     await select(page, "root/alpha");
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "所属先を追加", exact: true }).click();
     await page.getByRole("textbox", { name: "親ノードを追加", exact: true }).fill("review");
     await page.getByRole("listbox", { name: "親の候補" }).getByRole("option").first().click();
@@ -251,9 +251,9 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     await expect.poll(() => graphOf(app).nodes.alpha.parents.map((p) => p.id)).toEqual(["root"]);
     await select(page, "root/alpha/shared");
-    await page.getByRole("tab", { name: /添付/ }).click();
-    // 本文タブの画像の挿入にもファイルの入力があるので、添付タブの中に絞る。
-    await page.locator('#detail-panel-attachments input[type="file"]').setInputFiles({
+    await inspector(page);
+    // 本文の画像の挿入にもファイルの入力があるので、右の欄の中に絞る。
+    await page.locator('.detail-inspector input[type="file"]').setInputFiles({
       name: "notes.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("TreeGrid attachment"),
@@ -269,7 +269,7 @@ test("linking a descendant creates a terminal cycle; attachment survives undo an
     await app.electronApp.close();
     app = await launch(context);
     await select(app.window, "root/alpha/shared");
-    await app.window.getByRole("tab", { name: /^添付/ }).click();
+    await inspector(app.window);
     await expect(app.window.getByRole("button", { name: /notes.txt/ }).first()).toBeVisible();
   } finally {
     await cleanup(app);
@@ -541,7 +541,7 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await page.getByRole("button", { name: "ステータスフィルター", exact: true }).click();
     await page.getByRole("button", { name: "フィルター解除", exact: true }).click();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "列の設定", exact: true }).click();
+    await columnSettings(page);
     const dialog = page.getByRole("dialog", { name: "列の設定" });
     await dialog.getByRole("checkbox", { name: "タグ", exact: true }).check();
     await dialog.getByRole("checkbox", { name: "開始日", exact: true }).uncheck();
@@ -575,8 +575,10 @@ test("TreeGrid scope, search, filter, columns and terminal cycles", async () => 
     await page.reload();
     await expect(page.getByRole("treegrid")).toBeVisible();
     // 広げると、利用者が決めた幅に戻る（縮めたのは表示の間だけで、保存した幅は変えない）。
+    // 一覧は詳細より狭い（2:3）ので、1280 ではノード名が下限に近く、ほかの列が少し
+    // 幅を出すことがある。列に余る幅がある大きさまで広げて確かめる。
     await app.electronApp.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].setSize(1280, 720)
+      BrowserWindow.getAllWindows()[0].setSize(1600, 900)
     );
     await expect.poll(async () => (await statusHeader.boundingBox()).width).toBe(statusWidth);
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
@@ -615,7 +617,7 @@ test("detail windows share canonical edits and history", async () => {
         detail.evaluate(() => document.documentElement.classList.contains("density-compact"))
       )
       .toBe(true);
-    await overview(detail);
+    await links(detail);
     await detail.getByRole("button", { name: "編集", exact: true }).click();
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).fill("window edit");
     await detail.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -636,7 +638,7 @@ test("shared node edits, atomic bulk undo and graph persistence across restart",
   try {
     const page = app.window;
     await select(page, "root/beta/shared");
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("updated shared");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();
@@ -749,7 +751,7 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
     // 既定の 1280px ではレール。本文と併置され、スクリムは出ない。
     const before = await page.getByRole("treegrid").boundingBox();
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await expect(page.getByRole("complementary")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "ナビゲーション" })).toBeVisible();
     const railed = await page.getByRole("treegrid").boundingBox();
     expect(railed.x).toBeGreaterThan(before.x);
     expect(railed.width).toBeLessThan(before.width);
@@ -770,9 +772,9 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
       BrowserWindow.getAllWindows()[0].setSize(1280, 860)
     );
     await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
-    await expect(page.getByRole("complementary")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "ナビゲーション" })).toBeVisible();
     await page
-      .getByRole("complementary")
+      .getByRole("complementary", { name: "ナビゲーション" })
       .getByRole("button", { name: "alpha", exact: true })
       .click();
     await expect(row(page, "alpha/shared")).toBeVisible();
@@ -781,7 +783,7 @@ test("sidebar rails beside the tree when wide, overlays it when narrow, and Back
     await expect(page.locator(".detail-header h2")).toHaveText("shared");
     await page.getByRole("button", { name: "進む", exact: true }).click();
     await expect(page.locator(".detail-header h2")).toHaveText("alpha");
-    await overview(page);
+    await links(page);
     await select(page, "alpha/review");
     const labels = page.locator(".detail-label");
     const positions = await labels.evaluateAll((nodes) =>
@@ -821,7 +823,7 @@ test("drop copy preserves source edges and creates an independently editable sub
     expect(copy.parents.some((p) => p.id === "beta")).toBe(true);
     expect(graphOf(app).nodes.shared).toEqual(original);
     await select(page, `root/beta/${copy.id}`);
-    await overview(page);
+    await links(page);
     await page.getByRole("button", { name: "編集", exact: true }).click();
     await page.getByRole("textbox", { name: "ノード名", exact: true }).fill("Independent copy");
     await page.getByRole("textbox", { name: "ノード名", exact: true }).blur();

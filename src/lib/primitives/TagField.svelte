@@ -74,6 +74,10 @@
     if ((event.key === "Enter" || event.key === ",") && input.trim()) {
       event.preventDefault();
       addTag(input);
+    } else if (event.key === "Escape" && !event.isComposing) {
+      // 打ちかけのタグは足さずに捨てる（欄から出たときに足されないように先に空にする）。
+      input = "";
+      suggestionsOpen = false;
     } else if (event.key === "Backspace" && input === "" && currentTags.length > 0) {
       removeTag(currentTags[currentTags.length - 1]);
     }
@@ -106,8 +110,12 @@
             class="tag-chip-x"
             {disabled}
             aria-label={`タグ ${tag} を外す`}
+            onmousedown={(event) => event.preventDefault()}
             onclick={(event) => {
               event.stopPropagation();
+              // 押したボタンは消えるので、先に入力欄へフォーカスを移す。以前はフォーカスが
+              // ページの外へ落ち、欄が閉じて、続けて押したキー（Esc など）が一覧に効いた。
+              inputElement?.focus();
               removeTag(tag);
             }}
           >

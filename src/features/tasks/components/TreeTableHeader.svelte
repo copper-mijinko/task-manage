@@ -989,6 +989,12 @@
   .HeaderControlRow:has(:global(.active)) {
     opacity: 1;
   }
+  /* 絞り込みの行が隠れている間は、見出しを縦のまん中に置く（上に寄って下が空いて
+     見えた）。絞り込みが出るときだけ上の段へ戻す。 */
+  .TableHeader:not(:hover):not(:focus-within):not(:has(:global(.HeaderControlRow .active)))
+    .HeaderLabelRow {
+    transform: translateY(calc(0.9375rem / 2));
+  }
   .TableHeader[data-column="name"] {
     --col-min: var(--col-min-name);
   }
@@ -1071,7 +1077,8 @@
     color: var(--header-fg);
     transition:
       background-color 0.12s ease,
-      color 0.12s ease;
+      color 0.12s ease,
+      transform 0.12s ease;
   }
   .HeaderLabelText {
     flex: 1 1 auto;

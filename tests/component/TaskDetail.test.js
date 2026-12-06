@@ -10,10 +10,11 @@ vi.mock("@features/memos/components/Memo.svelte", async () => {
 
 import TaskDetail from "@features/tasks/components/TaskDetail.svelte";
 import { selected_id, table_selected_id } from "@stores";
-import { clearSelection } from "@stores/ui";
+import { clearSelection, detailInspectorOpen } from "@stores/ui";
 import { notice } from "@stores/notice";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 import { TEST_WORKSPACE, graphFromTree, makeBodiesLazy } from "../helpers/graph_backend.js";
+import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
 function createProjectData() {
   return {
@@ -60,6 +61,7 @@ describe("TaskDetail", () => {
   });
 
   afterEach(() => {
+    detailInspectorOpen.set(true);
     vi.restoreAllMocks();
     delete window.__memoStubSaveOnDestroy;
     delete window.electronAPI;
@@ -71,15 +73,25 @@ describe("TaskDetail", () => {
     expect(screen.getByText("ノードを選択してください")).toBeInTheDocument();
   });
 
-  // 既定のタブは本文（ノードを選ぶ目的の多くは中身を読む・書くこと）。
-  test("opens on the body tab, and the overview is one tab away", async () => {
+  // タブは無い。本文の上は題名だけで、属性・添付・所属する場所・リンク元は右の欄。
+  // 欄は題名の行の「属性の欄」で出し入れする。
+  test("shows the body under the title, with properties and links in a side panel", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
-    expect(screen.getByRole("tab", { name: "本文" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByTestId("memo-stub")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
-    expect(screen.getByRole("tab", { name: "概要" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel", { name: "概要" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "ノード名を変更（First Task）" })).toBeVisible();
+    const toggle = screen.getByRole("button", { name: "属性の欄" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const panel = screen.getByRole("complementary", { name: "属性" });
+    expect(panel).toBeVisible();
+    expect(screen.getByRole("button", { name: "ステータス" })).toBeVisible();
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(panel).not.toBeVisible();
+    expect(screen.getByTestId("memo-stub")).toBeInTheDocument();
+    await fireEvent.click(toggle);
+    expect(panel).toBeVisible();
   });
 
   // 本文のリンクは、ワークスペース全体のノードを候補にし、押すとそのノードへ移る。
@@ -106,10 +118,11 @@ describe("TaskDetail", () => {
     expect(get(notice)?.message).toBe("「No such node」という名前のノードは見つかりません");
   });
 
-  // 詳細ペインのどこに落としても添付になる（添付タブを開いていなくても）。
+  // 詳細ペインのどこに落としても添付になる（右の欄をしまっていても。そのときは通知で知らせる）。
   test("dropping a file anywhere on the detail pane attaches it", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
+    await fireEvent.click(screen.getByRole("button", { name: "属性の欄" }));
     const pane = screen.getByRole("region", { name: "ノード詳細" });
     const file = new File(["hello"], "dropped.txt", { type: "text/plain" });
     const dataTransfer = { types: ["Files"], files: [file], dropEffect: "none" };
@@ -130,7 +143,6 @@ describe("TaskDetail", () => {
     project.data.children[0].data["due date"] = "2026-11-24";
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
 
     // 名前は、押すと入力欄になり、Enter で確定して読む表示に戻る。
     await fireEvent.click(screen.getByRole("button", { name: "ノード名を変更（First Task）" }));
@@ -157,6 +169,33 @@ describe("TaskDetail", () => {
     expect(backend.node("task-1").dueDate).toBe("2026-12-01");
   });
 
+  // Esc は取り消し（一覧で名前を直すときと同じ）。題名は打つそばから保存されるので、
+  // 保存された後の Esc でも直し始めたときの名前に戻す。タグは打ちかけを足さずに閉じる。
+  test("Esc cancels an in-place edit of the title and of the tags", async () => {
+    table_selected_id.set("task-1");
+    await renderDetail();
+
+    await fireEvent.click(screen.getByRole("button", { name: "ノード名を変更（First Task）" }));
+    const input = screen.getByLabelText("ノード名");
+    await fireEvent.input(input, { target: { value: "Typed" } });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await settle();
+    expect(backend.node("task-1").name).toBe("Typed");
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await settle();
+    expect(backend.node("task-1").name).toBe("First Task");
+    expect(screen.getByRole("button", { name: "ノード名を変更（First Task）" })).toHaveFocus();
+
+    await fireEvent.click(screen.getByRole("button", { name: /タグを編集/ }));
+    const tags = screen.getByRole("textbox", { name: "ノードのタグ" });
+    await fireEvent.input(tags, { target: { value: "half" } });
+    await fireEvent.keyDown(tags, { key: "Escape" });
+    await settle();
+    expect(screen.queryByRole("textbox", { name: "ノードのタグ" })).toBeNull();
+    expect(screen.getByRole("button", { name: /タグを編集/ })).toHaveFocus();
+    expect(backend.node("task-1").tags ?? []).not.toContain("half");
+  });
+
   test("shows the recorded creation and completion times in the overview", async () => {
     Object.assign(project.data.children[0].data, {
       status: "Completed",
@@ -165,7 +204,6 @@ describe("TaskDetail", () => {
     });
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     const record = screen.getByLabelText("記録");
     expect(record.textContent).toContain("作成 2026/11/29 08:05");
     expect(record.textContent).toContain("完了 2026/11/30 17:10");
@@ -179,10 +217,31 @@ describe("TaskDetail", () => {
     });
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     const record = screen.getByLabelText("記録");
     expect(record.textContent).toContain("更新 2026/01/05 09:00");
     expect(record.textContent).toMatch(/\d+ 日止まっています/);
+  });
+
+  // 詳細の「⋯」から、そのノードの添付のフォルダーを開ける。
+  test("opens the attachments folder from the detail menu", async () => {
+    table_selected_id.set("task-2");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "添付のフォルダを開く" }));
+    await settle();
+    expect(backend.api.wsOpenGraphAssetFolder).toHaveBeenCalledWith(
+      TEST_WORKSPACE,
+      "task-2",
+      undefined
+    );
+  });
+  // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。
+  test("the detail menu follows the shared node-menu order", async () => {
+    table_selected_id.set("task-2");
+    await renderDetail();
+    await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
+    const groups = expectNodeMenuOrder(screen.getByRole("menu", { name: "ノードの操作" }));
+    expect(groups).toEqual(["clipboard", "place", "mark", "open", "format", "remove"]);
   });
 
   test("opens the selected task detail from the card header action", async () => {
@@ -204,16 +263,17 @@ describe("TaskDetail", () => {
     );
   });
 
-  test("retains the active tab across node selections without changing node records", async () => {
+  test("keeps the side panel across node selections without changing node records", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
     const before = JSON.stringify(backend.graph());
-    await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
     table_selected_id.set("task-2");
     await tick();
-    expect(screen.getByRole("tab", { name: "本文" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "属性の欄" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
     expect(JSON.stringify(backend.graph())).toBe(before);
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     expect(screen.getByRole("button", { name: "編集", exact: true })).toBeInTheDocument();
   });
 
@@ -233,7 +293,6 @@ describe("TaskDetail", () => {
   test("adds a file attachment to the node", async () => {
     table_selected_id.set("task-1");
     const { container } = await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: /添付/ }));
     const input = container.querySelector('[data-testid="attachment-file-input"]');
     const file = new File(["spec"], "spec.pdf", { type: "application/pdf" });
 
@@ -258,7 +317,6 @@ describe("TaskDetail", () => {
     const clickSpy = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
 
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: /添付/ }));
 
     await fireEvent.click(screen.getByRole("button", { name: "添付を追加" }));
 
@@ -268,7 +326,6 @@ describe("TaskDetail", () => {
   test("adds attachments by drag and drop", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: /添付/ }));
     const file = new File(["drop"], "drop.txt", { type: "text/plain" });
 
     await fireEvent.drop(screen.getByTestId("task-attachments"), {
@@ -286,7 +343,6 @@ describe("TaskDetail", () => {
     project.data.children[0].data.attachments = [specAttachment];
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: /添付/ }));
 
     await fireEvent.contextMenu(screen.getByTitle("spec.pdf"), { clientX: 24, clientY: 32 });
     await tick();
@@ -317,7 +373,6 @@ describe("TaskDetail", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: /添付/ }));
     await fireEvent.click(screen.getByRole("button", { name: "添付を削除 spec.pdf" }));
 
     await waitFor(() => {
@@ -330,7 +385,6 @@ describe("TaskDetail", () => {
   test("edits task detail fields independent of visible table columns", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     await fireEvent.click(screen.getByRole("button", { name: "編集", exact: true }));
 
     await fireEvent.input(screen.getByLabelText("ノード名"), {
@@ -367,7 +421,6 @@ describe("TaskDetail", () => {
     project.data.children[0].data.format = "markdown";
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByTestId("memo-save"));
     await settle();
@@ -381,7 +434,6 @@ describe("TaskDetail", () => {
     table_selected_id.set("task-1");
 
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
@@ -401,7 +453,6 @@ describe("TaskDetail", () => {
     table_selected_id.set("task-1");
 
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
@@ -420,7 +471,6 @@ describe("TaskDetail", () => {
     window.__memoStubSaveOnDestroy = "stale markdown save";
 
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
@@ -449,12 +499,13 @@ describe("TaskDetail", () => {
 
     test("reads the body when the node is opened, and shows the editor after that", async () => {
       await renderLazy();
-      await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
       expect(await screen.findByTestId("memo-stub")).toHaveTextContent("stored on disk");
       expect(backend.api.wsReadNodeBody).toHaveBeenCalledWith(TEST_WORKSPACE, "task-1");
     });
 
     test("does not show an editor (nothing that can be saved) until the body is read", async () => {
+      // 右の欄のリンク元は全ノードの本文を読むので、ここでは欄をしまって本文だけを見る。
+      detailInspectorOpen.set(false);
       let release;
       const gate = new Promise((resolve) => (release = resolve));
       await renderLazy({
@@ -463,7 +514,6 @@ describe("TaskDetail", () => {
           return { body: "stored on disk", format: "markdown" };
         }),
       });
-      await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
       await settle();
       expect(screen.getByText("本文を読み込んでいます…")).toBeInTheDocument();
       expect(screen.queryByTestId("memo-stub")).toBeNull();
@@ -474,18 +524,15 @@ describe("TaskDetail", () => {
 
     test("keeps showing the body after the node is renamed (the editor is not replaced)", async () => {
       await renderLazy();
-      await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
       await screen.findByTestId("memo-stub");
       const reads = backend.api.wsReadNodeBody.mock.calls.length;
       const stub = screen.getByTestId("memo-stub");
       backend.api.wsExecuteGraphCommand.mockClear();
-      await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
       await fireEvent.click(screen.getByRole("button", { name: "編集", exact: true }));
       const name = screen.getByRole("textbox", { name: "ノード名", exact: true });
       await fireEvent.input(name, { target: { value: "Renamed" } });
       await fireEvent.blur(name);
       await waitFor(() => expect(backend.node("task-1").name).toBe("Renamed"));
-      await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
       expect(screen.getByTestId("memo-stub")).toHaveTextContent("stored on disk");
       expect(backend.api.wsReadNodeBody.mock.calls.length).toBe(reads);
       expect(stub).toBeTruthy();
@@ -493,7 +540,6 @@ describe("TaskDetail", () => {
 
     test("converts the format from the body that was read, not from an empty one", async () => {
       await renderLazy();
-      await fireEvent.click(screen.getByRole("tab", { name: "本文" }));
       await screen.findByTestId("memo-stub");
       await fireEvent.click(screen.getByRole("button", { name: "ノード詳細の操作" }));
       await fireEvent.click(screen.getByRole("menuitem", { name: /^本文を .* 形式に変換$/ }));
@@ -511,7 +557,6 @@ describe("TaskDetail", () => {
   test("プロジェクトを切り替えたあとに、前のプロジェクトでの名前の変更を適用しない", async () => {
     table_selected_id.set("task-1");
     await renderDetail();
-    await fireEvent.click(screen.getByRole("tab", { name: "概要" }));
     await fireEvent.click(screen.getByRole("button", { name: "編集", exact: true }));
     await fireEvent.input(screen.getByLabelText("ノード名"), {
       target: { value: "Typed before switching" },

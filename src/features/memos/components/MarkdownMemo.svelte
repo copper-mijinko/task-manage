@@ -65,6 +65,11 @@
   import quillIcons from "quill/ui/icons.js";
   import { toMarkdown } from "@features/memos/utils/memo_utils";
   import { sanitizeMarkdownHtml } from "@features/memos/utils/markdown_security";
+  import {
+    attachmentMarkdown,
+    decodeAssetHref,
+    isNodeAssetHref,
+  } from "@features/memos/utils/attachment_links";
   import * as platform from "@lib/ipc/platform";
   import { theme } from "@stores/theme";
   import { saveStatus } from "@stores/ui";
@@ -115,6 +120,13 @@
     resolveAsset?: ((relativePath: string) => Promise<string | null>) | undefined;
     /** 本文の画像を、OS の既定のプログラムで開く（ノードのフォルダーの中の画像）。 */
     openAsset?: ((relativePath: string) => Promise<unknown>) | undefined;
+    /**
+     * 本文に落としたファイルを添付にする。足した添付（名前と本文に書く場所）を返す。
+     * 渡されたときだけ、本文に落としたファイルを添付にしてリンクを書く。
+     */
+    attachFiles?:
+      | ((files: File[]) => Promise<{ name: string; relativePath: string }[]>)
+      | undefined;
   }
 
   let {
@@ -128,6 +140,7 @@
     saveImage = undefined,
     resolveAsset = undefined,
     openAsset = undefined,
+    attachFiles = undefined,
   }: Props = $props();
 
   let container: HTMLElement | undefined = $state();
@@ -429,6 +442,69 @@
 
       return `<a href="#" class="wiki-link ${resolvedClass}" data-memo-link="${escapeHtml(target)}">${escapeHtml(alias)}</a>`;
     });
+  }
+
+  function hasDroppedFiles(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  }
+  function canAttachByDrop(event: DragEvent): boolean {
+    return Boolean(attachFiles) && !readOnly && hasDroppedFiles(event);
+  }
+
+  /**
+   * 本文にファイルを落としたら、添付に足して、その場所にリンク（画像は画像）を書く。
+   * 編集中は落とした位置に、読んでいるとき（プレビュー）は本文の最後に足す。
+   */
+  async function attachDroppedFiles(
+    files: File[],
+    editorView: EditorView | null,
+    at: number | null
+  ) {
+    if (!attachFiles || files.length === 0) return;
+    let added: { name: string; relativePath: string }[] = [];
+    try {
+      added = await attachFiles(files);
+    } catch (error) {
+      saveError = userErrorMessage(error);
+      return;
+    }
+    if (added.length === 0) return;
+    const text = added.map((file) => attachmentMarkdown(file.name, file.relativePath)).join("\n");
+    if (editorView && editorView === view) {
+      const doc = editorView.state.doc;
+      const pos = Math.min(at ?? editorView.state.selection.main.head, doc.length);
+      const before = pos > 0 && doc.sliceString(pos - 1, pos) !== "\n" ? "\n" : "";
+      const after = pos < doc.length && doc.sliceString(pos, pos + 1) !== "\n" ? "\n" : "";
+      const insert = `${before}${text}${after}`;
+      editorView.dispatch({
+        changes: { from: pos, to: pos, insert },
+        selection: { anchor: pos + insert.length },
+        scrollIntoView: true,
+        userEvent: "input.drop",
+      });
+      editorView.focus();
+      return;
+    }
+    const base = currentContent;
+    const separator = base === "" ? "" : base.endsWith("\n") ? "" : "\n";
+    const nextContent = `${base}${separator}${text}\n`;
+    currentContent = nextContent;
+    void updateRenderedHtml(nextContent);
+    flushSave(nextContent);
+  }
+
+  function handlePreviewDragOver(event: DragEvent) {
+    if (!canAttachByDrop(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  }
+  function handlePreviewDrop(event: DragEvent) {
+    if (!canAttachByDrop(event)) return;
+    event.preventDefault();
+    // 詳細ペイン全体の受け口（添付だけする）に二重に渡さない。
+    event.stopPropagation();
+    void attachDroppedFiles(Array.from(event.dataTransfer?.files ?? []), view, null);
   }
 
   function flushSave(nextContent: string) {
@@ -1452,6 +1528,14 @@
       })
     );
 
+    // 本文の相対リンク（添付など、ノードのフォルダーのファイル）は、押したらそのファイルを開く。
+    template.content.querySelectorAll("a[href]").forEach((anchor) => {
+      const href = anchor.getAttribute("href") ?? "";
+      if (anchor.hasAttribute("data-memo-link") || !isNodeAssetHref(href)) return;
+      anchor.setAttribute("data-asset-path", decodeAssetHref(href));
+      anchor.classList.add("asset-link");
+    });
+
     return template.innerHTML;
   }
 
@@ -1809,7 +1893,7 @@
   const editorTheme = EditorView.theme({
     "&": {
       height: "100%",
-      backgroundColor: "var(--theme-color-Main-light)",
+      backgroundColor: "var(--canvas-default)",
       color: "var(--theme-color-Sub-light)",
     },
     ".cm-scroller": {
@@ -1827,6 +1911,8 @@
       padding: "var(--sp3) var(--sp4)",
       caretColor: "var(--theme-color-Sub-light)",
       minHeight: "100%",
+      // 一覧をたたんで本文を広くしても、1 行が長くなりすぎないように（読みやすい行の長さ）。
+      maxWidth: "var(--memo-measure)",
     },
     ".cm-placeholder": {
       color: "color-mix(in srgb, var(--theme-color-Sub-main) 55%, transparent)",
@@ -2050,6 +2136,15 @@
       EditorView.lineWrapping,
       history(),
       EditorView.domEventHandlers({
+        // ファイルを落としたら添付にして、落とした位置にリンクを書く（CodeMirror の既定は
+        // ファイルの中身を文字として入れようとする）。
+        drop(event, editorView) {
+          if (!canAttachByDrop(event)) return false;
+          event.preventDefault();
+          const at = editorView.posAtCoords({ x: event.clientX, y: event.clientY });
+          void attachDroppedFiles(Array.from(event.dataTransfer?.files ?? []), editorView, at);
+          return true;
+        },
         paste(event, editorView) {
           const imageItem = Array.from(event.clipboardData?.items ?? []).find((item) =>
             item.type.startsWith("image/")
@@ -2321,6 +2416,15 @@
     if (link?.dataset.memoLink) {
       e.preventDefault();
       openMemoLink?.(link.dataset.memoLink);
+      return;
+    }
+    if (link?.dataset.assetPath && openAsset) {
+      e.preventDefault();
+      try {
+        await openAsset(link.dataset.assetPath);
+      } catch (error) {
+        saveError = userErrorMessage(error);
+      }
       return;
     }
     if (link?.href) {
@@ -2790,6 +2894,8 @@
           <div
             class="live-preview"
             aria-label="Markdownプレビュー"
+            ondragover={handlePreviewDragOver}
+            ondrop={handlePreviewDrop}
             onclick={handlePreviewClick}
             onkeydown={handlePreviewKeydown}
           >
@@ -2808,6 +2914,8 @@
     <div
       class="preview-mode"
       class:emptyContent={!hasRenderedContent}
+      ondragover={handlePreviewDragOver}
+      ondrop={handlePreviewDrop}
       onclick={handlePreviewClick}
       onkeydown={handlePreviewKeydown}
     >
@@ -3220,10 +3328,12 @@
     height: var(--memo-quill-button-height);
     padding: 0 7px;
     margin: 0;
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-main) 34%, transparent);
+    /* ほかのアイコンボタンと同じく、ふだんは枠も塗りも無し（本文の上に箱が浮いて見えた）。
+       ホバー・フォーカス・開いているときだけ枠の色で示す。 */
+    border: 1px solid transparent;
     border-radius: var(--shape-xs);
     color: var(--theme-color-Sub-main);
-    background-color: var(--theme-color-Main-light);
+    background-color: transparent;
     cursor: pointer;
   }
 
@@ -3490,15 +3600,18 @@
     overflow: hidden;
   }
 
+  /* 表示の切り替えは本文の右上に浮かせる（帯にして本文の高さを削らない）。 */
   .preview-bar {
     position: sticky;
     top: 0;
     z-index: 1;
     display: flex;
     justify-content: flex-end;
-    padding: 2px var(--sp2);
-    border-bottom: 1px solid var(--theme-color-Shadow-main);
-    background-color: var(--canvas-subtle);
+    height: 0;
+    overflow: visible;
+  }
+  .preview-bar > .memo-mode-dropdown {
+    margin: var(--sp1) var(--sp2) 0 0;
   }
 
   .preview:focus-visible {
@@ -3508,16 +3621,15 @@
   .preview {
     flex: 1 1 auto;
     min-height: 0;
-    padding: var(--sp2) var(--sp4);
+    /* 広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。 */
+    max-width: var(--memo-measure);
+    /* 読む画面は、等幅（編集欄の書体）ではなく画面の書体で、行間を広めに取る。
+       等幅・詰めた行間のままだと、本文を読むのに疲れた。編集欄は等幅のまま。 */
+    padding: var(--doc-pad-y) var(--doc-pad-x);
     color: var(--theme-color-Sub-light);
-    font-family: var(--memo-editor-font);
+    font-family: var(--font-ui);
     font-size: var(--font-body-md);
-    font-kerning: none;
-    font-variant-ligatures: none;
-    font-feature-settings:
-      "liga" 0,
-      "calt" 0;
-    line-height: 1.55;
+    line-height: var(--doc-line-height);
   }
 
   @media (max-width: 900px) {
@@ -3565,9 +3677,9 @@
   .preview :global(h2),
   .preview :global(h3),
   .preview :global(h4) {
-    margin: 0.85em 0 0.4em;
+    margin: 1em 0 0.3em;
     font-weight: 700;
-    line-height: 1.3;
+    line-height: 1.4;
     color: var(--theme-color-Sub-light);
   }
 
@@ -3575,24 +3687,21 @@
     margin-top: 0;
   }
 
+  /* 見出しは大きさと太さで分ける（下線は引かない。線が増えて本文がうるさく見えた）。 */
   .preview :global(h1) {
-    font-size: 1.3125rem;
-    padding-bottom: var(--sp1);
-    border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 50%, transparent);
+    font-size: 1.5rem;
   }
 
   .preview :global(h2) {
-    font-size: 1.05rem;
-    padding-bottom: var(--sp1);
-    border-bottom: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 30%, transparent);
+    font-size: 1.25rem;
   }
 
   .preview :global(h3) {
-    font-size: 0.8625rem;
+    font-size: 1.0625rem;
   }
 
   .preview :global(h4) {
-    font-size: 0.7875rem;
+    font-size: 0.9375rem;
   }
 
   .preview :global(p) {

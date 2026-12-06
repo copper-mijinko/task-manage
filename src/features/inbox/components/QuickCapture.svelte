@@ -7,6 +7,7 @@
   } from "@features/workspace/application/workspace";
   import { modalLayer } from "@lib/actions/modal_layer";
   import CloseButton from "@lib/primitives/CloseButton.svelte";
+  import Switch from "@lib/primitives/Switch.svelte";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import HelpMark from "@features/help/components/HelpMark.svelte";
 
@@ -174,19 +175,15 @@ primitive (no Card chrome, no padding-aware layout).
 
       <div class="CaptureExtras">
         <!-- オン・オフの切り替えなので、ボタンでなくスイッチ（つまみが滑る形）で出す。 -->
-        <button
-          type="button"
-          class="TodayToggle"
-          role="switch"
-          aria-checked={forToday ? "true" : "false"}
-          onclick={() => {
-            forToday = !forToday;
+        <Switch
+          checked={forToday}
+          label="今日に入れる"
+          onchange={(next) => {
+            forToday = next;
             // 続けて Enter で足せるよう、入力欄に戻す。
             inputEl?.focus();
           }}
-          ><span class="TodayTrack" aria-hidden="true"><span class="TodayKnob"></span></span
-          >今日に入れる</button
-        >
+        />
         {#each parsed.tags as tag (tag)}<span class="TagChip">#{tag}</span>{/each}
       </div>
       <!-- ダイアログの下の操作の並び（.ui-dialog-actions: 右寄せ・間を空ける）。繰り返し使う
@@ -252,53 +249,6 @@ primitive (no Card chrome, no padding-aware layout).
   }
   /* オン・オフの切り替え。つまみが滑るスイッチの形にする（ボタンの形ではオン・オフの
      切り替えに見えなかった）。オンは帯を Primary.text で塗り、つまみが右へ寄る。 */
-  .TodayToggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp2);
-    min-height: var(--tap-min);
-    padding: 0 var(--sp1);
-    border: none;
-    border-radius: var(--shape-sm);
-    background: transparent;
-    color: var(--fg-default);
-    font: inherit;
-    font-size: var(--font-label-md);
-    cursor: pointer;
-  }
-  .TodayToggle:hover {
-    background-color: var(--hover-bg);
-  }
-  .TodayToggle:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
-  }
-  .TodayTrack {
-    position: relative;
-    flex: none;
-    width: 2rem;
-    height: 1.125rem;
-    border-radius: 999px;
-    background-color: var(--border-default);
-    transition: background-color 0.2s ease;
-  }
-  .TodayKnob {
-    position: absolute;
-    top: 0.125rem;
-    left: 0.125rem;
-    width: 0.875rem;
-    height: 0.875rem;
-    border-radius: 50%;
-    background-color: var(--theme-color-Main-main);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--theme-color-Black-main) 30%, transparent);
-    transition: left 0.2s ease;
-  }
-  .TodayToggle[aria-checked="true"] .TodayTrack {
-    background-color: var(--theme-color-Primary-text);
-  }
-  .TodayToggle[aria-checked="true"] .TodayKnob {
-    left: calc(100% - 1rem);
-  }
   .TagChip {
     padding: 0 var(--sp2);
     border-radius: 999px;

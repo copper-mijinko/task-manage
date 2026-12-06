@@ -14,6 +14,21 @@
   /* ツリーの行の高さ。一覧なので、1 行に本文 14px が収まる範囲でできるだけ
      詰める。36px では画面に入る行数が少なかった。 */
   --tree-row-height: 2rem;
+  /* 標準: 本文と属性の欄はゆったり（案Bの余白）。コンパクトで詰める。 */
+  /* 標準: 一覧と詳細は角丸のカード。地（濃い面）との間に溝をあけ、薄い影で浮かせる。
+     コンパクト: カードをやめ、全面に並べて細い線で区切る。 */
+  --workspace-bg: var(--theme-color-Main-dark);
+  --pane-gap: var(--sp2);
+  --pane-radius: var(--shape-lg);
+  --pane-shadow: var(--elevation-1);
+  --pane-divider: transparent;
+  --pane-title-h: 2.5rem;
+  --doc-pad-y: var(--sp4);
+  --doc-pad-x: 1.375rem;
+  --doc-line-height: 1.8;
+  --inspector-pad-y: var(--sp3);
+  --inspector-pad-x: 0.875rem;
+  --field-min-h: 1.75rem;
 
   /* Spacing — 4pt グリッド。rem で持つのでコンポーネント側の rem 指定と
      同じスケールに乗る（1rem = 16px）。 */
@@ -40,6 +55,8 @@
 
   /* 一覧の空きの印「—」。値ではないので、文字より十分に薄くする（日付・ステータス・
      添付数などで揃える）。 */
+  /* 本文の 1 行の長さの上限（読みやすい長さ。全角でおよそ 45 字）。 */
+  --memo-measure: 50rem;
   --empty-dash: color-mix(in srgb, var(--fg-muted) 40%, transparent);
 
   /* Shape */
@@ -66,6 +83,15 @@
     color-mix(in srgb, var(--theme-color-Black-main) 25%, transparent);
   --shadow-dialog: 0 12px 40px color-mix(in srgb, var(--theme-color-Black-main) 35%, transparent);
   --scrim: color-mix(in srgb, var(--theme-color-Black-main) 45%, transparent);
+
+  /* 画面の文字。日本語の書体を名指ししないと、OS が選ぶ書体（Windows では角ばった
+     MS ゴシックになることがある）で出て読みにくかった。英数字は Segoe UI、かなと漢字は
+     読みやすさを考えた UD 書体（本文の編集欄の BIZ UDゴシックと同じ一族）を先に、
+     無ければ Meiryo UI・游ゴシック UI・ヒラギノの順に使う。 */
+  --font-ui:
+    "Segoe UI", "BIZ UDPGothic", "BIZ UDPゴシック", "Meiryo UI", "Yu Gothic UI", "Hiragino Sans",
+    "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "IPAPGothic", system-ui,
+    sans-serif;
 
   /* Typography scale — 同じく rem。利用者のフォントサイズ設定に追従する。 */
   --font-display: 1.75rem;
@@ -120,12 +146,14 @@
      行側はドット・ラベル・▼が並び、6rem ではいちばん長い「キャンセル」が
      「キャン…」に切れていた（layout.spec.js）。 */
   --col-min-status: 6.75rem;
-  --col-min-date: 6rem;
+  /* 一覧の日付は今年なら年を省く（12/12）。別の年（2025/12/12）がちょうど入る幅。 */
+  --col-min-date: 5rem;
   --col-min-count: 3.75rem;
-  /* タグ列は中身が短いチップ 1〜2 個。3rem では「タグ」の見出ししか
-     読めず、6〜7 文字のタグ（design / release）が「+N」と並ぶと「de…」
-     に切れていた。チップ 1 個と件数が並んで読める幅を取る。 */
-  --col-min-tags: 4.5rem;
+  /* タグ列はチップ 1 個と「+N」。3rem では「タグ」の見出ししか読めず、
+     4.5rem でも字幅の広いフォント（Linux の DejaVu Sans など）では 6〜7 文字の
+     タグ（design / release）が「+N」に押されて「de…」に切れていた。
+     チップ 1 個と件数が、フォントによらず並んで読める幅を取る。 */
+  --col-min-tags: 6rem;
   --col-min-default: 6rem;
 
   /* Card body padding — overridable by density mode so we don't squash
@@ -182,6 +210,18 @@
    ============================================================ */
 .density-compact {
   --tree-row-height: 1.75rem;
+  --workspace-bg: var(--canvas-default);
+  --pane-gap: 0px;
+  --pane-radius: 0px;
+  --pane-shadow: none;
+  --pane-divider: var(--border-muted);
+  --pane-title-h: 2rem;
+  --doc-pad-y: var(--sp2);
+  --doc-pad-x: var(--sp3);
+  --doc-line-height: 1.6;
+  --inspector-pad-y: var(--sp2);
+  --inspector-pad-x: var(--sp2);
+  --field-min-h: 1.5rem;
   --elevation-1: none;
   --elevation-2: none;
   --elevation-3: none;
@@ -231,9 +271,7 @@ body {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell,
-    "Helvetica Neue", sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--font-body-md);
 }
 
@@ -510,6 +548,62 @@ button:not(:disabled):active,
 .ui-chip:hover:not(:disabled) {
   background-color: var(--hover-bg);
   color: var(--fg-default);
+}
+
+/*
+ * 複数から 1 つ選ぶ切り替え（一覧／マップ／日ごと、日・週・月、標準／コンパクト など）は
+ * どこでも同じ見た目にする。枠の中に選択肢を並べ、選んだものだけ面を敷いて太字にする。
+ * 面は下地の色に関係なく見分けられるよう、文字の色を薄く重ねる（--hover-bg だと、
+ * 設定のような明るめの下地で選んでいる側がほとんど見えなかった）。
+ * - .ui-segmented  枠（role="radiogroup" または SegmentedControl の group）
+ * - .ui-segment    選択肢。選んでいるものは aria-checked="true" か aria-pressed="true"
+ */
+.ui-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--shape-sm);
+}
+.ui-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--tap-min) - 6px);
+  margin: 0;
+  padding: 0 var(--sp2);
+  border: 0;
+  border-radius: var(--shape-xs);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--font-label-sm);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+.ui-segment:hover:not(:disabled) {
+  color: var(--fg-default);
+}
+.ui-segment[aria-checked="true"],
+.ui-segment[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--fg-default) 16%, transparent);
+  color: var(--fg-default);
+  font-weight: 600;
+  cursor: default;
+}
+.ui-segment:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+.ui-segment:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
 }
 
 /* 幅が足りないときにラベルを視覚的にだけ隠す。display:none と違い、

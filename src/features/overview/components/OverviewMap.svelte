@@ -1,5 +1,6 @@
 <script>
   import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import { nodeMenu } from "@features/tasks/utils/node_menu";
   import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { getContext, onDestroy, onMount, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
@@ -15,6 +16,7 @@
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
   import { tooltip } from "@lib/actions";
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { map_layout } from "@features/overview/stores/map_layout";
@@ -250,11 +252,49 @@
     return { right, left };
   });
 
-  function toggle(id) {
+  function toggle(id, key) {
     const next = new Set(expanded);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
+    const opening = !next.has(id);
+    if (opening) next.add(id);
+    else next.delete(id);
     expanded = next;
+    // 開いた子が視野の外（狭いペインでは右や下にはみ出しやすい）なら、見えるところまで動かす。
+    if (opening && key) void tick().then(() => showBranch(key));
+  }
+  /**
+   * 枝（そのノードと、開いた子）が視野に入るよう、足りないぶんだけ動かす。
+   * 入りきらないときは、ノードと最初の子が見える側（外側の端）に合わせる。
+   */
+  function showBranch(key) {
+    if (!canvas || !stage) return;
+    const own = stage.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!own) return;
+    const children = [...stage.querySelectorAll(`[data-parent-key="${CSS.escape(key)}"]`)];
+    if (!children.length) return;
+    const rects = [own, ...children].map((element) => element.getBoundingClientRect());
+    const box = {
+      left: Math.min(...rects.map((r) => r.left)),
+      right: Math.max(...rects.map((r) => r.right)),
+      top: Math.min(...rects.map((r) => r.top)),
+      bottom: Math.max(...rects.map((r) => r.bottom)),
+    };
+    const view = canvas.getBoundingClientRect();
+    const margin = 16;
+    const shift = (low, high, viewLow, viewHigh, preferLow) => {
+      if (high - low + 2 * margin > viewHigh - viewLow)
+        return preferLow ? low - (viewLow + margin) : high - (viewHigh - margin);
+      if (low < viewLow + margin) return low - (viewLow + margin);
+      if (high > viewHigh - margin) return high - (viewHigh - margin);
+      return 0;
+    };
+    // 左へ広がる枝は右端（ノード側）、右へ広がる枝は左端（ノード側）を優先して残す。
+    const ownRect = own.getBoundingClientRect();
+    const growsLeft = box.left < ownRect.left - 1;
+    const dx = shift(box.left, box.right, view.left, view.right, !growsLeft);
+    const dy = shift(box.top, box.bottom, view.top, view.bottom, true);
+    // 中心を置き直すとき（centerRoot）と同じく、すぐに動かす（ドラッグの途中で位置がずれない）。
+    if (dx) canvas.scrollLeft += dx;
+    if (dy) canvas.scrollTop += dy;
   }
   /** 開いている枝をすべて閉じる / 見えている枝を 1 段ずつ開く（多すぎるときは途中まで）。 */
   // まとめて開く・畳むと形が大きく変わるので、中心を視野の真ん中へ戻す（スクロールバーが
@@ -338,18 +378,24 @@
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           const element = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
-          if (element) centerOn(element);
+          if (element && !inView(element)) centerOn(element);
         })
       );
     });
   });
+  /** 要素がマップの視野にすっかり入っているか。 */
+  function inView(element) {
+    const a = canvas.getBoundingClientRect();
+    const b = element.getBoundingClientRect();
+    return b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom;
+  }
   function centerOn(element) {
     const a = canvas.getBoundingClientRect();
     const b = element.getBoundingClientRect();
     canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
     canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
   }
-  /** 中心を置き直すとき、代わりに視野の真ん中へ置くノード（一覧から切り替えた直後）。 */
+  /** 一覧から切り替えた直後に見せるノード。木をふつうに置いて、見えなければ真ん中へ寄せる。 */
   let showOnCenter = null;
   function flash(element) {
     element.classList.remove("Flash");
@@ -588,15 +634,16 @@
     const archived = Boolean($records?.[node.id]?.archived);
     const isToday = Boolean($records?.[node.id]?.today);
     const protectedNode = application.isProtected?.(node.id);
-    const items = [
-      { title: "名前を変更", action: "rename", shortcut: "F2", icon: MENU_ICON.rename },
-      { type: "separator" },
-      ...(isRoot
-        ? []
-        : [{ title: "下にノードを追加", action: "addBelow", icon: MENU_ICON.addBelow }]),
-      { title: "子ノードを追加", action: "addChild", icon: MENU_ICON.addChild },
-      { type: "separator" },
-      ...(isRoot
+    // まとまりと順番は node_menu.ts の決まり（行・詳細の「…」と同じ）。
+    const items = nodeMenu({
+      name: [{ title: "名前を変更", action: "rename", shortcut: "F2", icon: MENU_ICON.rename }],
+      add: [
+        ...(isRoot
+          ? []
+          : [{ title: "下にノードを追加", action: "addBelow", icon: MENU_ICON.addBelow }]),
+        { title: "子ノードを追加", action: "addChild", icon: MENU_ICON.addChild },
+      ],
+      view: isRoot
         ? []
         : [
             {
@@ -605,42 +652,47 @@
               shortcut: "ダブルクリック",
               icon: MENU_ICON.center,
             },
-          ]),
-      ...(protectedNode || isRoot
-        ? []
-        : [
-            {
-              title: isToday ? "今日から外す" : "今日に入れる",
-              action: isToday ? "unsetToday" : "setToday",
-              icon: MENU_ICON.today,
-            },
-            { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
-          ]),
-      ...(node.parentCount > 1 && parentId
-        ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
-        : []),
-      ...(protectedNode || isRoot
-        ? []
-        : [
-            { type: "separator" },
-            {
-              title: "アーカイブ",
-              action: "archive",
-              disabled: archived,
-              icon: MENU_ICON.archive,
-              caution: true,
-            },
-            { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
-          ]),
-    ];
+          ],
+      place:
+        node.parentCount > 1 && parentId
+          ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
+          : [],
+      mark:
+        protectedNode || isRoot
+          ? []
+          : [
+              {
+                title: isToday ? "今日から外す" : "今日に入れる",
+                action: isToday ? "unsetToday" : "setToday",
+                icon: MENU_ICON.today,
+              },
+              { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
+            ],
+      open: [
+        {
+          title: "添付のフォルダを開く",
+          action: "attachmentsFolder",
+          icon: MENU_ICON.attachmentsFolder,
+        },
+      ],
+      remove:
+        protectedNode || isRoot
+          ? []
+          : [
+              {
+                title: "アーカイブ",
+                action: "archive",
+                disabled: archived,
+                icon: MENU_ICON.archive,
+                caution: true,
+              },
+              { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
+            ],
+    });
     menu = {
       node,
       parentId,
-      items: items.filter(
-        (item, index, list) =>
-          item.type !== "separator" ||
-          (index > 0 && index < list.length - 1 && list[index - 1].type !== "separator")
-      ),
+      items,
       // メニューの幅（約 14rem）が右に収まらなければ、ボタンの右端にそろえて左へ開く。
       position:
         rect.left + 224 > window.innerWidth
@@ -660,6 +712,10 @@
     else if (action === "setToday") await application.setToday([node.id], true);
     else if (action === "unsetToday") await application.setToday([node.id], false);
     else if (action === "addToKnowledge") await application.addToKnowledge([node.id]);
+    else if (action === "attachmentsFolder")
+      await Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
+        showNotice(userErrorMessage(error))
+      );
     else if (action === "detach")
       await application.connect(
         { childId: node.id, removeParentId: parentId },
@@ -714,6 +770,19 @@
       renameInput?.focus();
       renameInput?.select();
     });
+  }
+  /**
+   * Enter・Esc で名前の入力を終えたら、そのノードの名前のボタンへフォーカスを戻す。
+   * 以前は入力欄が消えてフォーカスがページの外へ落ち、続けて押したキーが一覧や
+   * 画面全体のショートカットに効いた。
+   */
+  async function finishRenameByKey(commit) {
+    const id = renaming;
+    await finishRename(commit);
+    await tick();
+    const card = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
+    const target = card?.querySelector("button.NodeName") ?? card?.querySelector("button");
+    target?.focus({ preventScroll: true });
   }
   async function finishRename(commit) {
     const id = renaming;
@@ -904,29 +973,33 @@
     tick().then(() => {
       const shown =
         showOnCenter && canvas?.querySelector(`.Node:not(.Stub)[data-node-id="${showOnCenter}"]`);
+      if (shown) showOnCenter = null;
+      placeRoot();
+      // 見せたいノードは、木をふつうに置いたあとで視野に入っていなければ真ん中へ。
+      // いきなりそのノードを真ん中にすると、木全体が収まるときでも中心が端で切れた。
       if (shown) {
-        showOnCenter = null;
-        centerOn(shown);
+        if (!inView(shown)) centerOn(shown);
         flash(shown);
-        return;
       }
-      const root = canvas?.querySelector('[data-key="root"]');
-      if (!root) return;
-      const a = canvas.getBoundingClientRect();
-      const b = root.getBoundingClientRect();
-      if ($map_layout === "right") {
-        // 右だけ: 全体が視野に収まるなら、木全体を真ん中に（左に寄せると右が空く）。
-        // 収まらないときは、中心を左端寄りに置く。
-        let right = b.right;
-        for (const node of canvas.querySelectorAll(".Node")) {
-          right = Math.max(right, node.getBoundingClientRect().right);
-        }
-        const width = right - b.left;
-        if (width + 48 <= a.width) canvas.scrollLeft += b.left + width / 2 - (a.left + a.width / 2);
-        else canvas.scrollLeft += b.left - (a.left + 24);
-      } else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
-      canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
     });
+  }
+  function placeRoot() {
+    const root = canvas?.querySelector('[data-key="root"]');
+    if (!root) return;
+    const a = canvas.getBoundingClientRect();
+    const b = root.getBoundingClientRect();
+    if ($map_layout === "right") {
+      // 右だけ: 全体が視野に収まるなら、木全体を真ん中に（左に寄せると右が空く）。
+      // 収まらないときは、中心を左端寄りに置く。
+      let right = b.right;
+      for (const node of canvas.querySelectorAll(".Node")) {
+        right = Math.max(right, node.getBoundingClientRect().right);
+      }
+      const width = right - b.left;
+      if (width + 48 <= a.width) canvas.scrollLeft += b.left + width / 2 - (a.left + a.width / 2);
+      else canvas.scrollLeft += b.left - (a.left + 24);
+    } else canvas.scrollLeft += b.left + b.width / 2 - (a.left + a.width / 2);
+    canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
   }
   $effect(() => {
     const id = rootId;
@@ -1013,11 +1086,11 @@
       if (event.isComposing) return;
       if (event.key === "Enter") {
         event.preventDefault();
-        void finishRename(true);
+        void finishRenameByKey(true);
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        void finishRename(false);
+        void finishRenameByKey(false);
       }
     }}
     onblur={() => void finishRename(true)}
@@ -1135,7 +1208,8 @@
         class="Toggle"
         aria-expanded={node.expanded ? "true" : "false"}
         aria-label={`${node.name}の子 ${node.childCount} 件を${node.expanded ? "畳む" : "開く"}`}
-        onclick={() => toggle(node.id)}>{node.expanded ? "−" : `+${node.childCount}`}</button
+        onclick={() => toggle(node.id, node.key)}
+        >{node.expanded ? "−" : `+${node.childCount}`}</button
       >
     {/if}
   </div>
@@ -1220,24 +1294,26 @@
         }}
       />
     </label>
+    <!-- 凡例は色の点だけ（名前はツールチップとヘルプ）。4 つの語が並んでうるさかった。 -->
     <div class="Legend" role="group" aria-label="状態で絞る">
       {#each SEGMENTS as segment (segment.key)}
         <button
           type="button"
           class="LegendItem"
           aria-pressed={statuses.has(segment.key) ? "true" : "false"}
+          aria-label={segment.label}
           use:tooltip={tip(`${segment.label}で絞る`)}
           onclick={() => toggleStatus(segment.key)}
-          ><span class="Swatch" data-segment={segment.key}></span>{segment.label}</button
+          ><span class="Swatch" data-segment={segment.key}></span></button
         >
       {/each}
       {#if filtering}
-        <span class="FilterMode" role="radiogroup" aria-label="一致しない枝">
+        <span class="FilterMode ui-segmented" role="radiogroup" aria-label="一致しない枝">
           {#each FILTER_MODES as mode (mode.value)}
             <button
               type="button"
               role="radio"
-              class="FilterModeOption"
+              class="ui-segment"
               aria-checked={$map_filter_mode === mode.value ? "true" : "false"}
               use:tooltip={tip(mode.title)}
               onclick={() => map_filter_mode.set(mode.value)}>{mode.label}</button
@@ -1587,9 +1663,10 @@
   .LegendItem {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    min-width: calc(var(--tap-min) - 6px);
     min-height: calc(var(--tap-min) - 6px);
-    padding: 0 var(--sp1);
+    padding: 0;
     border: 1px solid transparent;
     border-radius: 999px;
     background: transparent;
@@ -1614,31 +1691,7 @@
     outline-offset: -2px;
   }
   .FilterMode {
-    display: inline-flex;
     margin-left: var(--sp1);
-    padding: 1px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
-  }
-  .FilterModeOption {
-    min-height: calc(var(--tap-min) - 8px);
-    padding: 0 var(--sp1);
-    border: 0;
-    border-radius: var(--shape-xs);
-    background: transparent;
-    color: var(--fg-muted);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .FilterModeOption[aria-checked="true"] {
-    background-color: var(--hover-bg);
-    color: var(--fg-default);
-    font-weight: 600;
-  }
-  .FilterModeOption:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -2px;
   }
   /* 右側の道具: アイコンのボタン（名前はツールチップと読み上げで示す）。 */
   .Tools,

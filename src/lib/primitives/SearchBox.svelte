@@ -1,6 +1,6 @@
 <script>
-  import IconButton from "@lib/primitives/IconButton.svelte";
   import { tooltip } from "@lib/actions";
+  import Switch from "@lib/primitives/Switch.svelte";
   import { filter } from "@stores";
   import { tag_index, active_tag } from "@features/memos/stores/tags";
   let searchMode = $state("full_text");
@@ -151,7 +151,14 @@
   };
 </script>
 
-<div class="SearchBoxRoot" data-page-search-skip bind:this={root_el}>
+<!-- 対象（全文・タグ）と「本文」は、欄に入ったとき・使っているときだけ出す。
+     ふだんは「一覧を絞る」だけの欄にする（小さな部品が並んでうるさかった）。 -->
+<div
+  class="SearchBoxRoot"
+  class:Engaged={terms.length > 0 || !!search_text || searchMode === "tags" || memoSearchEnabled}
+  data-page-search-skip
+  bind:this={root_el}
+>
   <select
     class="SearchMode"
     aria-label="絞り込みの対象"
@@ -224,52 +231,46 @@
       use:tooltip={params}
     />
   </div>
-  <IconButton
-    onclick={() => {
-      confirmChip();
-      search_box?.focus();
-    }}
-    ariaLabel="入力を絞り込み条件に追加"
-    tooltipContent="入力を絞り込み条件に追加"
-    variant="text"
-    use_ripple={true}
-    normalColor="var(--theme-color-Sub-main)"
-    activeColor="var(--theme-color-Sub-main)"
-    style={"margin: 0; box-shadow: none; width: var(--tap-min); height: var(--tap-min); --backgroundColor: transparent; flex-shrink: 0;"}
-  >
-    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"
-      ><path
-        d="M15.7955 15.8111L21 21M18 10.5C18 14.6421 14.6421 18 10.5 18C6.35786 18 3 14.6421 3 10.5C3 6.35786 6.35786 3 10.5 3C14.6421 3 18 6.35786 18 10.5Z"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      ></path></svg
-    >
-  </IconButton>
-  <!-- 本文も対象にするかの切り替え。絵（クリップボード）では意味が伝わらなかったので、
-       「本文」と書いたオン・オフのボタンにする。オンは面と強調の色で示す。 -->
-  <button
-    type="button"
+  <!-- 語は Enter で条件に入れる（虫めがねのボタンは置かない。ヘッダーの「探す」と紛れた）。 -->
+  <!-- 本文も対象にするかの切り替え。オン・オフなので、ほかのオン・オフと同じスイッチ
+       （Switch）にそろえる。 -->
+  <span
     class="MemoToggle"
-    class:on={memoSearchEnabled}
-    onclick={toggleMemoSearch}
-    aria-label={memoSearchEnabled ? "メモ本文を検索対象から外す" : "メモ本文も検索する"}
-    aria-pressed={memoSearchEnabled ? "true" : "false"}
     use:tooltip={{
       content: memoSearchEnabled ? "メモを検索対象から除外" : "メモも検索対象に含める",
-    }}>本文</button
+    }}
   >
+    <Switch
+      checked={memoSearchEnabled}
+      label="本文"
+      ariaLabel="メモ本文も検索する"
+      size="sm"
+      onchange={toggleMemoSearch}
+    />
+  </span>
 </div>
 
 <style>
+  .SearchBoxRoot:not(:focus-within):not(.Engaged) .SearchMode,
+  .SearchBoxRoot:not(:focus-within):not(.Engaged) .MemoToggle {
+    display: none;
+  }
+  /* 対象（全文・タグ）は欄の中の小さな切り替え。箱にすると入力欄の中にもう 1 つ欄が
+     あるように見えた。 */
   .SearchMode {
-    color: var(--fg-default);
-    background: var(--canvas-default);
-    border: 1px solid var(--border-muted);
-    border-radius: var(--shape-sm);
+    flex: 0 0 auto;
     height: 1.5rem;
+    padding: 0 var(--sp1);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--fg-muted);
     font: inherit;
+    font-size: var(--font-label-sm);
+    cursor: pointer;
+  }
+  .SearchMode:hover {
+    background-color: var(--hover-bg);
   }
   .SearchBoxRoot {
     width: clamp(6.75rem, 100%, 16.5rem);
@@ -278,7 +279,7 @@
     height: auto;
     margin: 0;
     display: flex;
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
     box-sizing: border-box;
     min-width: 0;
@@ -297,7 +298,8 @@
   }
   .SearchChips {
     display: flex;
-    flex: 1 1 auto;
+    /* 入力に 3rem 残らないときだけ「本文」が次の行へ折り返す。 */
+    flex: 1 1 3rem;
     flex-wrap: wrap;
     align-items: center;
     gap: 2px var(--sp1);
@@ -378,31 +380,17 @@
   .SearchBoxInput::placeholder {
     color: color-mix(in srgb, var(--theme-color-Sub-main) 55%, transparent);
   }
+  /* 欄が狭いときは、入力の上に重ねず次の行へ折り返す（右に寄せる）。 */
   .MemoToggle {
     flex-shrink: 0;
-    min-height: calc(var(--tap-min) - 4px);
-    margin: 0 2px;
-    padding: 0 var(--sp2);
-    border: 1px solid var(--border-muted);
-    border-radius: var(--shape-xs);
-    background: transparent;
+    display: inline-flex;
+    align-self: stretch;
+    margin: 0 2px 0 auto;
+  }
+  .MemoToggle :global(.Switch) {
     color: var(--fg-muted);
-    font: inherit;
-    font-size: var(--font-label-sm);
-    cursor: pointer;
   }
-  .MemoToggle:hover {
-    background-color: var(--hover-bg);
+  .MemoToggle :global(.Switch[aria-checked="true"]) {
     color: var(--fg-default);
-  }
-  .MemoToggle.on {
-    border-color: var(--accent-fg);
-    background-color: var(--accent-subtle);
-    color: var(--accent-fg);
-    font-weight: 600;
-  }
-  .MemoToggle:focus-visible {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: var(--focus-ring-offset);
   }
 </style>

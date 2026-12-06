@@ -326,9 +326,10 @@
 {/if}
 
 <style>
+  /* 通知は右下。右上だと詳細の題名の行のボタン（属性の欄・一覧をたたむ）を覆っていた。 */
   .notification-stack {
     position: fixed;
-    top: 2.25rem;
+    bottom: 0.75rem;
     right: 0.75rem;
     width: min(24rem, calc(100vw - 1.5rem));
     max-height: calc(100vh - 3rem);
@@ -348,7 +349,7 @@
     overflow: hidden;
   }
   :global(body) {
-    font-family: "Roboto", "Helvetica", "Arial", sans-serif;
+    font-family: var(--font-ui);
     padding: 0;
     margin: 0;
     overflow: hidden;
@@ -359,7 +360,7 @@
     box-sizing: border-box;
     height: 100vh;
     width: 100vw;
-    background-color: var(--theme-color-Main-dark);
+    background-color: var(--workspace-bg);
     margin: 0;
     padding: 0;
     overflow: hidden;

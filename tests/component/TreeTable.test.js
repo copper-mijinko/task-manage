@@ -755,6 +755,27 @@ describe("TreeTable after archiving or deleting a row", () => {
     expect(get(notice)?.actionLabel).toBe("元に戻す");
   });
 
+  // 一覧のショートカットは一覧の中（かどこにもフォーカスが無いとき）だけ。詳細の欄の
+  // ボタンなど、一覧の外にフォーカスがあるときの Delete で選んだノードを片付けない。
+  test("Delete, Ctrl+X and Esc pressed outside the list leave the selection alone", async () => {
+    await renderTree(withSibling());
+    await fireEvent.click(screen.getByTestId("select-task-1"));
+    await tick();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      outside.focus();
+      for (const init of [{ key: "Delete" }, { key: "x", ctrlKey: true }, { key: "Escape" }])
+        await fireEvent.keyDown(outside, init);
+      await settle();
+      expect(backend.node("task-1").archived).toBeFalsy();
+      expect(get(table_selected_id)).toBe("task-1");
+      expect(get(notice)).toBeFalsy();
+    } finally {
+      outside.remove();
+    }
+  });
+
   test("the last row falls back to the row above", async () => {
     await renderTree(withSibling());
     await fireEvent.click(screen.getByTestId("select-task-2"));

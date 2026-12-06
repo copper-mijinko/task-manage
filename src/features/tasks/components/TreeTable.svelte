@@ -1253,8 +1253,21 @@
     return (e.ctrlKey || e.metaKey) && ["c", "C", "x", "X", "a", "A"].includes(e.key);
   }
 
+  /**
+   * 一覧のショートカット（Delete・Ctrl+X/C/V・Ctrl+A・Esc）を効かせてよい場所か。
+   * 一覧の中か、どこにもフォーカスが無いとき（ページの本体）だけ。以前は窓全体で
+   * 受けていたので、詳細の右の欄やマップ・サイドバーのボタンにフォーカスがあるときに
+   * Delete を押すと、一覧で選んでいるノードがアーカイブされた。
+   */
+  function isInListScope(target) {
+    if (!(target instanceof Node)) return true;
+    if (target === document.body || target === document.documentElement) return true;
+    return Boolean(table_root?.contains(target));
+  }
+
   function handleGlobalKeydown(e) {
     if (isEditingText() || isTextEditingTarget(e.target) || shouldPrioritizeSelectedText(e)) return;
+    if (!isInListScope(e.target)) return;
     // Selection-aware shortcuts (Esc / Ctrl+A / Delete) act on the multi-selection.
     if (e.key === "Escape") {
       if (selectionSize > 0) {

@@ -5,7 +5,9 @@ import { describe, expect, test, vi } from "vitest";
 
 import TreeTableRow from "@features/tasks/components/TreeTableRow.svelte";
 import { writable } from "svelte/store";
+import { tree_row_numbers } from "@stores/preferences";
 import { applicationStub, renderWithApplicationStub } from "../helpers/application_stub.js";
+import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
 describe("TreeTableRow", () => {
   function createProps() {
@@ -75,6 +77,33 @@ describe("TreeTableRow", () => {
     expect(onaddbelow).toHaveBeenCalledWith({ id: "task-1", path: "project-1/task-1" });
   });
 
+  // 行の「…」から、そのノードの添付のフォルダーを開ける（右の欄を出さなくてよい）。
+  test("opens the node's attachments folder from the row menu", async () => {
+    const openAssetFolder = vi.fn().mockResolvedValue({ success: true });
+    const props = createProps();
+    renderWithApplicationStub(
+      TreeTableRow,
+      { ...props, row: { ...props.row, path: "project-1/task-1" } },
+      applicationStub({ openAssetFolder })
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "添付のフォルダを開く" }));
+    expect(openAssetFolder).toHaveBeenCalledWith("task-1");
+  });
+
+  // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。
+  test("the row menu follows the shared node-menu order", async () => {
+    const props = createProps();
+    renderWithApplicationStub(TreeTableRow, {
+      ...props,
+      row: { ...props.row, path: "project-1/task-1" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "ノード操作を開く" }));
+    const groups = expectNodeMenuOrder(await screen.findByRole("menu", { name: "ノードの操作" }));
+    expect(groups.at(0)).toBe("name");
+    expect(groups.at(-1)).toBe("remove");
+  });
+
   // 名前の入力中は、Space・矢印キーを入力欄の操作に使う（行の選択・移動に取らない）。
   test("leaves Space and arrow keys to a text field inside the row", async () => {
     const onnavigate = vi.fn();
@@ -95,6 +124,24 @@ describe("TreeTableRow", () => {
 
     await fireEvent.keyDown(row, { key: "ArrowDown" });
     expect(onnavigate).toHaveBeenCalledTimes(1);
+  });
+
+  // 行の中のボタンの Space は、そのボタンを押す（行の選択に取らない。Enter と同じ）。
+  test("leaves Space on a button inside the row to the button", async () => {
+    const props = createProps();
+    const { container } = renderWithApplicationStub(TreeTableRow, {
+      ...props,
+      row: { ...props.row, path: "project-1/task-1" },
+    });
+    const menuButton = screen.getByRole("button", { name: "ノード操作を開く" });
+    const event = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    menuButton.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+
+    const row = container.querySelector('[role="row"]');
+    const onRow = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    row.dispatchEvent(onRow);
+    expect(onRow.defaultPrevented).toBe(true);
   });
 
   // ナレッジの置き場所の行は、名前の前に本の印を出す（置き場所が変われば印も変わる）。
@@ -167,6 +214,24 @@ describe("TreeTableRow", () => {
     const { container } = renderWithApplicationStub(TreeTableRow, createProps());
 
     expect(container.querySelector('[role="row"]')).not.toHaveClass("RootRow");
+  });
+
+  // 行番号は既定で出さず、設定の「一覧の行番号」で出す。
+  test("shows the row number only when the setting is on", () => {
+    const { container, unmount } = renderWithApplicationStub(TreeTableRow, {
+      ...createProps(),
+      lineNumber: 7,
+    });
+    expect(container.querySelector(".RowNumber")).toBeNull();
+    unmount();
+
+    tree_row_numbers.set(true);
+    try {
+      const shown = renderWithApplicationStub(TreeTableRow, { ...createProps(), lineNumber: 7 });
+      expect(shown.container.querySelector(".RowNumber")?.textContent).toBe("7");
+    } finally {
+      tree_row_numbers.set(false);
+    }
   });
 
   test("checks the box for a selected row", () => {

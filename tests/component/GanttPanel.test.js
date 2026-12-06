@@ -1,5 +1,3 @@
-import { fireEvent } from "@testing-library/svelte";
-import { get } from "svelte/store";
 import { tick } from "svelte";
 
 import GanttPanel from "@features/gantt/components/GanttPanel.svelte";
@@ -131,19 +129,18 @@ describe("GanttPanel", () => {
     expect(headerCell.children[1].textContent).toMatch(/^[日月火水木金土]$/);
   });
 
-  test("renders a left aligned gantt title row with scale buttons", async () => {
-    const { container, getByRole } = await renderGantt();
+  test("keeps the date header free of the scale buttons (they live in the list toolbar)", async () => {
+    const { container, queryByRole } = await renderGantt();
     await tick();
 
-    const title = container.querySelector(".GanttTitle");
-
-    expect(title).toHaveTextContent("ガント");
-    expect(title).toHaveClass("GanttTitle");
-    expect(container.querySelector(".GanttTitleRow .ScaleButtons")).toBeInTheDocument();
+    // 目盛りの切り替えは一覧のツールバーへ移した。見出しの日付の上に重ねない。
+    expect(container.querySelector(".ScaleButtons")).not.toBeInTheDocument();
+    expect(queryByRole("button", { name: "月表示" })).not.toBeInTheDocument();
     expect(container.querySelector(".TimelineHeaderViewport .HeaderCell")).toBeInTheDocument();
 
-    await fireEvent.click(getByRole("button", { name: "月表示" }));
-    expect(get(ganttScale)).toBe("month");
+    ganttScale.set("month");
+    await tick();
+    expect(container.querySelector(".HeaderCellDate")).toHaveTextContent(/\d{4}年\d{1,2}月/);
   });
 
   test("uses the dark theme header color variant when the app is dark", async () => {

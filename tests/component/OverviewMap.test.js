@@ -6,6 +6,7 @@ import { active_row_path, clearSelection, show_completed } from "@stores/ui";
 import { map_trail } from "@features/overview/stores/map_trail";
 import { map_layout } from "@features/overview/stores/map_layout";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
+import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
 /** 俯瞰マップ：畳んだ枝を開き、ラベルを押すとそのノードを開く。選んだノード・ダブルクリックで中心にする。 */
 function project() {
@@ -155,6 +156,16 @@ describe("OverviewMap", () => {
     expect(map).toHaveTextContent("一致 1 件");
   });
 
+  // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。
+  test("the map menu follows the shared node-menu order", async () => {
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
+    await fireEvent.click(stage.querySelector('[aria-label="First Taskの操作"]'));
+    const groups = expectNodeMenuOrder(screen.getByRole("menu", { name: "ノードの操作" }));
+    expect(groups.at(0)).toBe("name");
+    expect(groups.at(-1)).toBe("remove");
+  });
+
   test("adds a child from a label's menu and names it in place", async () => {
     const { backend } = await renderWithGraph(OverviewMap, { tree: project() });
     const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
@@ -169,6 +180,31 @@ describe("OverviewMap", () => {
     const names = Object.values(backend.graph().nodes).map((node) => node.name);
     expect(names).toContain("Map Child");
     expect(stage).toHaveTextContent("Map Child");
+  });
+
+  // 名前の入力を Enter・Esc で終えたら、そのノードの名前へフォーカスを戻す
+  // （以前はページの外へ落ち、続けて押したキーが画面全体のショートカットに効いた）。
+  test("returns the focus to the node after renaming with Enter or Esc", async () => {
+    const { backend } = await renderWithGraph(OverviewMap, { tree: project() });
+    const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
+    for (const [key, typed, expected] of [
+      ["Escape", "Discarded", "First Task"],
+      ["Enter", "Renamed", "Renamed"],
+    ]) {
+      const current = Object.values(backend.graph().nodes).find((n) => n.id === "task-1").name;
+      await fireEvent.click(stage.querySelector(`[aria-label="${current}の操作"]`));
+      await fireEvent.click(screen.getByRole("menuitem", { name: /名前を変更/ }));
+      await settle();
+      const input = await screen.findByRole("textbox", { name: `${current}の名前` });
+      await fireEvent.input(input, { target: { value: typed } });
+      await fireEvent.keyDown(input, { key });
+      await settle();
+      expect(Object.values(backend.graph().nodes).find((n) => n.id === "task-1").name).toBe(
+        expected
+      );
+      expect(document.activeElement).toHaveClass("NodeName");
+      expect(document.activeElement).toHaveTextContent(expected);
+    }
   });
 
   // 子の数の上限より後ろに足しても、名前の欄が出る（以前は見えないまま何も起きなかった）。
