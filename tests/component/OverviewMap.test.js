@@ -171,6 +171,31 @@ describe("OverviewMap", () => {
     expect(stage).toHaveTextContent("Map Child");
   });
 
+  // 名前の入力を Enter・Esc で終えたら、そのノードの名前へフォーカスを戻す
+  // （以前はページの外へ落ち、続けて押したキーが画面全体のショートカットに効いた）。
+  test("returns the focus to the node after renaming with Enter or Esc", async () => {
+    const { backend } = await renderWithGraph(OverviewMap, { tree: project() });
+    const stage = screen.getByRole("tree", { name: "俯瞰マップ" });
+    for (const [key, typed, expected] of [
+      ["Escape", "Discarded", "First Task"],
+      ["Enter", "Renamed", "Renamed"],
+    ]) {
+      const current = Object.values(backend.graph().nodes).find((n) => n.id === "task-1").name;
+      await fireEvent.click(stage.querySelector(`[aria-label="${current}の操作"]`));
+      await fireEvent.click(screen.getByRole("menuitem", { name: /名前を変更/ }));
+      await settle();
+      const input = await screen.findByRole("textbox", { name: `${current}の名前` });
+      await fireEvent.input(input, { target: { value: typed } });
+      await fireEvent.keyDown(input, { key });
+      await settle();
+      expect(Object.values(backend.graph().nodes).find((n) => n.id === "task-1").name).toBe(
+        expected
+      );
+      expect(document.activeElement).toHaveClass("NodeName");
+      expect(document.activeElement).toHaveTextContent(expected);
+    }
+  });
+
   // 子の数の上限より後ろに足しても、名前の欄が出る（以前は見えないまま何も起きなかった）。
   test("names a child added past the shown limit of a branch", async () => {
     const tree = project();

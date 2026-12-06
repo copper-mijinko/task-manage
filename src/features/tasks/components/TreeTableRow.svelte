@@ -250,6 +250,15 @@
     // 名前などを入力している欄からの Space・矢印キーは、その欄の文字の操作に使う
     // （行の選択・移動に取らない）。
     if (e.target !== e.currentTarget && isTextEntry(e.target)) return;
+    // 行の中のボタン（…・ステータス・日付）の Space は、そのボタンを押す（Enter と同じ）。
+    // 以前は行の選択に取られ、Space ではボタンが開かなかった。
+    if (
+      e.key === " " &&
+      e.target !== e.currentTarget &&
+      e.target instanceof Element &&
+      e.target.closest("button, a[href], select, [role='button']")
+    )
+      return;
     if (e.key === " ") {
       e.preventDefault();
       select(e);

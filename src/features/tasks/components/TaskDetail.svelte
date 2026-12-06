@@ -334,8 +334,11 @@
    */
   let editingField = $state(null);
   let fieldEditor = $state();
+  /** 題名を直し始めたときの名前。Esc で取り消すときに戻す。 */
+  let nameBeforeEdit = "";
   async function editField(field) {
     if (isArchived) return;
+    if (field === "name") nameBeforeEdit = name;
     editingField = field;
     await tick();
     const target = fieldEditor?.matches?.("input")
@@ -346,8 +349,22 @@
   }
   /** @type {HTMLButtonElement | undefined} */
   let titleButton = $state();
+  /** @type {HTMLButtonElement | undefined} */
+  let tagsButton = $state();
   function finishFieldEdit() {
     flushNameChange();
+    editingField = null;
+  }
+  /**
+   * Esc で欄の編集を取り消す（一覧で名前を直すときの Esc と同じ）。題名は打つそばから
+   * 保存しているので、直し始めたときの名前に戻す。以前は Esc でも打った内容が残った。
+   */
+  function cancelFieldEdit() {
+    if (editingField === "name") {
+      changeDataDebounce.cancel();
+      const live = getLiveNode()?.data?.name ?? "";
+      if (live !== nameBeforeEdit) changeTaskField("name", nameBeforeEdit);
+    }
     editingField = null;
   }
   /** 欄の外へフォーカスが出たら、その欄の編集を終える。 */
@@ -651,7 +668,8 @@
               if (editingProperties || event.isComposing) return;
               if (event.key === "Enter" || event.key === "Escape") {
                 event.preventDefault();
-                finishFieldEdit();
+                if (event.key === "Escape") cancelFieldEdit();
+                else finishFieldEdit();
                 // 入力欄が消えるとフォーカスがページの外へ落ち、続けて押した Esc で選択まで
                 // 外れていた。題名のボタンへ戻す。
                 void tick().then(() => titleButton?.focus());
@@ -891,10 +909,23 @@
 
             <div class="detail-field detail-field-wide">
               <span class="detail-label" id="lbl-task-tags">タグ</span>
-              {#if editingTags}<div
+              {#if editingTags}
+                <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+                <div
                   class="detail-tags-editor"
+                  role="group"
+                  aria-labelledby="lbl-task-tags"
                   bind:this={fieldEditor}
                   onfocusout={(event) => !editingProperties && finishWhenFocusLeaves(event)}
+                  onkeydown={(event) => {
+                    // Esc: 打ちかけのタグは TagField が捨てる。ここで欄を閉じ、タグのボタンへ戻す
+                    // （狭いときに重ねた右の欄まで閉じない）。
+                    if (event.key !== "Escape" || editingProperties || event.isComposing) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelFieldEdit();
+                    void tick().then(() => tagsButton?.focus());
+                  }}
                 >
                   <TagField
                     tags={taskTags}
@@ -909,6 +940,7 @@
                       >{taskTags.join(" · ") || "未設定"}</span
                     >
                   {:else}<button
+                      bind:this={tagsButton}
                       type="button"
                       class="detail-value detail-value-button"
                       class:unset={!taskTags.length}

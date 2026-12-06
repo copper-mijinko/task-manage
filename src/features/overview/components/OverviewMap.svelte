@@ -759,6 +759,19 @@
       renameInput?.select();
     });
   }
+  /**
+   * Enter・Esc で名前の入力を終えたら、そのノードの名前のボタンへフォーカスを戻す。
+   * 以前は入力欄が消えてフォーカスがページの外へ落ち、続けて押したキーが一覧や
+   * 画面全体のショートカットに効いた。
+   */
+  async function finishRenameByKey(commit) {
+    const id = renaming;
+    await finishRename(commit);
+    await tick();
+    const card = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
+    const target = card?.querySelector("button.NodeName") ?? card?.querySelector("button");
+    target?.focus({ preventScroll: true });
+  }
   async function finishRename(commit) {
     const id = renaming;
     if (!id) return;
@@ -1061,11 +1074,11 @@
       if (event.isComposing) return;
       if (event.key === "Enter") {
         event.preventDefault();
-        void finishRename(true);
+        void finishRenameByKey(true);
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        void finishRename(false);
+        void finishRenameByKey(false);
       }
     }}
     onblur={() => void finishRename(true)}

@@ -114,6 +114,10 @@ export const HELP_SECTIONS: HelpSection[] = [
           { keys: [["Esc"]], does: "選択を外す" },
           { keys: [["F6"]], does: "一覧と詳細を行き来する" },
           {
+            how: "一覧の中にフォーカスがあるとき",
+            does: "Delete・Ctrl+X/C/V・Ctrl+A・Esc は一覧に効く（詳細やマップのボタン、入力欄では効かない）",
+          },
+          {
             how: "ツールバーの「⋯」→「選んだ行へ」",
             does: "選んでいる行を一覧のまん中に出す（絞り込みを外したときも、選んだ行へ戻る）",
           },

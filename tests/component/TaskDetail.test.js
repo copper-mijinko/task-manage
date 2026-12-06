@@ -168,6 +168,33 @@ describe("TaskDetail", () => {
     expect(backend.node("task-1").dueDate).toBe("2026-12-01");
   });
 
+  // Esc は取り消し（一覧で名前を直すときと同じ）。題名は打つそばから保存されるので、
+  // 保存された後の Esc でも直し始めたときの名前に戻す。タグは打ちかけを足さずに閉じる。
+  test("Esc cancels an in-place edit of the title and of the tags", async () => {
+    table_selected_id.set("task-1");
+    await renderDetail();
+
+    await fireEvent.click(screen.getByRole("button", { name: "ノード名を変更（First Task）" }));
+    const input = screen.getByLabelText("ノード名");
+    await fireEvent.input(input, { target: { value: "Typed" } });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await settle();
+    expect(backend.node("task-1").name).toBe("Typed");
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await settle();
+    expect(backend.node("task-1").name).toBe("First Task");
+    expect(screen.getByRole("button", { name: "ノード名を変更（First Task）" })).toHaveFocus();
+
+    await fireEvent.click(screen.getByRole("button", { name: /タグを編集/ }));
+    const tags = screen.getByRole("textbox", { name: "ノードのタグ" });
+    await fireEvent.input(tags, { target: { value: "half" } });
+    await fireEvent.keyDown(tags, { key: "Escape" });
+    await settle();
+    expect(screen.queryByRole("textbox", { name: "ノードのタグ" })).toBeNull();
+    expect(screen.getByRole("button", { name: /タグを編集/ })).toHaveFocus();
+    expect(backend.node("task-1").tags ?? []).not.toContain("half");
+  });
+
   test("shows the recorded creation and completion times in the overview", async () => {
     Object.assign(project.data.children[0].data, {
       status: "Completed",

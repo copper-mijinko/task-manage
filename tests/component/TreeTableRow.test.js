@@ -98,6 +98,24 @@ describe("TreeTableRow", () => {
     expect(onnavigate).toHaveBeenCalledTimes(1);
   });
 
+  // 行の中のボタンの Space は、そのボタンを押す（行の選択に取らない。Enter と同じ）。
+  test("leaves Space on a button inside the row to the button", async () => {
+    const props = createProps();
+    const { container } = renderWithApplicationStub(TreeTableRow, {
+      ...props,
+      row: { ...props.row, path: "project-1/task-1" },
+    });
+    const menuButton = screen.getByRole("button", { name: "ノード操作を開く" });
+    const event = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    menuButton.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+
+    const row = container.querySelector('[role="row"]');
+    const onRow = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    row.dispatchEvent(onRow);
+    expect(onRow.defaultPrevented).toBe(true);
+  });
+
   // ナレッジの置き場所の行は、名前の前に本の印を出す（置き場所が変われば印も変わる）。
   test("marks the knowledge place row and follows changes of the place", async () => {
     const props = createProps();
