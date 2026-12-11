@@ -11,9 +11,12 @@
   import {
     Direction,
     EditorView,
+    crosshairCursor,
+    drawSelection,
     keymap,
     layer,
     lineNumbers,
+    rectangularSelection,
     placeholder,
     type LayerMarker,
     type ViewUpdate,
@@ -1539,8 +1542,113 @@
     return template.innerHTML;
   }
 
+  // コードブロックの行番号。番号はコードの外（左の列）に置き、選べないようにするので、
+  // ドラッグで選んでもコピーに番号が入らない。番号を押す・ドラッグすると、その行
+  // （の範囲）をまるごと選ぶ（Ctrl+C で行ごとコピーできる。編集の行番号と同じ）。
+  function codeLineCount(code: HTMLElement) {
+    const text = code.textContent ?? "";
+    const trimmed = text.endsWith("\n") ? text.slice(0, -1) : text;
+    return trimmed.split("\n").length;
+  }
+
+  function addCodeLineNumbers(pre: HTMLElement, code: HTMLElement) {
+    if (pre.querySelector(".code-gutter")) return;
+    const lines = codeLineCount(code);
+    if (lines < 2) return;
+    const gutter = document.createElement("span");
+    gutter.className = "code-gutter";
+    gutter.setAttribute("aria-hidden", "true");
+    for (let line = 1; line <= lines; line += 1) {
+      const number = document.createElement("span");
+      number.textContent = String(line);
+      number.dataset.line = String(line);
+      gutter.appendChild(number);
+    }
+    pre.classList.add("has-line-numbers");
+    pre.insertBefore(gutter, code);
+    gutter.addEventListener("mousedown", (event) => startCodeLineSelection(event, gutter, code));
+    // ダブルクリックで編集に入らない（行を選ぶ操作なので）。
+    gutter.addEventListener("dblclick", (event) => event.stopPropagation());
+    gutter.addEventListener("click", (event) => event.stopPropagation());
+  }
+
+  // code の中の「line 行目の先頭」の位置（テキストノードと文字の位置）。
+  function codeLineBoundary(code: HTMLElement, line: number): { node: Node; offset: number } {
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    let seen = 1;
+    // （Text は CodeMirror の文書の型と名前がかぶるので、DOM のノードは Node で扱う）
+    let last: Node | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      last = node;
+      if (seen >= line) return { node, offset: 0 };
+      const text = node.nodeValue ?? "";
+      for (let index = 0; index < text.length; index += 1) {
+        if (text[index] !== "\n") continue;
+        seen += 1;
+        if (seen === line) return { node, offset: index + 1 };
+      }
+    }
+    return last ? { node: last, offset: (last.nodeValue ?? "").length } : { node: code, offset: 0 };
+  }
+
+  function selectCodeLines(code: HTMLElement, from: number, to: number) {
+    const first = Math.min(from, to);
+    const last = Math.max(from, to);
+    const start = codeLineBoundary(code, first);
+    const end = codeLineBoundary(code, last + 1);
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  function lineNumberAt(gutter: HTMLElement, clientY: number) {
+    const numbers = Array.from(gutter.children) as HTMLElement[];
+    let line = 1;
+    for (const number of numbers) {
+      if (number.getBoundingClientRect().top <= clientY) line = Number(number.dataset.line);
+    }
+    return line;
+  }
+
+  function startCodeLineSelection(event: MouseEvent, gutter: HTMLElement, code: HTMLElement) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const anchor = lineNumberAt(gutter, event.clientY);
+    selectCodeLines(code, anchor, anchor);
+    const move = (moveEvent: MouseEvent) => {
+      selectCodeLines(code, anchor, lineNumberAt(gutter, moveEvent.clientY));
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  }
+
+  // marked は GFM のチェックリストに class を付けない。印を付けないと、プレビューで
+  // チェックを押しても本文に書き戻されず（見た目だけ変わり、開き直すと戻る）、
+  // 「•」とチェックボックスが二重に並んでいた。
+  function markTaskLists(root: HTMLElement) {
+    root.querySelectorAll("li").forEach((item) => {
+      const first = item.firstElementChild;
+      const startsWithCheckbox =
+        first instanceof HTMLInputElement &&
+        first.type === "checkbox" &&
+        !(item.firstChild instanceof globalThis.Text && item.firstChild.nodeValue?.trim());
+      if (!startsWithCheckbox) return;
+      item.classList.add("task-list-item");
+      item.parentElement?.classList.add("contains-task-list");
+    });
+  }
+
   function injectCopyButtons(root: HTMLElement | null) {
     if (!root) return;
+    markTaskLists(root);
     root.querySelectorAll("pre").forEach((pre) => {
       const code = pre.querySelector("code");
       if (!code) return;
@@ -1558,6 +1666,8 @@
         pre.setAttribute("data-lang", lang);
       }
 
+      addCodeLineNumbers(pre, code);
+
       if (pre.querySelector(".copy-btn")) return;
       const btn = document.createElement("button");
       btn.className = "copy-btn";
@@ -1565,7 +1675,8 @@
       btn.setAttribute("aria-label", "コードをコピー");
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const text = code.innerText ?? code.textContent ?? "";
+        // code を block にしたので innerText は最後に改行が付く。1 つだけ落とす。
+        const text = (code.innerText ?? code.textContent ?? "").replace(/\n$/, "");
         void navigator.clipboard.writeText(text).then(() => {
           btn.textContent = "コピー済み";
           btn.classList.add("copied");
@@ -2043,11 +2154,59 @@
     { tag: t.meta, opacity: "0.55" },
   ]);
 
+  // 行番号を押すとその行を、行番号の上をドラッグするとその範囲の行をまるごと選ぶ
+  // （行末の改行まで。Ctrl+C で行ごとコピーできる）。Shift を押しながらだと、いまの
+  // 選択の始まりからその行までを選ぶ。
+  function selectLinesFromGutter(editorView: EditorView, line: { from: number }, event: Event) {
+    const mouse = event as MouseEvent;
+    if (mouse.button !== 0) return false;
+    mouse.preventDefault();
+    const doc = editorView.state.doc;
+    const lineAt = (y: number) => {
+      const block = editorView.lineBlockAtHeight(y - editorView.documentTop);
+      return doc.lineAt(Math.max(0, Math.min(block.from, doc.length))).number;
+    };
+    const anchorLine = mouse.shiftKey
+      ? doc.lineAt(editorView.state.selection.main.anchor).number
+      : doc.lineAt(line.from).number;
+    const select = (toLine: number) => {
+      const first = doc.line(Math.min(anchorLine, toLine));
+      const last = doc.line(Math.max(anchorLine, toLine));
+      const end = last.number < doc.lines ? last.to + 1 : last.to;
+      const forward = toLine >= anchorLine;
+      editorView.dispatch({
+        selection: forward
+          ? EditorSelection.single(first.from, end)
+          : EditorSelection.single(end, first.from),
+        userEvent: "select.pointer",
+      });
+    };
+    select(doc.lineAt(line.from).number);
+    editorView.focus();
+    const move = (moveEvent: MouseEvent) => select(lineAt(moveEvent.clientY));
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    return true;
+  }
+
   function buildExtensions() {
     return [
       editorTheme,
       searchPhrases,
-      lineNumbers(),
+      lineNumbers({ domEventHandlers: { mousedown: selectLinesFromGutter } }),
+      // 矩形選択: Ctrl か Alt を押しながらドラッグ（秀丸などと同じ）。複数の範囲を描くので
+      // drawSelection と allowMultipleSelections も要る。Alt を押している間は十字の形にする。
+      EditorState.allowMultipleSelections.of(true),
+      drawSelection(),
+      rectangularSelection({ eventFilter: (event) => event.altKey || event.ctrlKey }),
+      // Ctrl は矩形選択に使うので、「Ctrl+クリックで選択を足す」（既定）はやめる。
+      // 足す動きのままだと、矩形が前の選択に足されてしまう（秀丸と違う）。
+      EditorView.clickAddsSelectionRange.of(() => false),
+      crosshairCursor({ key: "Alt" }),
       search({ top: true }),
       placeholder("Markdown で入力…"),
       visibleSpaces,
@@ -3743,8 +3902,9 @@
     opacity: 0.65;
   }
 
+  /* リンクは文字として読める *-text の色（Primary-main はライトの地で 3.5:1 だった）。 */
   .preview :global(a) {
-    color: var(--theme-color-Primary-main);
+    color: var(--theme-color-Primary-text);
     text-decoration: underline;
     cursor: pointer;
   }
@@ -3757,7 +3917,8 @@
     border-radius: var(--shape-pill);
     text-decoration: none;
     font-weight: 600;
-    background: color-mix(in srgb, var(--theme-color-Primary-main) 12%, transparent);
+    /* 塗りは薄く（12% だとライトで文字が 4.4:1 に沈んだ）。 */
+    background: color-mix(in srgb, var(--theme-color-Primary-main) 7%, transparent);
     border: 1px solid color-mix(in srgb, var(--theme-color-Primary-main) 45%, transparent);
   }
 
@@ -3771,23 +3932,58 @@
     font-size: 0.8em;
   }
 
+  /* インラインコードは前後の文字と離し（左右の余白と外側の間）、行の高さを変えない
+     （縦の余白は小さく）。折り返したときも両端に余白と角丸が付くように clone。 */
   .preview :global(code) {
     font-family: var(--memo-editor-font);
-    font-size: 0.85em;
-    background-color: var(--theme-color-Main-dark);
-    padding: 0.1em 0.35em;
+    font-size: 0.875em;
+    background-color: var(--code-bg);
+    padding: 0.125em 0.4em;
+    margin: 0 0.2em;
     border-radius: var(--shape-xs);
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 20%, transparent);
+    border: 1px solid var(--code-border);
+    box-decoration-break: clone;
   }
 
+  /* コードブロックは「行番号の列」と「コード」の 2 列。行番号の列は横にスクロールしても
+     左に残る（sticky）。行番号は選べない（コピーに入らない）。 */
   .preview :global(pre) {
-    background-color: var(--theme-color-Main-dark);
+    background-color: var(--code-bg);
     padding: var(--sp3) var(--sp4);
     border-radius: var(--shape-sm);
     overflow-x: auto;
     margin: 0.75em 0;
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 25%, transparent);
+    border: 1px solid var(--code-border);
     position: relative;
+  }
+
+  .preview :global(pre.has-line-numbers) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-left: 0;
+  }
+
+  .preview :global(pre .code-gutter) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--sp3) 0 var(--sp3);
+    margin-right: var(--sp3);
+    background-color: var(--code-bg);
+    border-right: 1px solid var(--code-border);
+    color: var(--code-comment);
+    font-family: var(--memo-editor-font);
+    font-size: var(--font-body-sm);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    user-select: none;
+    cursor: pointer;
+  }
+
+  .preview :global(pre .code-gutter > span:hover) {
+    color: var(--theme-color-Primary-text);
   }
 
   .preview :global(pre[data-lang]) {
@@ -3812,8 +4008,10 @@
   }
 
   .preview :global(pre code) {
+    display: block;
     background: none;
     padding: 0;
+    margin: 0;
     border: none;
     font-size: var(--font-body-sm);
   }
@@ -3830,7 +4028,8 @@
     border-radius: var(--shape-xs);
     color: var(--theme-color-Sub-main);
     cursor: pointer;
-    opacity: 0.45;
+    /* ふだんは控えめに、でも読める濃さ（0.45 ではライトで 2.2:1 だった）。 */
+    opacity: 0.8;
     transition:
       opacity 0.15s ease,
       background-color 0.1s ease;
@@ -3883,7 +4082,7 @@
   }
 
   .preview :global(blockquote) {
-    border-left: 3px solid var(--theme-color-Sub-dark);
+    border-left: 3px solid color-mix(in srgb, var(--theme-color-Sub-dark) 30%, transparent);
     margin: 0.5em 0;
     padding: 0.25em 0.75em;
     color: var(--theme-color-Sub-main);
@@ -3908,22 +4107,26 @@
     list-style: none;
     display: flex;
     gap: var(--sp2);
-    align-items: flex-start;
+    align-items: baseline;
   }
 
   /* プレビューのチェックボックスは本文の `- [ ]` を書き換える実操作なので
      飾りではない。実測 13x13 で SC 2.5.8 の 24px を割っていた。 */
+  /* 文字の大きさにそろえる（タップ用の大きさだと本文より目立った）。押せる範囲は
+     項目の行の高さがあるので足りる。 */
   .preview :global(.task-list-item input[type="checkbox"]) {
-    width: var(--tap-min);
-    height: var(--tap-min);
-    margin-top: 0;
+    flex: 0 0 auto;
+    width: 1.05em;
+    height: 1.05em;
+    margin: 0;
+    transform: translateY(0.15em);
     accent-color: var(--theme-color-Primary-main);
     cursor: pointer;
   }
 
   .preview :global(hr) {
     border: none;
-    border-top: 1px solid var(--theme-color-Sub-dark);
+    border-top: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 35%, transparent);
     margin: 1em 0;
   }
 
@@ -3934,13 +4137,16 @@
     font-size: var(--font-body-md);
   }
 
+  /* 表の線は本文より弱く（ライトで黒い格子が本文より目立っていた）。 */
   .preview :global(th),
   .preview :global(td) {
-    border: 1px solid var(--theme-color-Sub-dark);
+    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 28%, transparent);
     padding: 0.3em 0.6em;
   }
 
   .preview :global(th) {
-    background-color: var(--theme-color-Main-dark);
+    background-color: var(--code-bg);
+    font-weight: 700;
+    text-align: left;
   }
 </style>

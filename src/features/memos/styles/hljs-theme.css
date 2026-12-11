@@ -1,6 +1,22 @@
 /* highlight.js theme mapped to project theme variables.
    Works for both dark and light themes via --theme-color-* variables,
-   which are dynamically set on documentElement by the theme store. */
+   which are dynamically set on documentElement by the theme store.
+
+   コードの文字は小さく、地も本文と違うので、色は「文字として読める」ものだけを使う。
+   以前は *-main / *-light をそのまま使っていて、ライトテーマで キーワード 3.4:1・
+   数値 2.7:1・文字列 1.5:1 と読めなかった。いまは *-text と、テーマごとに決めた色で、
+   ライト（地 --code-bg）でも ダーク でも 4.5:1 以上にする。
+   light-dark() は html の color-scheme（theme store が切り替える）に従う。 */
+:root {
+  --code-bg: light-dark(#f3f5f6, var(--theme-color-Main-dark));
+  --code-border: color-mix(in srgb, var(--theme-color-Sub-dark) 22%, transparent);
+  --code-keyword: var(--theme-color-Primary-text);
+  --code-string: light-dark(#1b5e20, #81c784);
+  --code-number: var(--theme-color-Accent-text);
+  --code-attr: light-dark(#8a4000, #ffb74d);
+  --code-comment: light-dark(#5c6770, #a3adb4);
+  --code-type: light-dark(#6a1b9a, #ce93d8);
+}
 
 .hljs {
   color: var(--theme-color-Sub-light);
@@ -9,7 +25,7 @@
 
 .hljs-comment,
 .hljs-quote {
-  color: var(--theme-color-Sub-main);
+  color: var(--code-comment);
   font-style: italic;
 }
 
@@ -19,22 +35,25 @@
 .hljs-section,
 .hljs-link,
 .hljs-doctag {
-  color: var(--theme-color-Primary-main);
-}
-
-.hljs-function .hljs-keyword,
-.hljs-class .hljs-keyword,
-.hljs-meta .hljs-keyword {
-  color: var(--theme-color-Primary-light);
+  color: var(--code-keyword);
 }
 
 .hljs-string,
-.hljs-attr,
 .hljs-symbol,
 .hljs-bullet,
 .hljs-addition,
-.hljs-template-tag {
-  color: var(--theme-color-Accent-light);
+.hljs-template-tag,
+.hljs-regexp {
+  color: var(--code-string);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--code-attr);
 }
 
 .hljs-number,
@@ -42,33 +61,30 @@
 .hljs-built_in,
 .hljs-builtin-name,
 .hljs-params {
-  color: var(--theme-color-Accent-main);
+  color: var(--code-number);
 }
 
 .hljs-title,
 .hljs-title.class_,
 .hljs-title.function_,
 .hljs-class .hljs-title,
-.hljs-type,
 .hljs-name {
-  color: var(--theme-color-Primary-main);
+  color: var(--code-keyword);
   font-weight: 600;
+}
+
+.hljs-type {
+  color: var(--code-type);
 }
 
 .hljs-variable,
 .hljs-template-variable,
-.hljs-attribute,
-.hljs-tag,
-.hljs-regexp,
-.hljs-selector-id,
-.hljs-selector-class,
-.hljs-selector-attr,
-.hljs-selector-pseudo {
+.hljs-tag {
   color: var(--theme-color-Sub-light);
 }
 
 .hljs-deletion {
-  color: var(--theme-color-Error-main);
+  color: var(--theme-color-Error-text);
 }
 
 .hljs-emphasis {

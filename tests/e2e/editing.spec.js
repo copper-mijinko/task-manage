@@ -708,3 +708,95 @@ test("the body preview starts below the mode switch row and lets code blocks use
       .toBe(startSidebar);
   });
 });
+
+// Markdown の読み書き: コードブロックの行番号はコピーに入らず、番号のドラッグで行をまるごと
+// 選べる。編集では行番号のドラッグで行を選び、Ctrl+ドラッグで矩形に選ぶ（前の選択は残らない）。
+// プレビューのチェックは本文に書き戻る。
+test("code line numbers select whole lines without being copied; the editor selects lines from the gutter and rectangles with Ctrl+drag; task checks are saved", async () => {
+  const nodes = projectNodes().map((item) =>
+    item.id === "spec"
+      ? {
+          ...item,
+          body:
+            "- [ ] todo\n\n" +
+            "```js\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```\n\n" +
+            "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n",
+        }
+      : item
+  );
+  await run(createWorkspace(nodes), async (app) => {
+    const page = app.window;
+    await select(page, "root/work/spec");
+    await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
+    await page.getByRole("option", { name: "プレビュー", exact: true }).click();
+    const preview = page.locator(".preview-mode .preview");
+
+    // チェックは本文に書き戻る。
+    await preview.locator('input[type="checkbox"]').click();
+    await expect.poll(() => graphOf(app).nodes.spec.body).toContain("- [x] todo");
+
+    // 行番号の 2 から 3 へドラッグすると、その 2 行をまるごと選ぶ（番号は入らない）。
+    const numbers = preview.locator("pre .code-gutter > span");
+    await expect(numbers).toHaveText(["1", "2", "3"]);
+    const second = await numbers.nth(1).boundingBox();
+    const third = await numbers.nth(2).boundingBox();
+    await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(third.x + third.width / 2, third.y + third.height / 2, { steps: 3 });
+    await page.mouse.up();
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection().toString()))
+      .toBe("const b = 2;\nconst c = 3;");
+
+    // 番号の列からコードの終わりまでふつうにドラッグしても、番号はコピーに入らない。
+    const code = await preview.locator("pre code").boundingBox();
+    await page.mouse.move(second.x + 2, second.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(code.x + code.width - 2, code.y + code.height - 2, { steps: 3 });
+    await page.mouse.up();
+    const dragged = await page.evaluate(() => window.getSelection().toString());
+    expect(dragged).toContain("const c = 3;");
+    expect(dragged).not.toMatch(/(^|\n)\d/);
+
+    // 編集: 行番号のドラッグで行を選び、Ctrl+ドラッグで矩形に選ぶ。
+    await preview.dblclick({ position: { x: 200, y: 10 } });
+    const editor = page.locator(".cm-content");
+    await expect(editor).toBeVisible();
+    const selected = () =>
+      page.evaluate(() => {
+        const view = document.querySelector(".cm-content").cmTile.view;
+        return view.state.selection.ranges.map((range) =>
+          view.state.sliceDoc(range.from, range.to)
+        );
+      });
+    const gutterLine = (number) =>
+      page
+        .locator(".cm-lineNumbers .cm-gutterElement")
+        .filter({ hasText: new RegExp(`^${number}$`) });
+    const four = await gutterLine(4).boundingBox();
+    const five = await gutterLine(5).boundingBox();
+    await page.mouse.move(four.x + four.width / 2, four.y + four.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(five.x + five.width / 2, five.y + five.height / 2, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(selected).toEqual(["const a = 1;\nconst b = 2;\n"]);
+
+    // 9 行目の先頭から、12 行目の 3 文字目の右までを矩形に選ぶ。
+    const corners = await page.evaluate(() => {
+      const view = document.querySelector(".cm-content").cmTile.view;
+      const doc = view.state.doc;
+      const start = view.coordsAtPos(doc.line(9).from);
+      const end = view.coordsAtPos(doc.line(12).from + 3);
+      return { start, end };
+    });
+    const top = { x: corners.start.left - 1, y: (corners.start.top + corners.start.bottom) / 2 };
+    const bottom = { x: corners.end.left + 1, y: (corners.end.top + corners.end.bottom) / 2 };
+    await page.keyboard.down("Control");
+    await page.mouse.move(top.x, top.y);
+    await page.mouse.down();
+    await page.mouse.move(bottom.x, bottom.y, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    await expect.poll(selected).toEqual(["| A", "| -", "| 1", "| 3"]);
+  });
+});

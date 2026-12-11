@@ -620,6 +620,44 @@ describe("Markdown Memo - view mode", () => {
     expect(checkboxes[1]).toBeChecked();
   });
 
+  // marked はチェックリストに class を付けないので、付けないとチェックが本文に書き戻されなかった。
+  test("marks Markdown task lists and writes a checked box back to the body", async () => {
+    await renderMarkdownMemo({ saveMemo, content: "- [ ] Todo\n- [x] Done" });
+
+    const items = document.querySelectorAll(".preview li");
+    expect(items[0]).toHaveClass("task-list-item");
+    expect(items[0].parentElement).toHaveClass("contains-task-list");
+    await fireEvent.click(document.querySelector('.preview input[type="checkbox"]'));
+    await waitFor(() => expect(saveMemo).toHaveBeenCalledWith("- [x] Todo\n- [x] Done"));
+  });
+
+  // コードブロックの行番号は code の外に置き、読み上げにもコピーにも入れない。1 行だけなら出さない。
+  test("numbers code block lines outside the code, and copies the code without them", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await renderMarkdownMemo({
+      saveMemo,
+      content: "```js\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```\n\n```\none line\n```",
+    });
+
+    const [multi, single] = document.querySelectorAll(".preview pre");
+    const gutter = multi.querySelector(".code-gutter");
+    expect(multi).toHaveClass("has-line-numbers");
+    expect(gutter).toHaveAttribute("aria-hidden", "true");
+    expect(Array.from(gutter.children).map((number) => number.textContent)).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+    expect(multi.querySelector("code").textContent).not.toMatch(/^1/);
+    expect(single.querySelector(".code-gutter")).toBeNull();
+
+    await fireEvent.click(multi.querySelector(".copy-btn"));
+    expect(writeText).toHaveBeenCalledWith(expect.not.stringMatching(/\n$/));
+    expect(writeText.mock.calls[0][0]).toContain("const a = 1;");
+    expect(writeText.mock.calls[0][0]).not.toMatch(/^1/);
+  });
+
   test("renders wiki links with resolved state when memo exists", async () => {
     await renderMarkdownMemo({
       saveMemo,
