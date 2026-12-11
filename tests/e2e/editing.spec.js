@@ -712,7 +712,7 @@ test("the body preview starts below the mode switch row and lets code blocks use
 // Markdown の読み書き: コードブロックの行番号はコピーに入らず、番号のドラッグで行をまるごと
 // 選べる。編集では行番号のドラッグで行を選び、Ctrl+ドラッグで矩形に選ぶ（前の選択は残らない）。
 // プレビューのチェックは本文に書き戻る。
-test("code line numbers select whole lines without being copied; the editor selects lines from the gutter and rectangles with Ctrl+drag; task checks are saved", async () => {
+test("code line numbers select whole lines without being copied; the editor selects lines from the gutter and rectangles with Ctrl+drag and pastes them as a box; task checks are saved", async () => {
   const nodes = projectNodes().map((item) =>
     item.id === "spec"
       ? {
@@ -738,6 +738,12 @@ test("code line numbers select whole lines without being copied; the editor sele
     // 行番号の 2 から 3 へドラッグすると、その 2 行をまるごと選ぶ（番号は入らない）。
     const numbers = preview.locator("pre .code-gutter > span");
     await expect(numbers).toHaveText(["1", "2", "3"]);
+    // 番号の列とコードの行は同じ高さ（インラインコード用の詰めた行の高さが及ばない）。
+    const heights = await preview.evaluate((element) => ({
+      gutter: element.querySelector("pre .code-gutter").getBoundingClientRect().height,
+      code: element.querySelector("pre code").getBoundingClientRect().height,
+    }));
+    expect(Math.abs(heights.gutter - heights.code)).toBeLessThan(1);
     const second = await numbers.nth(1).boundingBox();
     const third = await numbers.nth(2).boundingBox();
     await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
@@ -798,5 +804,26 @@ test("code line numbers select whole lines without being copied; the editor sele
     await page.mouse.up();
     await page.keyboard.up("Control");
     await expect.poll(selected).toEqual(["| A", "| -", "| 1", "| 3"]);
+
+    // 矩形でコピーしたものは、カーソルの桁から下の行へ矩形のまま貼る。短い行は空白で埋める。
+    await page.keyboard.press("Control+c");
+    await page.evaluate(() => {
+      const view = document.querySelector(".cm-content").cmTile.view;
+      view.dispatch({ selection: { anchor: view.state.doc.line(1).to } });
+      view.focus();
+    });
+    await page.keyboard.press("Control+v");
+    const lines = () =>
+      page.evaluate(() =>
+        document.querySelector(".cm-content").cmTile.view.state.doc.toString().split("\n")
+      );
+    await expect
+      .poll(async () => (await lines()).slice(0, 4))
+      .toEqual(["- [x] todo| A", "          | -", "```js     | 1", "const a = | 31;"]);
+
+    // 編集中のコードブロックの行にも地が付く（``` の行を含めて 5 行）。
+    await expect(page.locator(".cm-line.cm-code-block-line")).toHaveCount(5);
+    // 貼った結果は本文に保存される。
+    await expect.poll(() => graphOf(app).nodes.spec.body).toContain("- [x] todo| A\n");
   });
 });
