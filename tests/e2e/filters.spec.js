@@ -325,14 +325,17 @@ test("the list can dim instead of hide, the path to the selected row is drawn, a
 
     await filterBox(page).fill("Groc");
     await expect(row(page, "root/work/spec")).toHaveCount(0);
-    // 薄くする: 行は消さず、合わない行だけを薄くする。
+    // 薄くする: 行は消さず、合わない行・道の行を薄くする。
     await activeFilters(page).getByRole("radio", { name: "薄くする" }).click();
     await expect(row(page, "root/work/spec")).toBeVisible();
     await expect(row(page, "root/work/spec")).toHaveClass(/FilterNone/);
     await expect(row(page, "root/home")).toHaveClass(/FilterPath/);
-    // 合う行への道（祖先）は薄くしない。
-    await expect(row(page, "root/home")).toHaveCSS("opacity", "1");
-    await expect(row(page, "root/work/spec")).toHaveCSS("opacity", "0.35");
+    // 薄くするのは行の中身だけ。木の線は元の濃さのままで、縦線が途切れない。
+    await page.mouse.move(0, 0);
+    const spec = row(page, "root/work/spec");
+    await expect(spec.locator('[data-column="status"]')).toHaveCSS("opacity", "0.35");
+    await expect(spec.locator(".TreeLine").first()).toHaveCSS("opacity", "1");
+    await expect(spec).toHaveCSS("opacity", "1");
     await expect(row(page, "root/home/groceries")).not.toHaveClass(/Filter(None|Path)/);
     await activeFilters(page).getByRole("radio", { name: "隠す" }).click();
     await expect(row(page, "root/work/spec")).toHaveCount(0);

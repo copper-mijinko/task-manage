@@ -1385,15 +1385,28 @@
     border-bottom: 1px solid var(--tree-path-color);
   }
 
-  /* 「薄くする」で絞っているとき。合わない行だけを薄くする。合う行への道（祖先）は
-     どこにぶら下がっているかを読むために、そのままの濃さで残す。
+  /* 「薄くする」で絞っているとき。合う行への道は少し、合わない行はもっと薄く。
+     薄くするのは行の中身だけ。木の線（字下げの縦線・横枝・選んだ行への道）は元の濃さの
+     まま残す。行ごと薄くすると、薄い行のところで縦線が途切れて見える。
      指を載せたときは読めるように戻す。 */
-  .TableRow.FilterNone {
-    opacity: 0.35;
+  .TableRow.FilterPath {
+    --filter-dim: 0.6;
   }
+  .TableRow.FilterNone {
+    --filter-dim: 0.35;
+  }
+  .TableRow.FilterPath:hover,
   .TableRow.FilterNone:hover,
+  .TableRow.FilterPath:focus-within,
   .TableRow.FilterNone:focus-within {
-    opacity: 0.85;
+    --filter-dim: 0.85;
+  }
+  .TableRow:is(.FilterPath, .FilterNone) > .CheckboxCell,
+  .TableRow:is(.FilterPath, .FilterNone) > .TableData:not([data-column="name"]),
+  .TableRow:is(.FilterPath, .FilterNone)
+    > .TableData[data-column="name"]
+    > :global(:not(.TreeLine)) {
+    opacity: var(--filter-dim);
   }
 
   .ExpandButton:focus-visible {
