@@ -4366,14 +4366,21 @@
     padding: 0.3em 0.6em;
   }
 
-  /* 見出しの行と、1 行おきの行に文字色を薄く敷く（コードブロックの地とは別の色にする）。 */
-  .preview :global(th) {
-    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 8%, transparent);
-    font-weight: 700;
-    text-align: left;
+  /* 表は行をすべて本文の地と違う色にして、表の範囲と行を読みやすくする。行は 6%、
+     1 行おきに 10%、見出しはそれよりはっきり濃い 20% と下の太い線で分ける。どれも
+     文字色を薄く敷き、コードブロックの地の色は使わない。 */
+  .preview :global(td) {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 6%, transparent);
   }
 
   .preview :global(tbody tr:nth-child(even) td) {
-    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 3%, transparent);
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 10%, transparent);
+  }
+
+  .preview :global(th) {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 20%, transparent);
+    border-bottom: 2px solid color-mix(in srgb, var(--theme-color-Sub-light) 45%, transparent);
+    font-weight: 700;
+    text-align: left;
   }
 </style>
