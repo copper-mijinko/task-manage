@@ -1271,14 +1271,16 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: var(--sp2);
+    gap: 2px;
     margin: 0;
     box-sizing: border-box;
     flex: 0 0 auto;
   }
+  /* マップの道具と同じ大きさ（24px の枠に 18px の絵）。一覧だけ大きいとそろって見えない。 */
   .TbGroup :global(button) {
-    width: 1.6875rem;
-    height: 1.6875rem;
+    width: var(--tap-min);
+    height: var(--tap-min);
+    padding: 3px;
     margin: 0;
   }
   /* 操作・⋯・絞り込みを 1 段に並べる。絞り込みに 8rem 残らないほど一覧が狭いときだけ、

@@ -191,6 +191,108 @@ function fullTextMatches(
   return tokens.every((token) => text.includes(token.toLowerCase()));
 }
 
+/** 絞り込みの条件を何か掛けているか（「本文も探す」のような印だけのキーは数えない）。 */
+export function hasActiveFilter(filter: Record<string, string[]> | null | undefined): boolean {
+  if (!filter) return false;
+  return Object.keys(filter).some(
+    (key) => !FILTER_FLAG_KEYS.has(key) && filter[key] && filter[key].length > 0
+  );
+}
+
+/**
+ * 1 つのノードが絞り込みの条件に合うか。一覧とマップが同じものを使う。
+ *
+ * - `all`: 掛けている条件すべてに合う
+ * - `inherit`: 名前・全項目の文字で合った（このとき一覧は子孫をすべて残す）
+ *
+ * `ancestorNames` は根から親までの名前。一覧では文字が祖先の名前にも当たる
+ * （「仕事」で仕事の下のノードも残る）。マップは道ではなくノードそのものを見るので空。
+ */
+export function evaluateFilter(
+  data: TreeNodeData,
+  id: string | undefined,
+  filter: Record<string, string[]>,
+  ancestorNames: string[] = []
+): { all: boolean; inherit: boolean } {
+  let allFiltersMatch = true;
+  let nameFilterMatch = false;
+  let fullTextFilterMatch = false;
+
+  for (const key in filter) {
+    if (FILTER_FLAG_KEYS.has(key)) continue; // flag key, not a data field
+
+    const keywords = filter[key];
+    if (!keywords || keywords.length === 0) continue;
+
+    let keyMatch = false;
+    if (key === "full_text") {
+      keyMatch = fullTextMatches(
+        data,
+        ancestorNames,
+        keywords,
+        (filter["search_memo"]?.length ?? 0) > 0,
+        id
+      );
+      fullTextFilterMatch = keyMatch;
+    } else if (key === "name") {
+      // In case of name filter: match against the node's own name OR any
+      // ancestor's name, so e.g. filtering by "tasks" also hits descendants
+      // nested under a task named "tasks" (full-path matching).
+      keyMatch = keywords.some((keyword) => {
+        const kw = keyword.toLowerCase();
+        if (data.name && data.name.toLowerCase().includes(kw)) return true;
+        return ancestorNames.some((name) => name && name.toLowerCase().includes(kw));
+      });
+      nameFilterMatch = keyMatch; // Record if name filter matched
+    } else if (key === "tags") {
+      const tags = ((data.tags as string[]) ?? []).map((tag) => tag.toLowerCase());
+      keyMatch = keywords.some((tag) =>
+        tag === "" ? tags.length === 0 : tags.includes(tag.toLowerCase())
+      );
+    } else if (key === "start date" || key === "due date") {
+      const from = keywords[0] ?? "";
+      const to = keywords[1] ?? "";
+      const nodeDate = (data[key] as string | undefined) ?? "";
+      if (!nodeDate) {
+        keyMatch = !from && !to;
+      } else {
+        keyMatch = (!from || nodeDate >= from) && (!to || nodeDate <= to);
+      }
+    } else if (COUNT_FILTER_KEYS.has(key)) {
+      // 件数列の範囲絞り込み。空欄はその側の上限／下限なしを意味する。
+      const minStr = keywords[0] ?? "";
+      const maxStr = keywords[1] ?? "";
+      const value = data[key];
+      const count = Array.isArray(value) ? value.length : Number(value) || 0;
+      const minNum = minStr !== "" ? parseInt(minStr, 10) : null;
+      const maxNum = maxStr !== "" ? parseInt(maxStr, 10) : null;
+      keyMatch = (minNum === null || count >= minNum) && (maxNum === null || count <= maxNum);
+    } else if (key === "status") {
+      // 「なし」は空文字で表す状態のひとつなので、部分一致では絞れない
+      // （あらゆる文字列が "" を含むので、全行に当たってしまう）。
+      // ステータスは値の集合が閉じているため完全一致で見る。
+      const nodeStatus = ((data.status as string) || NO_STATUS).toLowerCase();
+      keyMatch = keywords.some((keyword) => keyword.toLowerCase() === nodeStatus);
+    } else {
+      // For other filters
+      keyMatch = keywords.some(
+        (keyword) =>
+          data[key] && JSON.stringify(data[key]).toLowerCase().includes(keyword.toLowerCase())
+      );
+    }
+
+    if (!keyMatch) {
+      allFiltersMatch = false;
+      // Early exit only for non-name filters
+      if (key !== "name") break;
+    }
+  }
+  return {
+    all: allFiltersMatch,
+    inherit: (nameFilterMatch || fullTextFilterMatch) && allFiltersMatch,
+  };
+}
+
 export function filterTree(
   tree: TreeData | null | undefined,
   filter: Record<string, string[]> | null | undefined,
@@ -204,95 +306,15 @@ export function filterTree(
   keepIds: ReadonlySet<string> = new Set()
 ): TreeData | null | undefined {
   if (!tree || !filter) return tree;
+  if (!hasActiveFilter(filter)) return tree; // Return tree as is if no filters
 
-  // Check match against all filters
-  let allFiltersMatch = true;
-  let nameFilterMatch = false;
-  let fullTextFilterMatch = false;
-
-  // Check if filter is empty
-  const hasFilters = Object.keys(filter).some(
-    (key) => !FILTER_FLAG_KEYS.has(key) && filter[key] && filter[key].length > 0
-  );
-  if (!hasFilters) return tree; // Return tree as is if no filters
-
-  // Evaluate each filter
-  for (const key in filter) {
-    if (FILTER_FLAG_KEYS.has(key)) continue; // flag key, not a data field
-
-    const keywords = filter[key];
-    if (!keywords || keywords.length === 0) continue;
-
-    let keyMatch = false;
-    if (key === "full_text") {
-      keyMatch = fullTextMatches(
-        tree.data,
-        ancestorNames,
-        keywords,
-        (filter["search_memo"]?.length ?? 0) > 0,
-        tree.id
-      );
-      fullTextFilterMatch = keyMatch;
-    } else if (key === "name") {
-      // In case of name filter: match against the node's own name OR any
-      // ancestor's name, so e.g. filtering by "tasks" also hits descendants
-      // nested under a task named "tasks" (full-path matching).
-      keyMatch = keywords.some((keyword) => {
-        const kw = keyword.toLowerCase();
-        if (tree.data.name && tree.data.name.toLowerCase().includes(kw)) return true;
-        return ancestorNames.some((name) => name && name.toLowerCase().includes(kw));
-      });
-      nameFilterMatch = keyMatch; // Record if name filter matched
-    } else if (key === "tags") {
-      const tags = ((tree.data.tags as string[]) ?? []).map((tag) => tag.toLowerCase());
-      keyMatch = keywords.some((tag) =>
-        tag === "" ? tags.length === 0 : tags.includes(tag.toLowerCase())
-      );
-    } else if (key === "start date" || key === "due date") {
-      const from = keywords[0] ?? "";
-      const to = keywords[1] ?? "";
-      const nodeDate = (tree.data[key] as string | undefined) ?? "";
-      if (!nodeDate) {
-        keyMatch = !from && !to;
-      } else {
-        keyMatch = (!from || nodeDate >= from) && (!to || nodeDate <= to);
-      }
-    } else if (COUNT_FILTER_KEYS.has(key)) {
-      // 件数列の範囲絞り込み。空欄はその側の上限／下限なしを意味する。
-      const minStr = keywords[0] ?? "";
-      const maxStr = keywords[1] ?? "";
-      const value = tree.data[key];
-      const count = Array.isArray(value) ? value.length : Number(value) || 0;
-      const minNum = minStr !== "" ? parseInt(minStr, 10) : null;
-      const maxNum = maxStr !== "" ? parseInt(maxStr, 10) : null;
-      keyMatch = (minNum === null || count >= minNum) && (maxNum === null || count <= maxNum);
-    } else if (key === "status") {
-      // 「なし」は空文字で表す状態のひとつなので、部分一致では絞れない
-      // （あらゆる文字列が "" を含むので、全行に当たってしまう）。
-      // ステータスは値の集合が閉じているため完全一致で見る。
-      const nodeStatus = ((tree.data.status as string) || NO_STATUS).toLowerCase();
-      keyMatch = keywords.some((keyword) => keyword.toLowerCase() === nodeStatus);
-    } else {
-      // For other filters
-      keyMatch = keywords.some(
-        (keyword) =>
-          tree.data[key] &&
-          JSON.stringify(tree.data[key]).toLowerCase().includes(keyword.toLowerCase())
-      );
-    }
-
-    if (!keyMatch) {
-      allFiltersMatch = false;
-      // Early exit only for non-name filters
-      if (key !== "name") break;
-    }
-  }
+  const { all, inherit } = evaluateFilter(tree.data, tree.id, filter, ancestorNames);
 
   // Process child nodes
   const childAncestorNames = [...ancestorNames, tree.data.name ?? ""];
   const matchedChildren: TreeData[] = [];
   for (const child of tree.children || []) {
-    if ((nameFilterMatch || fullTextFilterMatch) && allFiltersMatch) {
+    if (inherit) {
       // If name/full-text filter matches and all filters match,
       // include all child nodes (no filtering)
       matchedChildren.push(cloneTreeWithAllChildren(child));
@@ -307,12 +329,50 @@ export function filterTree(
   }
 
   // Determine the result
-  if (allFiltersMatch || matchedChildren.length > 0 || keepIds.has(tree.id)) {
+  if (all || matchedChildren.length > 0 || keepIds.has(tree.id)) {
     const cloned = { ...tree, children: matchedChildren };
     return cloned;
   }
 
   return null;
+}
+
+/** 一覧で「薄くする」ときの、行ごとの当たり方。載っていない行は条件に合わない。 */
+export type FilterMatchState = "match" | "path";
+
+/**
+ * 木を消さずに、どの行が条件に合うか（`match`）、合う行への道か（`path`）を調べる。
+ * 残す行の決め方は `filterTree` と同じ（名前・文字で合った行の子孫も合う扱い。
+ * `keepIds` は合う扱い）。
+ */
+export function filterMatchStates(
+  tree: TreeData | null | undefined,
+  filter: Record<string, string[]> | null | undefined,
+  keepIds: ReadonlySet<string> = new Set()
+): Map<string, FilterMatchState> {
+  const states = new Map<string, FilterMatchState>();
+  if (!tree || !filter || !hasActiveFilter(filter)) return states;
+  const markAll = (node: TreeData) => {
+    states.set(node.id, "match");
+    for (const child of node.children || []) markAll(child);
+  };
+  const visit = (node: TreeData, ancestorNames: string[]): boolean => {
+    const { all, inherit } = evaluateFilter(node.data, node.id, filter, ancestorNames);
+    if (inherit) {
+      markAll(node);
+      return true;
+    }
+    const names = [...ancestorNames, node.data.name ?? ""];
+    let below = false;
+    for (const child of node.children || []) {
+      if (visit(child, names)) below = true;
+    }
+    if (all || keepIds.has(node.id)) states.set(node.id, "match");
+    else if (below && states.get(node.id) !== "match") states.set(node.id, "path");
+    return all || below || keepIds.has(node.id);
+  };
+  visit(tree, []);
+  return states;
 }
 
 // Helper function to clone the given tree node and all its children

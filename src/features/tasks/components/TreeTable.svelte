@@ -8,6 +8,7 @@
   const hidden_settled_count = application.hiddenSettledCount;
   const shown_settled_count = application.shownSettledCount;
   const pinned_ids = application.pinnedIds;
+  const filter_states = application.filter_states;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import TreeTableHeader from "@features/tasks/components/TreeTableHeader.svelte";
@@ -30,6 +31,7 @@
   import { DEFAULT_COLUMN_SETTINGS } from "@features/tasks/stores/column_settings";
   import { readColumnWidths, saveColumnWidths } from "@features/tasks/stores/column_layout";
   import { fitColumnWidths } from "@features/tasks/utils/column_fit";
+  import { buildPathGuides } from "@features/tasks/utils/path_guide";
   import {
     buildRenderItems,
     nearestIndices,
@@ -1426,6 +1428,19 @@
   // scrollTop) does not rebuild it for every frame.
   // 祖先を辿るキーは経路。多親ノードは同じ id の行が複数あるので id では引けない。
   let rowByPath = $derived(new Map(rows.map((row) => [row.path, row])));
+  /**
+   * 選んだ行への道（祖先から順に子へ降りる縦線）。いま居る行と、チェックで選んだ
+   * すべての行へ引く（多親ノードは、その id のどの行へも）。
+   */
+  /** 道が通らない行に渡す空の段（毎回新しい配列を作らない）。 */
+  const NO_PATH_LEVELS = [];
+  let guidePath = $derived.by(() => {
+    const targets = new Set($active_row_path ? [$active_row_path] : []);
+    if ($selected_ids.size > 0) {
+      for (const row of rows) if ($selected_ids.has(row.id)) targets.add(row.path);
+    }
+    return buildPathGuides(rows, targets);
+  });
   let stickyTrail = $derived(
     $tree_ancestors === "trail"
       ? buildStickyTrail(rows, scrollTop, rowHeightPx, rowByPath)
@@ -1716,6 +1731,9 @@
           nodePath={nodePathMap.get(row.path) ?? ""}
           sharedPlaces={occurrenceIndex.get(row.id) ?? []}
           outsideFilter={$pinned_ids.has(row.id)}
+          filterState={$filter_states ? ($filter_states.get(row.id) ?? "none") : undefined}
+          pathLevels={guidePath.through.get(row.path) ?? NO_PATH_LEVELS}
+          pathEnd={guidePath.ends.has(row.path)}
           lineNumber={lineNumberMap.get(row.path) ?? 0}
           isTabStop={row.path === tabStopRowPath}
           isEchoRow={row.id === activeRowId && row.path !== $active_row_path}

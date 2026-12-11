@@ -11,10 +11,13 @@ import {
 import { createExpansionState } from "./expansion";
 import { projectTreeGrid, nodeChanges } from "./tree_projection";
 import { filter } from "@features/search/stores/search";
+import { list_filter_mode } from "@features/search/stores/filter_mode";
 import { sort_state } from "@features/tasks/stores/sort";
 import { active_tag } from "@features/memos/stores/tags";
 import {
+  filterMatchStates,
   filterTree,
+  hasActiveFilter,
   sortTree,
   stripArchivedNodes,
   stripSettledNodes,
@@ -66,16 +69,20 @@ function hidesSettled(filters, completed) {
  * @param {string | null} tag
  * `pinned` は絞り込みの条件に合わなくても残すノード（絞り込み中に追加したもの）。
  *
- * @param {{ completed?: boolean, keep?: Set<string>, pinned?: Set<string> }} [options]
+ * `dim` は絞り込みで合わない行を消さずに残すか（「薄くする」）。そのとき `matchStates` に
+ * 行ごとの当たり方（合う／合う行への道）を返し、載っていない行を画面が薄くする。
+ *
+ * @param {{ completed?: boolean, keep?: Set<string>, pinned?: Set<string>, dim?: boolean }} [options]
  */
 function filterProject(
   project,
   filters,
   archived,
   tag,
-  { completed = true, keep, pinned = new Set() } = {}
+  { completed = true, keep, pinned = new Set(), dim = false } = {}
 ) {
-  if (!project) return { node: undefined, hiddenSettled: new Set(), shownSettled: 0 };
+  if (!project)
+    return { node: undefined, hiddenSettled: new Set(), shownSettled: 0, matchStates: null };
   let node = archived ? project.data : stripArchivedNodes(project.data);
   let hiddenSettled = new Set();
   let shownSettled = 0;
@@ -86,6 +93,15 @@ function filterProject(
   } else if (node && completed) {
     // 表示しているときも、隠せば何件消えるかを数えておく（一覧の下に「表示中」と出す）。
     shownSettled = stripSettledNodes(node, keep).hiddenIds.size;
+  }
+  if (dim && node && hasActiveFilter(filters)) {
+    // 薄くする: 木は消さない（タグの絞り込みも filters.tags に入っているので、ここで見る）。
+    return {
+      node,
+      hiddenSettled,
+      shownSettled,
+      matchStates: filterMatchStates(node, filters, pinned),
+    };
   }
   if (tag && node) {
     const prune = (item) => {
@@ -98,7 +114,12 @@ function filterProject(
     };
     node = prune(node);
   }
-  return { node: node ? filterTree(node, filters, [], pinned) : null, hiddenSettled, shownSettled };
+  return {
+    node: node ? filterTree(node, filters, [], pinned) : null,
+    hiddenSettled,
+    shownSettled,
+    matchStates: null,
+  };
 }
 
 /**
@@ -117,6 +138,8 @@ export function markJustCreated(record) {
 }
 
 export function createTreeGridApplication(workspacePath) {
+  // 一覧の「隠す／薄くする」はアプリの設定に覚えている。
+  list_filter_mode.load();
   const scope = writable("");
   const error = writable("");
   const tree = derived([workspace_graph, scope, node_bodies], ([graph, root, bodies]) =>
@@ -135,17 +158,34 @@ export function createTreeGridApplication(workspacePath) {
    */
   const pinned = writable(new Set());
   const projected = derived(
-    [tree, filter, sort_state, show_archived, active_tag, show_completed, lingering, pinned],
-    ([project, filters, sort, archived, tag, completed, keep, pinnedIds]) => {
-      const { node, hiddenSettled, shownSettled } = filterProject(project, filters, archived, tag, {
-        completed,
-        keep,
-        pinned: pinnedIds,
-      });
-      return { node: node ? sortTree(node, sort) : node, hiddenSettled, shownSettled };
+    [
+      tree,
+      filter,
+      sort_state,
+      show_archived,
+      active_tag,
+      show_completed,
+      lingering,
+      pinned,
+      list_filter_mode,
+    ],
+    ([project, filters, sort, archived, tag, completed, keep, pinnedIds, mode]) => {
+      const { node, hiddenSettled, shownSettled, matchStates } = filterProject(
+        project,
+        filters,
+        archived,
+        tag,
+        { completed, keep, pinned: pinnedIds, dim: mode === "dim" }
+      );
+      return { node: node ? sortTree(node, sort) : node, hiddenSettled, shownSettled, matchStates };
     }
   );
   const filtered = derived(projected, (value) => value.node);
+  /**
+   * 「薄くする」で絞っているときの行ごとの当たり方（id → "match" | "path"）。
+   * 載っていない行は条件に合わない。隠しているときと絞っていないときは null。
+   */
+  const filter_states = derived(projected, (value) => value.matchStates);
   /**
    * 終わっていても一覧に残すノードを足す。`ms` を渡すとその時間のあとに外す。
    * 見ているプロジェクトが変わったら、すべて外す。
@@ -540,6 +580,8 @@ export function createTreeGridApplication(workspacePath) {
     error,
     tree,
     filtered,
+    filter_states,
+    filter_mode: list_filter_mode,
     records,
     isProtected: (id) => id === graphNow()?.rootId || id === graphNow()?.inboxId,
     isInbox: (id) => Boolean(id) && id === graphNow()?.inboxId,

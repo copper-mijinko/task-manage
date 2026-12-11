@@ -5,6 +5,8 @@ import { table_selected_id } from "@stores";
 import { active_row_path, clearSelection, show_completed } from "@stores/ui";
 import { map_trail } from "@features/overview/stores/map_trail";
 import { map_layout } from "@features/overview/stores/map_layout";
+import { map_filter_mode } from "@features/search/stores/filter_mode";
+import { filter } from "@features/search/stores/search";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 import { expectNodeMenuOrder } from "../helpers/node_menu_order.js";
 
@@ -37,6 +39,9 @@ describe("OverviewMap", () => {
     // 中心の道はアプリ全体で持つので、テストごとに戻す。
     map_trail.set({ scope: undefined, trail: [] });
     map_layout.set("both");
+    // 絞り込みは一覧と共有の 1 つ（テストごとに外す）。マップの既定は「薄くする」。
+    filter.set({});
+    map_filter_mode.set("dim");
   });
 
   test("shows the first level, opens a folded branch and opens a node from its card", async () => {
@@ -94,16 +99,18 @@ describe("OverviewMap", () => {
     const done = screen.getByRole("button", { name: "完了" });
     await fireEvent.click(done);
     expect(done).toHaveAttribute("aria-pressed", "true");
+    // 凡例の「完了」は、一覧と同じステータスの絞り込み（完了・キャンセル）を書く。
+    expect(get(filter).status).toEqual(["Completed", "Canceled"]);
     // First Task（進行中）は完了の Nested Task に至る道として残り、一致の数を出す。
     expect(map).toHaveTextContent("一致 1");
-    // 一致しない枝の出し方を選べる（既定は隠す）。
-    const dim = screen.getByRole("radio", { name: "薄くする" });
-    expect(screen.getByRole("radio", { name: "隠す" })).toHaveAttribute("aria-checked", "true");
-    await fireEvent.click(dim);
-    expect(dim).toHaveAttribute("aria-checked", "true");
-    await fireEvent.click(screen.getByRole("radio", { name: "隠す" }));
-    await fireEvent.click(screen.getByRole("button", { name: "絞り込みを外す" }));
+    // 合わないものの出し方は帯で選ぶ（マップの既定は薄くする）。
+    const hide = screen.getByRole("radio", { name: "隠す" });
+    expect(screen.getByRole("radio", { name: "薄くする" })).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(hide);
+    expect(hide).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(screen.getByRole("button", { name: "すべてクリア" }));
     expect(done).toHaveAttribute("aria-pressed", "false");
+    expect(get(filter).status ?? []).toEqual([]);
 
     await fireEvent.click(screen.getByRole("button", { name: "縮小" }));
     await settle();
@@ -148,12 +155,13 @@ describe("OverviewMap", () => {
     await fireEvent.click(screen.getByRole("button", { name: "First Taskの子 1 件を開く" }));
     expect(map).toHaveTextContent("Nested Task");
 
-    // 文字で絞る（打つのが止まってから効く）。
-    const text = screen.getByRole("searchbox", { name: "マップを絞る" });
+    // 文字で絞る（一覧と同じ欄。打つのが止まってから効き、一覧の絞り込みにも入る）。
+    const text = screen.getByRole("textbox", { name: "マップを絞る" });
     await fireEvent.input(text, { target: { value: "Nested" } });
     await new Promise((resolve) => setTimeout(resolve, 250));
     await settle();
     expect(map).toHaveTextContent("一致 1 件");
+    expect(get(filter).full_text).toEqual(["Nested"]);
   });
 
   // 行・詳細・マップの「…」は、まとまりと順番・区切り・アイコンをそろえる（node_menu.ts）。

@@ -24,8 +24,13 @@
   import { active_row_path, pending_rename_id, show_completed } from "@stores/ui";
   import { map_trail } from "@features/overview/stores/map_trail";
   import { inbox_count } from "@features/inbox/stores/inbox";
-  import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
-  import { bodySearchText } from "@features/search/utils/search_text";
+  import { evaluateFilter, hasActiveFilter, NO_STATUS } from "@features/tasks/utils/tree_control";
+  import { nodeRowData } from "@features/workspace/application/tree_projection";
+  import { filter } from "@features/search/stores/search";
+  import { node_bodies } from "@features/workspace/stores/graph";
+  import SearchBox from "@lib/primitives/SearchBox.svelte";
+  import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
+  import DateRangePanel from "@features/search/components/DateRangePanel.svelte";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import Dialog from "@lib/primitives/Dialog.svelte";
 
@@ -61,86 +66,65 @@
   function setTrail(next) {
     map_trail.set({ scope: scopeRoot, trail: next });
   }
-  /** 状態で絞る（内訳の区分）。空なら絞らない。 */
-  let statuses = $state(new Set());
+  // ── 絞り込みは一覧と同じもの（`filter`）を使う。一覧で掛けた条件はマップにも効き、
+  //    マップで掛けた条件は一覧にも効く。帯（ActiveFilterBar）でまとめて外せる。 ──
+  /** 凡例の区分と、それに当たるステータス（凡例を押すと、その区分の状態で絞る）。 */
+  const BUCKET_STATUSES = {
+    done: ["Completed", "Canceled"],
+    doing: ["In Progress"],
+    waiting: ["Pending"],
+    rest: [NO_STATUS, "Undefined", "Open"],
+  };
+  const lower = (values) => (values ?? []).map((value) => String(value).toLowerCase());
+  /** 区分のステータスがすべて絞り込みに入っているか。 */
+  const bucketOn = (key) => {
+    const current = new Set(lower($filter.status));
+    return BUCKET_STATUSES[key].every((status) => current.has(status.toLowerCase()));
+  };
   function toggleStatus(key) {
-    const next = new Set(statuses);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    statuses = next;
-  }
-  let statusFiltering = $derived(statuses.size > 0 && statuses.size < 4);
-
-  // ── 文字で絞る（名前・タグ・本文）。打つのが止まってから効かせる ─────────
-  let text = $state("");
-  let textSettled = $state("");
-  let textTimer;
-  $effect(() => {
-    const value = text;
-    clearTimeout(textTimer);
-    textTimer = setTimeout(() => (textSettled = value.trim()), 150);
-  });
-  onDestroy(() => clearTimeout(textTimer));
-  let bodies = $state(undefined);
-  let bodiesRequested = false;
-  $effect(() => {
-    if (textSettled && !bodiesRequested) {
-      bodiesRequested = true;
-      void application.loadAllBodies().then((value) => (bodies = value ?? undefined));
-    }
-  });
-  let tokens = $derived(
-    textSettled ? tokenizeFullTextQuery(textSettled).map((token) => token.toLowerCase()) : []
-  );
-  /** 小文字にした名前・タグ・本文（絞るときだけ作る）。 */
-  let haystack = $derived.by(() => {
-    if (!tokens.length) return null;
-    const map = new Map();
-    for (const record of Object.values($records ?? {})) {
-      if (!record) continue;
-      // 本文の文字は一覧の絞り込み・「探す」と共有（本文が変わったノードだけ作り直す）。
-      const body = bodySearchText(record.id, bodies?.[record.id]?.body ?? record.body ?? "");
-      map.set(
-        record.id,
-        `${`${record.name ?? ""}\n${(record.tags ?? []).join(" ")}`.toLowerCase()}\n${body.lower}`
+    const wanted = BUCKET_STATUSES[key];
+    const on = bucketOn(key);
+    filter.update((value) => {
+      const current = (value.status ?? []).filter(
+        (status) => !wanted.some((item) => item.toLowerCase() === String(status).toLowerCase())
       );
-    }
-    return map;
-  });
-  let filtering = $derived(statusFiltering || tokens.length > 0);
+      return { ...value, status: on ? current : [...current, ...wanted] };
+    });
+  }
+  /** 期限日で絞る（一覧の「期限日」の列の絞り込みと同じもの・同じ部品）。 */
+  let dueAnchor = $state(null);
+  let dueRange = $derived($filter["due date"] ?? []);
+  function setDueRange({ from, to }) {
+    filter.update((value) => {
+      const next = { ...value };
+      if (!from && !to) delete next["due date"];
+      else next["due date"] = [from, to];
+      return next;
+    });
+  }
+  let filtering = $derived(hasActiveFilter($filter));
+  /**
+   * 一覧と同じ条件で、ノードが当たるかを見る（名前・文字は祖先の名前には当てない。
+   * マップは道ではなくノードそのものを見る）。本文は「本文」を入れたときだけ見る。
+   */
   let predicate = $derived.by(() => {
     if (!filtering) return undefined;
-    const keys = statuses;
-    const words = tokens;
-    const hay = haystack;
+    const conditions = $filter;
+    const all = $records;
+    const bodies = $node_bodies;
+    const cache = new Map();
     return (id) => {
-      if (statusFiltering && !keys.has(bucketOf($records?.[id]?.status))) return false;
-      if (words.length) {
-        const value = hay?.get(id) ?? "";
-        if (!words.every((word) => value.includes(word))) return false;
-      }
-      return true;
+      if (cache.has(id)) return cache.get(id);
+      const record = all?.[id];
+      const hit = record
+        ? evaluateFilter(nodeRowData(record, bodies?.[id]), id, conditions).all
+        : false;
+      cache.set(id, hit);
+      return hit;
     };
   });
-  const bucketOf = (status) =>
-    status === "Completed" || status === "Canceled"
-      ? "done"
-      : status === "In Progress"
-        ? "doing"
-        : status === "Pending"
-          ? "waiting"
-          : "rest";
   map_filter_mode.load();
   map_layout.load();
-  /** @type {{ value: import("@features/overview/stores/map_filter_mode").MapFilterMode, label: string, title: string }[]} */
-  const FILTER_MODES = [
-    { value: "hide", label: "隠す", title: "一致しない枝を隠す" },
-    {
-      value: "dim",
-      label: "薄くする",
-      title: "一致しないものを薄くする",
-    },
-  ];
   let today = isoDate(new Date());
   // 消えたノードは道から外す。
   let path = $derived(
@@ -1274,66 +1258,50 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="OverviewMap" aria-label="マップ" onkeydown={onMapKey}>
   <div class="MapBar">
-    <!-- 凡例がそのまま、状態で絞るボタン（何も押していなければ全部）。 -->
-    <!-- 文字で絞る（名前・タグ・本文）。状態の絞り込みと重ねて効く。 -->
-    <label class="TextFilter">
-      <svg viewBox="0 0 24 24" aria-hidden="true"
-        ><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg
-      >
-      <input
-        type="search"
-        aria-label="マップを絞る"
-        placeholder="絞る"
-        bind:value={text}
-        onkeydown={(event) => {
-          if (event.key === "Escape" && text) {
-            event.preventDefault();
-            event.stopPropagation();
-            text = "";
-          }
-        }}
-      />
-    </label>
-    <!-- 凡例は色の点だけ（名前はツールチップとヘルプ）。4 つの語が並んでうるさかった。 -->
+    <!-- 文字で絞る。一覧と同じ欄で、同じ絞り込みを書く（「すべて／タグ」「本文」も同じ）。 -->
+    <div class="TextFilter">
+      <SearchBox label="マップを絞る" ariaLabel="マップを絞る" />
+    </div>
+    <!-- 凡例がそのまま、状態で絞るボタン。押すとその区分の状態で絞る（一覧のステータスの
+         絞り込みと同じもの）。色の点だけにして、名前はツールチップとヘルプに置く。 -->
     <div class="Legend" role="group" aria-label="状態で絞る">
       {#each SEGMENTS as segment (segment.key)}
         <button
           type="button"
           class="LegendItem"
-          aria-pressed={statuses.has(segment.key) ? "true" : "false"}
+          aria-pressed={bucketOn(segment.key) ? "true" : "false"}
           aria-label={segment.label}
           use:tooltip={tip(`${segment.label}で絞る`)}
           onclick={() => toggleStatus(segment.key)}
           ><span class="Swatch" data-segment={segment.key}></span></button
         >
       {/each}
-      {#if filtering}
-        <span class="FilterMode ui-segmented" role="radiogroup" aria-label="一致しない枝">
-          {#each FILTER_MODES as mode (mode.value)}
-            <button
-              type="button"
-              role="radio"
-              class="ui-segment"
-              aria-checked={$map_filter_mode === mode.value ? "true" : "false"}
-              use:tooltip={tip(mode.title)}
-              onclick={() => map_filter_mode.set(mode.value)}>{mode.label}</button
-            >
-          {/each}
-        </span>
-        <button
-          type="button"
-          class="MapTool"
-          aria-label="絞り込みを外す"
-          use:tooltip={tip("絞り込みを外す")}
-          onclick={() => {
-            statuses = new Set();
-            text = "";
-          }}
+      <button
+        type="button"
+        class="MapTool"
+        aria-label="期限日で絞る"
+        aria-pressed={dueRange.some(Boolean) ? "true" : "false"}
+        use:tooltip={tip("期限日で絞る")}
+        onclick={(event) =>
+          (dueAnchor = dueAnchor ? null : event.currentTarget.getBoundingClientRect())}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"
+          ><rect x="4" y="5.5" width="16" height="14.5" rx="2" /><path
+            d="M4 10h16M8 3.5v4M16 3.5v4"
+          /></svg
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
-      {/if}
+      </button>
     </div>
+    {#if dueAnchor}
+      <DateRangePanel
+        column="due date"
+        from={dueRange[0] ?? ""}
+        to={dueRange[1] ?? ""}
+        anchorRect={dueAnchor}
+        onchange={setDueRange}
+        onclose={() => (dueAnchor = null)}
+      />
+    {/if}
     <div class="Tools">
       <!-- 選んだノードを中心に（ラベルの中に出すと、選んだときに左側のラベルがずれてダブルクリックが外れる）。 -->
       {#if selectedInMap}
@@ -1456,6 +1424,8 @@
       </div>
     </div>
   </div>
+  <!-- 掛けている絞り込み（一覧と同じもの）。外す・隠す／薄くするはここで。 -->
+  <ActiveFilterBar mode={map_filter_mode} />
   {#if path.length > 1 || otherParents.length}
     <nav class="Trail" aria-label="マップの中心">
       {#each path as id, index (id + ":" + index)}
@@ -1690,9 +1660,6 @@
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
   }
-  .FilterMode {
-    margin-left: var(--sp1);
-  }
   /* 右側の道具: アイコンのボタン（名前はツールチップと読み上げで示す）。 */
   .Tools,
   .ZoomControls {
@@ -1736,39 +1703,17 @@
     font-size: var(--font-label-sm);
     font-variant-numeric: tabular-nums;
   }
+  /* 一覧と同じ絞り込みの欄。一覧と同じく 1 行を使う（凡例・道具と並べると、語を
+     入れたときに欄が折り返して高くなった）。 */
   .TextFilter {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: calc(var(--tap-min) - 6px);
-    padding: 0 var(--sp1);
-    border: 1px solid var(--border-default);
-    border-radius: var(--shape-sm);
-    color: var(--fg-muted);
-  }
-  .TextFilter:focus-within {
-    outline: 2px solid var(--focus-ring-color);
-    outline-offset: -1px;
-  }
-  .TextFilter svg {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentcolor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-  }
-  .TextFilter input {
-    width: 7rem;
+    display: flex;
+    flex: 1 1 100%;
     min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--fg-default);
-    font: inherit;
   }
-  .TextFilter input:focus {
-    outline: none;
+  .TextFilter :global(> *) {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
   }
   .MapTool[aria-pressed="true"] {
     background-color: var(--hover-bg);
