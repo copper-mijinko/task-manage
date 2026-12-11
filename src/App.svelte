@@ -15,7 +15,8 @@
   import { workspaceApplication } from "@features/workspace/application/workspace";
   import Header from "@features/navigation/components/Header.svelte";
   import MenuList from "@features/navigation/components/MenuList.svelte";
-  import { showQuickCapture, showWorkspaceSetup } from "@stores/ui";
+  import { showQuickCapture, showWorkspaceSetup, sidebarWidth } from "@stores/ui";
+  import EdgeResizer from "@lib/layouts/EdgeResizer.svelte";
   import NoticeBanner from "@lib/primitives/NoticeBanner.svelte";
   import Loading from "@lib/primitives/Loading.svelte";
   import PageSearchBox from "@features/search/components/PageSearchBox.svelte";
@@ -41,6 +42,14 @@
    */
   let viewportWidth = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
   let wideLayout = $derived(viewportWidth >= 1000);
+  // サイドバーの幅は右端の区切り線で変えられる（広い幅でレールとして並ぶときだけ）。
+  sidebarWidth.load();
+  const SIDEBAR_DEFAULT = 216;
+  const SIDEBAR_MIN = 176;
+  const SIDEBAR_MAX = 384;
+  let sidebarPx = $derived(
+    Math.min(Math.max($sidebarWidth ?? SIDEBAR_DEFAULT, SIDEBAR_MIN), SIDEBAR_MAX)
+  );
 
   /**
    * サイドバーの外側を押したら閉じる。狭いときはスクリムが受けるので、
@@ -51,7 +60,13 @@
     if ($sidebarCollapsed || !wideLayout) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.closest("aside.Sidebar, .Header, [role='menu'], [role='dialog'], dialog")) return;
+    // サイドバーの幅を変える区切り線も、サイドバーの一部として扱う。
+    if (
+      target.closest(
+        "aside.Sidebar, .SidebarResizer, .Header, [role='menu'], [role='dialog'], dialog"
+      )
+    )
+      return;
     $sidebarCollapsed = true;
   }
 
@@ -262,12 +277,27 @@
     <aside
       class="Sidebar"
       class:Collapsed={$sidebarCollapsed}
+      style:--sidebar-width={wideLayout ? `${sidebarPx}px` : undefined}
       aria-label="ナビゲーション"
       aria-hidden={$sidebarCollapsed ? "true" : undefined}
       inert={$sidebarCollapsed}
     >
       <MenuList />
     </aside>
+    {#if wideLayout && !$sidebarCollapsed}
+      <div class="SidebarResizer">
+        <EdgeResizer
+          width={sidebarPx}
+          min={SIDEBAR_MIN}
+          max={SIDEBAR_MAX}
+          defaultWidth={SIDEBAR_DEFAULT}
+          pane="left"
+          label="サイドバーの幅を変更"
+          onpreview={(width) => sidebarWidth.preview(width)}
+          oncommit={(width) => sidebarWidth.set(width)}
+        />
+      </div>
+    {/if}
     <div class="Main">
       {#if !($selected_type && $selected_id)}
         <section class="EmptyStart" aria-labelledby="empty-start-title">
@@ -413,7 +443,8 @@
       position: relative;
       inset: auto;
       z-index: auto;
-      flex: 0 0 13.5rem;
+      flex: 0 0 var(--sidebar-width, 13.5rem);
+      width: var(--sidebar-width, 13.5rem);
       box-shadow: none;
       border-right: 1px solid var(--border-muted);
       transform: none;
@@ -422,6 +453,9 @@
     aside.Sidebar.Collapsed {
       display: none;
     }
+  }
+  .SidebarResizer {
+    display: contents;
   }
   div.Main {
     display: flex;

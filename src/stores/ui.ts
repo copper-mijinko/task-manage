@@ -333,3 +333,33 @@ function createInspectorStore() {
   };
 }
 export const detailInspectorOpen = createInspectorStore();
+
+/**
+ * 端の区切り線で変えるペインの幅（px）。アプリの設定に覚える（再起動しても保つ）。
+ * 決めていないあいだは `null`（各ペインの既定の幅を使う）。
+ */
+function createPaneWidthStore(key: string) {
+  const { subscribe, set } = writable<number | null>(null);
+  let loaded = false;
+  return {
+    subscribe,
+    /** ドラッグ中は覚えずに幅だけ変える（`commit` で覚える）。 */
+    preview(value: number | null) {
+      set(value);
+    },
+    set(value: number | null) {
+      set(value);
+      platform.setMetaData(key, value);
+    },
+    async load() {
+      if (loaded) return;
+      loaded = true;
+      const value = await platform.getMetaData(key);
+      if (typeof value === "number" && Number.isFinite(value)) set(value);
+    },
+  };
+}
+/** 詳細の右の欄（属性）の幅。 */
+export const detailInspectorWidth = createPaneWidthStore("layout.detail.inspectorWidth");
+/** 左のサイドバーの幅。 */
+export const sidebarWidth = createPaneWidthStore("layout.sidebar.width");

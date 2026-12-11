@@ -3572,6 +3572,8 @@
   }
 
   .preview-mode {
+    /* 右上の表示の切り替え（幅 2.2875rem・右の余白 --sp2）の分。 */
+    --memo-mode-reserve: calc(2.2875rem + var(--sp2));
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -3621,8 +3623,6 @@
   .preview {
     flex: 1 1 auto;
     min-height: 0;
-    /* 広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。 */
-    max-width: var(--memo-measure);
     /* 読む画面は、等幅（編集欄の書体）ではなく画面の書体で、行間を広めに取る。
        等幅・詰めた行間のままだと、本文を読むのに疲れた。編集欄は等幅のまま。 */
     padding: var(--doc-pad-y) var(--doc-pad-x);
@@ -3630,6 +3630,21 @@
     font-family: var(--font-ui);
     font-size: var(--font-body-md);
     line-height: var(--doc-line-height);
+  }
+
+  /* 文章は広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。
+     コードブロックは行を折り返さないので、表示領域いっぱいまで使う（文章の上限に
+     合わせると、広い画面でも横スクロールになっていた）。 */
+  .preview > :global(*) {
+    max-width: var(--memo-measure);
+  }
+  .preview > :global(pre) {
+    max-width: none;
+  }
+  /* 右上に浮かせた表示の切り替えの下に、本文が潜らないように右を空ける
+     （切り替えは上に貼り付くので、スクロールしても同じ所にある）。 */
+  .preview-bar + .preview {
+    padding-right: calc(var(--doc-pad-x) + var(--memo-mode-reserve));
   }
 
   @media (max-width: 900px) {

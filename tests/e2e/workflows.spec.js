@@ -428,6 +428,18 @@ test("the map shows the scope from left to right, opens folded branches and open
     await expect(map).not.toContainText("Spec");
     await map.getByRole("button", { name: /^Workの子 \d+ 件を開く$/ }).click();
     await expect(map).toContainText("Spec");
+    // 開く・畳むボタンは子が伸びる側にある（左の枝は名前の左、右の枝は名前の右）。
+    const sides = await map.evaluate((root) =>
+      [...root.querySelectorAll(".Node[data-side]")]
+        .filter((node) => node.querySelector(":scope > .Toggle"))
+        .map((node) => {
+          const toggle = node.querySelector(":scope > .Toggle").getBoundingClientRect();
+          const name = node.querySelector(".NodeName").getBoundingClientRect();
+          return { side: node.dataset.side, toggleFirst: toggle.right <= name.left + 1 };
+        })
+    );
+    expect(sides.length).toBeGreaterThan(0);
+    for (const { side, toggleFirst } of sides) expect(toggleFirst).toBe(side === "left");
     await map.getByRole("button", { name: "Spec", exact: true }).click();
     await expect(
       page.getByRole("region", { name: "ノード詳細" }).getByRole("heading", { level: 2 })

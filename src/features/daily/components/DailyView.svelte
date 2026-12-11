@@ -80,6 +80,8 @@
 </script>
 
 {#snippet entryList(dayItem, entries, grouped)}
+  <!-- どの項目も同じ形（繰り返し）: 左に状態の点、名前と右端に種類、下に
+       状態・場所・期限をいつも同じ順で。 -->
   <ul class="Entries">
     {#each entries as entry (entry.id)}
       <li>
@@ -87,19 +89,21 @@
           type="button"
           class="Entry"
           class:Done={entry.kinds.includes("completed") && dayItem.relation !== "future"}
+          data-status={entry.status ?? ""}
           onclick={() => open(entry)}
         >
-          <span class="EntryMain">
-            {#if entry.kinds.includes("completed")}<span class="Check" aria-hidden="true">✓</span
-              >{/if}
-            <span class="EntryName">{entry.name}</span>
+          {#if entry.kinds.includes("completed")}<span class="Check" aria-hidden="true">✓</span
+            >{:else}<span class="Dot" aria-hidden="true"></span>{/if}
+          <span class="EntryName">{entry.name}</span>
+          <span class="Kinds">
             {#each entry.kinds as kind (kind)}
               <span class="Kind" data-kind={kind}>{kindLabel(kind, entry)}</span>
             {/each}
           </span>
           <span class="EntryMeta">
-            {#if pathFor(entry, grouped)}<span>{pathFor(entry, grouped)}</span>{/if}
             {#if entry.status}<span>{statusLabel(entry.status)}</span>{/if}
+            {#if pathFor(entry, grouped)}<span class="EntryPath">{pathFor(entry, grouped)}</span
+              >{/if}
             {#if entry.kinds.includes("overdue") && entry.dueDate}<span
                 >期限 {formatDateValue(entry.dueDate, $date_time_format)}</span
               >{/if}
@@ -146,7 +150,9 @@
         {#if $daily_grouping === "project"}
           {#each groupByTop(dayItem.entries, $records ?? {}) as group (group.id)}
             <div class="Group" role="group" aria-label={group.name}>
-              <h4 class="GroupHeading">{group.name}</h4>
+              <h4 class="GroupHeading">
+                <span>{group.name}</span><span class="GroupCount">{group.entries.length} 件</span>
+              </h4>
               {@render entryList(dayItem, group.entries, true)}
             </div>
           {/each}
@@ -180,7 +186,7 @@
   }
   .MoreButton {
     display: block;
-    margin: var(--sp3) auto 0;
+    margin: var(--sp4) auto 0;
     flex: 0 0 auto;
     min-height: var(--tap-min);
     padding: 0 var(--sp3);
@@ -204,66 +210,94 @@
   .Grouping {
     margin-left: auto;
   }
-  .Group + .Group {
-    margin-top: var(--sp1);
-  }
-  .GroupHeading {
-    margin: 0;
-    padding: var(--sp1) var(--sp2) 0;
-    color: var(--fg-muted);
-    font-size: var(--font-label-sm);
-    font-weight: 600;
-  }
   .Days {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    padding: 0 var(--sp2) var(--sp3);
+    padding: 0 var(--sp2) var(--sp4);
   }
+
+  /* 間隔は 3 段（近接）: 項目どうしは詰め、プロジェクトのまとまりの間は少し、
+     日と日の間はいちばん広く空けて細い線で区切る。以前はどれも同じくらいの間隔で、
+     どこまでが一つの日なのか読み取れなかった。 */
   .Day {
-    padding-top: var(--sp2);
+    --day-bg: var(--canvas-default);
+    padding-bottom: var(--sp3);
+    background-color: var(--day-bg);
   }
-  /* 今日の欄。太い線で挟む代わりに、薄い強調の面と細い枠で囲む（予定と記録の境目は
-     この欄で分かる）。 */
+  .Day + .Day {
+    margin-top: var(--sp3);
+    border-top: 1px solid var(--border-muted);
+  }
+  /* 今日の欄は、見出しを強調の色にし、面をごく薄く塗る（予定と記録の境目）。
+     枠で囲むと、上下の日の区切り線と二重になって見えた。 */
   .Day.Today {
-    margin: var(--sp2) 0;
-    padding-bottom: var(--sp1);
-    border: 1px solid color-mix(in srgb, var(--accent-fg) 35%, transparent);
-    border-radius: var(--shape-sm);
-    background-color: color-mix(in srgb, var(--accent-subtle) 55%, transparent);
+    --day-bg: color-mix(in srgb, var(--accent-subtle) 45%, var(--canvas-default));
+    border-top-color: color-mix(in srgb, var(--accent-fg) 45%, transparent);
   }
+  .Day.Today + .Day {
+    border-top-color: color-mix(in srgb, var(--accent-fg) 45%, transparent);
+  }
+  /* 日の見出しは、スクロールしても上に残す（いまどの日を見ているかが分かる）。 */
   .DayHeading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
     align-items: baseline;
     gap: var(--sp2);
     margin: 0;
-    padding: var(--sp1) var(--sp2);
-    font-size: var(--font-label-md);
+    padding: var(--sp3) var(--sp2) var(--sp1);
+    background-color: var(--day-bg);
+    font-size: var(--font-body-md);
+    font-weight: 600;
   }
   .Day.Today .DayHeading {
     color: var(--accent-fg);
   }
   .DayRelation {
     color: var(--fg-muted);
+    font-size: var(--font-label-sm);
     font-weight: normal;
   }
   .Empty {
     margin: 0;
-    padding: var(--sp1) var(--sp2) var(--sp2);
+    padding: var(--sp1) var(--sp2) 0;
     color: var(--fg-muted);
     font-size: var(--font-label-md);
   }
+  .Group {
+    --entry-mark: 0.75rem;
+    margin-top: var(--sp2);
+  }
+  /* プロジェクトの名前は、項目の名前の位置（点の右）にそろえ、件数を添える。 */
+  .GroupHeading {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp1);
+    margin: 0 0 2px;
+    padding: 0 var(--sp2) 0 calc(var(--sp2) + var(--entry-mark) + var(--sp2));
+    color: var(--fg-muted);
+    font-size: var(--font-label-sm);
+    font-weight: 600;
+  }
+  .GroupCount {
+    font-weight: normal;
+  }
   .Entries {
+    --entry-mark: 0.75rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  /* 項目: [印] [名前 ……… 種類] / [空き] [状態・場所・期限]。 */
   .Entry {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: var(--entry-mark) minmax(0, 1fr) auto;
+    gap: 1px var(--sp2);
+    align-items: baseline;
     width: 100%;
-    padding: var(--sp1) var(--sp2);
+    padding: 0.3125rem var(--sp2);
     border: none;
     border-radius: var(--shape-sm);
     background: transparent;
@@ -272,13 +306,36 @@
     text-align: left;
     cursor: pointer;
   }
-  .EntryMain {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--sp2);
+  .Dot,
+  .Check {
+    grid-column: 1;
+    justify-self: center;
+  }
+  /* 状態の点は一覧・マップと同じ色（色だけに頼らず、下の行に状態の名前も出す）。 */
+  .Dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--border-default);
+    transform: translateY(-1px);
+  }
+  .Entry[data-status="Open"] .Dot {
+    border: 1.5px solid var(--theme-color-Primary-main);
+    background-color: color-mix(in srgb, var(--theme-color-Primary-main) 30%, transparent);
+  }
+  .Entry[data-status="In Progress"] .Dot {
+    background-color: var(--theme-color-Info-main);
+  }
+  .Entry[data-status="Pending"] .Dot {
+    background-color: var(--theme-color-Warning-main);
+  }
+  .Entry[data-status="Canceled"] .Dot {
+    background-color: var(--theme-color-Sub-main);
   }
   .EntryName {
+    grid-column: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--font-body-md);
   }
   .Entry.Done .EntryName {
@@ -286,7 +343,15 @@
   }
   .Check {
     color: var(--theme-color-Success-main, var(--fg-muted));
+    font-size: var(--font-label-sm);
     font-weight: 600;
+  }
+  /* 種類は右端にそろえる（どの項目でも同じ列に並ぶ）。 */
+  .Kinds {
+    grid-column: 3;
+    display: flex;
+    gap: var(--sp2);
+    justify-content: flex-end;
   }
   /* 種類と時刻（「入れた 20:11」など）は押せないので、枠も塗りも付けない。色の文字だけ
      （枠付きだとボタンに見えた）。色は文字に載せる *-text（コントラストはテストで固定）。 */
@@ -302,10 +367,18 @@
     color: var(--theme-color-Primary-text);
   }
   .EntryMeta {
+    grid-column: 2 / 4;
     display: flex;
     flex-wrap: wrap;
-    gap: var(--sp3);
+    gap: 0 var(--sp3);
     color: var(--fg-muted);
     font-size: var(--font-label-sm);
+  }
+  .EntryMeta:empty {
+    display: none;
+  }
+  .EntryPath {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>

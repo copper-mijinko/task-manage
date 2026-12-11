@@ -2232,6 +2232,11 @@
   [data-segment="rest"] {
     background-color: color-mix(in srgb, var(--fg-muted) 55%, transparent);
   }
+  /* 開く・畳むボタンは子が伸びる側に置く。左の枝は子が左へ伸びるので、名前の左に
+     （右に置くと、押したあと子が反対側に現れて、どこが開いたのか追いにくかった）。 */
+  .Node[data-side="left"] > .Toggle {
+    order: -1;
+  }
   .Toggle {
     flex: none;
     min-width: var(--tap-min);

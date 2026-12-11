@@ -15,6 +15,7 @@ import {
   visibleRows,
   links,
   hideInspector,
+  projectNodes,
 } from "./support.js";
 
 /** 名前入力中のノード名を確定する（追加直後は名前の入力になる）。 */
@@ -564,5 +565,122 @@ test("middle-clicking a row opens that row's node in another window", async () =
       detailWindow.getByRole("region", { name: "ノード詳細" }).locator("h2")
     ).toContainText("Build");
     await expect(row(page, "root/work/spec")).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+// 本文の読み取り表示: 文章は右上の表示の切り替えの下に潜らず、コードブロックは文章の
+// 上限を超えて表示領域いっぱいまで使う。属性の欄とサイドバーは端の区切り線で幅を変えられ、
+// 起動し直しても保つ。
+test("the body preview keeps text clear of the mode switch and lets code blocks use the full width; inspector and sidebar widths are kept", async () => {
+  const nodes = projectNodes().map((item) =>
+    item.id === "spec"
+      ? {
+          ...item,
+          body:
+            "長い文章の行です。表示の切り替えの下に潜らないかを確かめるために、ここに十分に長い文章を書いておきます。さらに続けて右端まで届くようにします。もう少し続けます。\n\n" +
+            "```js\nconst veryLongLine = someFunctionCall(argumentOne, argumentTwo, argumentThree, argumentFour, argumentFive, argumentSix, argumentSeven, argumentEight);\n```\n",
+        }
+      : item
+  );
+  await run(createWorkspace(nodes), async (app) => {
+    let page = app.window;
+    await select(page, "root/work/spec");
+    await page.getByRole("button", { name: /^メモ表示モード：/ }).click();
+    await page.getByRole("option", { name: "プレビュー", exact: true }).click();
+    const preview = page.locator(".preview-mode .preview");
+    await expect(preview.locator("pre")).toBeVisible();
+    const measure = () =>
+      preview.evaluate((root) => {
+        const trigger = root.parentElement
+          .querySelector(".memo-mode-trigger")
+          .getBoundingClientRect();
+        const paragraph = root.querySelector("p").getBoundingClientRect();
+        const code = root.querySelector("pre").getBoundingClientRect();
+        return {
+          triggerLeft: trigger.left,
+          triggerBottom: trigger.bottom,
+          textRight: paragraph.right,
+          textTop: paragraph.top,
+          textWidth: paragraph.width,
+          codeRight: code.right,
+          codeWidth: code.width,
+        };
+      });
+    let size = await measure();
+    expect(size.textRight).toBeLessThanOrEqual(size.triggerLeft);
+    expect(size.codeRight).toBeLessThanOrEqual(size.triggerLeft);
+
+    // 一覧をたたんで詳細を広くすると、文章は上限で止まり、コードブロックはさらに広がる。
+    const split = page.getByRole("separator", { name: "ツリーと詳細の幅を変更" });
+    await split.focus();
+    await page.keyboard.press("Home");
+    await expect
+      .poll(async () => (await measure()).codeWidth)
+      .toBeGreaterThan(size.codeWidth + 100);
+    size = await measure();
+    expect(size.textWidth).toBeLessThanOrEqual(800);
+    expect(size.codeWidth).toBeGreaterThan(size.textWidth + 40);
+    expect(size.codeRight).toBeGreaterThan(size.triggerLeft - 40);
+    await split.focus();
+    await page.keyboard.press("Enter");
+
+    // 属性の欄: 左端の区切り線を左へ引くと広がる。
+    const inspector = page.getByRole("complementary", { name: "属性", exact: true });
+    const inspectorWidth = async () => Math.round((await inspector.boundingBox()).width);
+    const startInspector = await inspectorWidth();
+    const edge = page.getByRole("separator", { name: "属性の欄の幅を変更" });
+    let box = await edge.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 - 30, box.y + 100, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(inspectorWidth).toBe(startInspector + 30);
+    // 本文に残す幅（432px）より狭くはしない（上限で止まる）。
+    expect(Number(await edge.getAttribute("aria-valuemax"))).toBeLessThanOrEqual(
+      Math.round((await page.locator(".detail-main").boundingBox()).width) - 432 + 1
+    );
+
+    // サイドバー: 右端の区切り線を右へ引くと広がり、押してもサイドバーは閉じない。
+    await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
+    const sidebar = page.getByRole("complementary", { name: "ナビゲーション" });
+    const sidebarWidth = async () => Math.round((await sidebar.boundingBox()).width);
+    const startSidebar = await sidebarWidth();
+    const sidebarEdge = page.getByRole("separator", { name: "サイドバーの幅を変更" });
+    box = await sidebarEdge.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + 200, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(sidebarWidth).toBe(startSidebar + 60);
+    await expect(sidebar).toBeVisible();
+
+    // 起動し直しても、どちらの幅も保つ。
+    await app.restart();
+    page = app.window;
+    await select(page, "root/work/spec");
+    await expect
+      .poll(async () =>
+        Math.round(
+          (await page.getByRole("complementary", { name: "属性", exact: true }).boundingBox()).width
+        )
+      )
+      .toBe(startInspector + 30);
+    await page.getByRole("button", { name: "サイドバーを表示", exact: true }).click();
+    await expect
+      .poll(async () =>
+        Math.round(
+          (await page.getByRole("complementary", { name: "ナビゲーション" }).boundingBox()).width
+        )
+      )
+      .toBe(startSidebar + 60);
+    // ダブルクリックで既定の幅に戻る。
+    await page.getByRole("separator", { name: "サイドバーの幅を変更" }).dblclick();
+    await expect
+      .poll(async () =>
+        Math.round(
+          (await page.getByRole("complementary", { name: "ナビゲーション" }).boundingBox()).width
+        )
+      )
+      .toBe(startSidebar);
   });
 });
