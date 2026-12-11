@@ -3572,8 +3572,6 @@
   }
 
   .preview-mode {
-    /* 右上の表示の切り替え（幅 2.2875rem・右の余白 --sp2）の分。 */
-    --memo-mode-reserve: calc(2.2875rem + var(--sp2));
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -3602,18 +3600,15 @@
     overflow: hidden;
   }
 
-  /* 表示の切り替えは本文の右上に浮かせる（帯にして本文の高さを削らない）。 */
+  /* 表示の切り替えは本文の上の 1 行に右寄せで置き、本文はその下から全幅で始める。
+     以前は右上に浮かせて本文の右を空けていたが、それだと本文の高さ全体で幅を失う。
+     1 行は上の余白に食い込ませるので、増えるのは数 px だけ。スクロールすると本文と
+     一緒に流れる（切り替えはダブルクリック・Enter でもできる）。 */
   .preview-bar {
-    position: sticky;
-    top: 0;
-    z-index: 1;
     display: flex;
+    flex: 0 0 auto;
     justify-content: flex-end;
-    height: 0;
-    overflow: visible;
-  }
-  .preview-bar > .memo-mode-dropdown {
-    margin: var(--sp1) var(--sp2) 0 0;
+    padding: var(--sp1) var(--sp2) 0 0;
   }
 
   .preview:focus-visible {
@@ -3641,10 +3636,9 @@
   .preview > :global(pre) {
     max-width: none;
   }
-  /* 右上に浮かせた表示の切り替えの下に、本文が潜らないように右を空ける
-     （切り替えは上に貼り付くので、スクロールしても同じ所にある）。 */
+  /* 切り替えの行が上の余白の代わりになるので、本文の上の余白は詰める。 */
   .preview-bar + .preview {
-    padding-right: calc(var(--doc-pad-x) + var(--memo-mode-reserve));
+    padding-top: var(--sp1);
   }
 
   @media (max-width: 900px) {

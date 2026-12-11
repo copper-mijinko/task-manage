@@ -568,10 +568,10 @@ test("middle-clicking a row opens that row's node in another window", async () =
   });
 });
 
-// 本文の読み取り表示: 文章は右上の表示の切り替えの下に潜らず、コードブロックは文章の
-// 上限を超えて表示領域いっぱいまで使う。属性の欄とサイドバーは端の区切り線で幅を変えられ、
+// 本文の読み取り表示: 表示の切り替えは本文の上の 1 行に置き、本文はその下から全幅を
+// 使う（右を空けない）。コードブロックは文章の上限を超えて表示領域いっぱいまで使う。属性の欄とサイドバーは端の区切り線で幅を変えられ、
 // 起動し直しても保つ。
-test("the body preview keeps text clear of the mode switch and lets code blocks use the full width; inspector and sidebar widths are kept", async () => {
+test("the body preview starts below the mode switch row and lets code blocks use the full width; inspector and sidebar widths are kept", async () => {
   const nodes = projectNodes().map((item) =>
     item.id === "spec"
       ? {
@@ -598,6 +598,7 @@ test("the body preview keeps text clear of the mode switch and lets code blocks 
         const code = root.querySelector("pre").getBoundingClientRect();
         return {
           triggerLeft: trigger.left,
+          triggerRight: trigger.right,
           triggerBottom: trigger.bottom,
           textRight: paragraph.right,
           textTop: paragraph.top,
@@ -607,8 +608,9 @@ test("the body preview keeps text clear of the mode switch and lets code blocks 
         };
       });
     let size = await measure();
-    expect(size.textRight).toBeLessThanOrEqual(size.triggerLeft);
-    expect(size.codeRight).toBeLessThanOrEqual(size.triggerLeft);
+    // 本文は切り替えの行の下から始まり、右は切り替えの下まで使う。
+    expect(size.textTop).toBeGreaterThanOrEqual(size.triggerBottom);
+    expect(size.textRight).toBeGreaterThan(size.triggerLeft);
 
     // 一覧をたたんで詳細を広くすると、文章は上限で止まり、コードブロックはさらに広がる。
     const split = page.getByRole("separator", { name: "ツリーと詳細の幅を変更" });
@@ -620,7 +622,7 @@ test("the body preview keeps text clear of the mode switch and lets code blocks 
     size = await measure();
     expect(size.textWidth).toBeLessThanOrEqual(800);
     expect(size.codeWidth).toBeGreaterThan(size.textWidth + 40);
-    expect(size.codeRight).toBeGreaterThan(size.triggerLeft - 40);
+    expect(size.codeRight).toBeGreaterThan(size.triggerRight - 40);
     await split.focus();
     await page.keyboard.press("Enter");
 
