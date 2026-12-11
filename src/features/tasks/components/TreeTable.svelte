@@ -31,6 +31,7 @@
   import { DEFAULT_COLUMN_SETTINGS } from "@features/tasks/stores/column_settings";
   import { readColumnWidths, saveColumnWidths } from "@features/tasks/stores/column_layout";
   import { fitColumnWidths } from "@features/tasks/utils/column_fit";
+  import { buildPathGuides } from "@features/tasks/utils/path_guide";
   import {
     buildRenderItems,
     nearestIndices,
@@ -1428,26 +1429,17 @@
   // 祖先を辿るキーは経路。多親ノードは同じ id の行が複数あるので id では引けない。
   let rowByPath = $derived(new Map(rows.map((row) => [row.path, row])));
   /**
-   * 選んだ行への道（祖先から順に子へ降りる縦線）。行の経路 → その行で濃くする段。
-   * 祖先の行の次から、道の次の行までの間がその祖先の段（`TreeTableRow` の `pathLevel`）。
-   * 道の次の行は、縦線を中央で止めて自分への横枝まで濃くする（`pathEnd`）。
+   * 選んだ行への道（祖先から順に子へ降りる縦線）。いま居る行と、チェックで選んだ
+   * すべての行へ引く（多親ノードは、その id のどの行へも）。
    */
+  /** 道が通らない行に渡す空の段（毎回新しい配列を作らない）。 */
+  const NO_PATH_LEVELS = [];
   let guidePath = $derived.by(() => {
-    const levels = new Map();
-    const ends = new Set();
-    const active = $active_row_path;
-    if (!active || !rowByPath.has(active)) return { levels, ends };
-    const index = new Map(rows.map((row, i) => [row.path, i]));
-    const parts = active.split("/");
-    for (let length = 1; length < parts.length; length += 1) {
-      const from = index.get(parts.slice(0, length).join("/"));
-      const to = index.get(parts.slice(0, length + 1).join("/"));
-      if (from === undefined || to === undefined) continue;
-      const level = rows[from].depth;
-      for (let i = from + 1; i <= to; i += 1) levels.set(rows[i].path, level);
-      ends.add(rows[to].path);
+    const targets = new Set($active_row_path ? [$active_row_path] : []);
+    if ($selected_ids.size > 0) {
+      for (const row of rows) if ($selected_ids.has(row.id)) targets.add(row.path);
     }
-    return { levels, ends };
+    return buildPathGuides(rows, targets);
   });
   let stickyTrail = $derived(
     $tree_ancestors === "trail"
@@ -1740,7 +1732,7 @@
           sharedPlaces={occurrenceIndex.get(row.id) ?? []}
           outsideFilter={$pinned_ids.has(row.id)}
           filterState={$filter_states ? ($filter_states.get(row.id) ?? "none") : undefined}
-          pathLevel={guidePath.levels.get(row.path) ?? -1}
+          pathLevels={guidePath.through.get(row.path) ?? NO_PATH_LEVELS}
           pathEnd={guidePath.ends.has(row.path)}
           lineNumber={lineNumberMap.get(row.path) ?? 0}
           isTabStop={row.path === tabStopRowPath}

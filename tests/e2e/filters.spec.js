@@ -317,14 +317,22 @@ test("the list can dim instead of hide, the path to the selected row is drawn, a
     // 根から Home への線は、手前の Work の枝の行も通る。Home より下の Inbox には通らない。
     await expect(row(page, "root/work/spec").locator(".PathGuide")).toHaveCount(1);
     await expect(row(page, "root/inbox").locator(".PathGuide")).toHaveCount(0);
+    // 複数選ぶと、選んだすべての行への道を引く。
+    await select(page, "root/work/spec", ["Control"]);
+    await expect(row(page, "root/work/spec").locator(".PathGuide.PathEnd")).toHaveCount(1);
+    await expect(row(page, "root/home/groceries").locator(".PathGuide.PathEnd")).toHaveCount(1);
+    await select(page, "root/home/groceries");
 
     await filterBox(page).fill("Groc");
     await expect(row(page, "root/work/spec")).toHaveCount(0);
-    // 薄くする: 行は消さず、合わない行・道の行を薄くする。
+    // 薄くする: 行は消さず、合わない行だけを薄くする。
     await activeFilters(page).getByRole("radio", { name: "薄くする" }).click();
     await expect(row(page, "root/work/spec")).toBeVisible();
     await expect(row(page, "root/work/spec")).toHaveClass(/FilterNone/);
     await expect(row(page, "root/home")).toHaveClass(/FilterPath/);
+    // 合う行への道（祖先）は薄くしない。
+    await expect(row(page, "root/home")).toHaveCSS("opacity", "1");
+    await expect(row(page, "root/work/spec")).toHaveCSS("opacity", "0.35");
     await expect(row(page, "root/home/groceries")).not.toHaveClass(/Filter(None|Path)/);
     await activeFilters(page).getByRole("radio", { name: "隠す" }).click();
     await expect(row(page, "root/work/spec")).toHaveCount(0);

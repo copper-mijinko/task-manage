@@ -281,7 +281,9 @@
     height: auto;
     margin: 0;
     display: flex;
-    flex-flow: row wrap;
+    /* 欄はいつも 1 行の高さ。チップが増えても縦に伸ばさない（並び切らない分は横に送る。
+       全部は絞り込みバーに並ぶ）。 */
+    flex-flow: row nowrap;
     align-items: center;
     box-sizing: border-box;
     min-width: 0;
@@ -300,11 +302,12 @@
   }
   .SearchChips {
     display: flex;
-    /* 入力に 3rem 残らないときだけ「本文」が次の行へ折り返す。 */
     flex: 1 1 3rem;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 2px var(--sp1);
+    overflow-x: auto;
+    scrollbar-width: none;
     min-width: 0;
     min-height: 1.5rem;
     padding: 1px 0 1px var(--sp1);
@@ -318,7 +321,8 @@
     display: inline-flex;
     align-items: center;
     gap: var(--sp1);
-    min-width: 0;
+    flex: 0 1 auto;
+    min-width: 2.5rem;
     max-width: min(7.5rem, 100%);
     min-height: 0.9375rem;
     padding: 0 var(--sp1);
@@ -382,11 +386,10 @@
   .SearchBoxInput::placeholder {
     color: color-mix(in srgb, var(--theme-color-Sub-main) 55%, transparent);
   }
-  /* 欄が狭いときは、入力の上に重ねず次の行へ折り返す（右に寄せる）。 */
   .MemoToggle {
     flex-shrink: 0;
     display: inline-flex;
-    align-self: stretch;
+    align-self: center;
     margin: 0 2px 0 auto;
   }
   .MemoToggle :global(.Switch) {

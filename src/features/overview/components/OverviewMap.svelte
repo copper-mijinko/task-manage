@@ -1869,16 +1869,17 @@
     top: var(--sp1);
     right: var(--sp1);
   }
-  .Node.Unmatched {
-    opacity: 0.4;
+  /* 絞り込みに合わないノードだけを薄くする。合うノードへの道（祖先）は、どこに
+     ぶら下がっているかを読むために、そのままの濃さで残す（一覧と同じ）。 */
+  .Node.NoMatch,
+  .Node.Stub.Unmatched {
+    opacity: 0.35;
   }
-  /* 子孫にも一致が無い枝（「薄くする」のとき）は、もっと薄く。 */
-  .Node.NoMatch {
-    opacity: 0.2;
-  }
-  .Node.Unmatched:hover,
-  .Node.Unmatched:focus-within {
-    opacity: 0.8;
+  .Node.NoMatch:hover,
+  .Node.NoMatch:focus-within,
+  .Node.Stub.Unmatched:hover,
+  .Node.Stub.Unmatched:focus-within {
+    opacity: 0.85;
   }
   .Badge.Match {
     color: var(--theme-color-Primary-text);
