@@ -3600,18 +3600,15 @@
     overflow: hidden;
   }
 
-  /* 表示の切り替えは本文の右上に浮かせる（帯にして本文の高さを削らない）。 */
+  /* 表示の切り替えは本文の上の 1 行に右寄せで置き、本文はその下から全幅で始める。
+     以前は右上に浮かせて本文の右を空けていたが、それだと本文の高さ全体で幅を失う。
+     1 行は上の余白に食い込ませるので、増えるのは数 px だけ。スクロールすると本文と
+     一緒に流れる（切り替えはダブルクリック・Enter でもできる）。 */
   .preview-bar {
-    position: sticky;
-    top: 0;
-    z-index: 1;
     display: flex;
+    flex: 0 0 auto;
     justify-content: flex-end;
-    height: 0;
-    overflow: visible;
-  }
-  .preview-bar > .memo-mode-dropdown {
-    margin: var(--sp1) var(--sp2) 0 0;
+    padding: var(--sp1) var(--sp2) 0 0;
   }
 
   .preview:focus-visible {
@@ -3621,8 +3618,6 @@
   .preview {
     flex: 1 1 auto;
     min-height: 0;
-    /* 広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。 */
-    max-width: var(--memo-measure);
     /* 読む画面は、等幅（編集欄の書体）ではなく画面の書体で、行間を広めに取る。
        等幅・詰めた行間のままだと、本文を読むのに疲れた。編集欄は等幅のまま。 */
     padding: var(--doc-pad-y) var(--doc-pad-x);
@@ -3630,6 +3625,20 @@
     font-family: var(--font-ui);
     font-size: var(--font-body-md);
     line-height: var(--doc-line-height);
+  }
+
+  /* 文章は広い幅でも 1 行が長くなりすぎないように（.cm-content と同じ上限）。
+     コードブロックは行を折り返さないので、表示領域いっぱいまで使う（文章の上限に
+     合わせると、広い画面でも横スクロールになっていた）。 */
+  .preview > :global(*) {
+    max-width: var(--memo-measure);
+  }
+  .preview > :global(pre) {
+    max-width: none;
+  }
+  /* 切り替えの行が上の余白の代わりになるので、本文の上の余白は詰める。 */
+  .preview-bar + .preview {
+    padding-top: var(--sp1);
   }
 
   @media (max-width: 900px) {

@@ -78,8 +78,26 @@ describe("DailyView", () => {
     await fireEvent.click(screen.getByRole("radio", { name: "プロジェクトごと" }));
     const group = screen.getByRole("group", { name: "Sample Project" });
     expect(group).toHaveTextContent("First Task");
+    // まとまりの見出しに件数を添える。
+    expect(group.querySelector("h4")).toHaveTextContent("Sample Project1 件");
     expect(get(daily_grouping)).toBe("project");
     expect(backend.api.setMetaData).toHaveBeenCalledWith("daily.grouping", "project");
     daily_grouping.set("none");
+  });
+
+  // どの項目も同じ形（繰り返し）: 状態の点、名前、右端の種類、下に状態・場所の順。
+  test("lays every entry out the same way: status mark, name, kinds, then status and place", async () => {
+    openDailyView();
+    await renderWithGraph(DailyView, { tree: project(isoDate(new Date())) });
+    const entry = screen.getByRole("button", { name: /First Task/ });
+    expect([...entry.children].map((child) => child.className.split(" ")[0])).toEqual([
+      "Dot",
+      "EntryName",
+      "Kinds",
+      "EntryMeta",
+    ]);
+    expect(entry).toHaveAttribute("data-status", "Open");
+    expect(entry.querySelector(".Kinds")).toHaveTextContent("今日");
+    expect(entry.querySelector(".EntryMeta").firstElementChild).toHaveTextContent("未着手");
   });
 });

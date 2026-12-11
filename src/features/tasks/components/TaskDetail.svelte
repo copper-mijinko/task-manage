@@ -13,7 +13,9 @@
     table_selected_id,
     listCollapsed,
     detailInspectorOpen,
+    detailInspectorWidth,
   } from "@stores/ui";
+  import EdgeResizer from "@lib/layouts/EdgeResizer.svelte";
   import { tag_index } from "@features/memos/stores/tags";
   import { theme } from "@stores/theme";
   import Memo from "@features/memos/components/Memo.svelte";
@@ -93,9 +95,23 @@
   // 本文の上には題名だけを置き、属性・記録・添付・つながりは右の欄に出す（タブは無い）。
   // 詳細が狭いときは欄を本文に重ねて出すので、押したときだけ出す（広いときの出し入れは覚える）。
   detailInspectorOpen.load();
-  const INSPECTOR_BESIDE_MIN = 704;
+  detailInspectorWidth.load();
+  // 右の欄の幅は左端の区切り線で変えられる（アプリの設定に覚える）。本文には
+  // いつも BODY_MIN 以上を残し、それより狭くなる詳細では欄を本文に重ねる。
+  const INSPECTOR_DEFAULT = 272;
+  const INSPECTOR_MIN = 208;
+  const INSPECTOR_MAX = 512;
+  const BODY_MIN = 432;
   let detailMainWidth = $state(0);
-  let inspectorNarrow = $derived(detailMainWidth > 0 && detailMainWidth < INSPECTOR_BESIDE_MIN);
+  let inspectorWidth = $derived(
+    Math.min(Math.max($detailInspectorWidth ?? INSPECTOR_DEFAULT, INSPECTOR_MIN), INSPECTOR_MAX)
+  );
+  let inspectorWidthMax = $derived(
+    Math.max(INSPECTOR_MIN, Math.min(INSPECTOR_MAX, detailMainWidth - BODY_MIN))
+  );
+  let inspectorNarrow = $derived(
+    detailMainWidth > 0 && detailMainWidth < Math.min(inspectorWidth, INSPECTOR_DEFAULT) + BODY_MIN
+  );
   let inspectorOverlay = $state(false);
   let inspectorShown = $derived(inspectorNarrow ? inspectorOverlay : $detailInspectorOpen);
   function toggleInspector() {
@@ -742,8 +758,9 @@
           ariaPressed={inspectorShown ? "true" : "false"}
           style="margin:0; width:1.6875rem; height:1.6875rem;"
           onclick={toggleInspector}
-          ><!-- 「詳しく」の印（丸に i）。窓の形の絵は「一覧をたたむ」などの画面の形の絵と
-               紛れた。 --><svg
+          ><!-- 右に欄のある窓の形（押すと右に属性の欄が出る・しまう）。丸に i はヘルプ・
+               情報の印に見えた。「一覧をたたむ」のボタンは無くなったので、窓の形でも紛れない。
+               欄の中の 3 本の線は、属性が縦に並ぶ欄であることを示す。 --><svg
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -751,7 +768,9 @@
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
-            ><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 7.5h.01" /></svg
+            ><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /><path
+              d="M16.5 8.5h2M16.5 12h2M16.5 15.5h2"
+            /></svg
           ></IconButton
         >
         <!-- 一覧をたたむボタンは置かない。一覧と詳細の間の分割線をドラッグしてたためる。 -->
@@ -837,11 +856,26 @@
           </div>
         </div>
       </div>
+      {#if inspectorShown && !inspectorNarrow}
+        <EdgeResizer
+          width={Math.min(inspectorWidth, inspectorWidthMax)}
+          min={INSPECTOR_MIN}
+          max={inspectorWidthMax}
+          defaultWidth={INSPECTOR_DEFAULT}
+          pane="right"
+          label="属性の欄の幅を変更"
+          onpreview={(width) => detailInspectorWidth.preview(width)}
+          oncommit={(width) => detailInspectorWidth.set(width)}
+        />
+      {/if}
       <!-- 属性・記録・添付・つながり。本文の上には題名だけを置き、ここで見て直す。
            詳細が広ければ本文の横に、狭ければ本文に重ねて出す。docs/design.md -->
       <aside
         class="detail-inspector"
         class:overlay={inspectorNarrow}
+        style:--inspector-width={inspectorNarrow
+          ? undefined
+          : `${Math.min(inspectorWidth, inspectorWidthMax)}px`}
         aria-label="属性"
         hidden={!inspectorShown}
         use:closeOnEscape
@@ -1300,8 +1334,8 @@
   .detail-inspector {
     display: flex;
     flex-direction: column;
-    flex: 0 0 17rem;
-    width: 17rem;
+    flex: 0 0 var(--inspector-width, 17rem);
+    width: var(--inspector-width, 17rem);
     min-height: 0;
     box-sizing: border-box;
     overflow: auto;
