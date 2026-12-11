@@ -3571,13 +3571,14 @@
     background-color: var(--theme-color-Main-light);
   }
 
+  /* 読み取り表示は「切り替えの行（固定）」と「本文（ここだけスクロール）」の 2 段。 */
   .preview-mode {
     display: flex;
     flex-direction: column;
     flex: 1;
     height: 100%;
     min-height: 0;
-    overflow: auto;
+    overflow: hidden;
   }
 
   /* 空の本文は「押せる面」。以前は不活性な「内容なし」という文字だけだった。 */
@@ -3596,15 +3597,13 @@
     outline-offset: 2px;
   }
 
-  .preview-mode.emptyContent {
-    overflow: hidden;
-  }
-
   /* 表示の切り替えは本文の上の 1 行に右寄せで置き、本文はその下から全幅で始める。
      以前は右上に浮かせて本文の右を空けていたが、それだと本文の高さ全体で幅を失う。
-     1 行は上の余白に食い込ませるので、増えるのは数 px だけ。スクロールすると本文と
-     一緒に流れる（切り替えはダブルクリック・Enter でもできる）。 */
+     1 行は上の余白に食い込ませるので、増えるのは数 px だけ。スクロールするのは下の
+     本文だけなので、切り替えはいつも同じ場所にあり、本文と重ならない。 */
   .preview-bar {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex: 0 0 auto;
     justify-content: flex-end;
@@ -3618,6 +3617,7 @@
   .preview {
     flex: 1 1 auto;
     min-height: 0;
+    overflow: auto;
     /* 読む画面は、等幅（編集欄の書体）ではなく画面の書体で、行間を広めに取る。
        等幅・詰めた行間のままだと、本文を読むのに疲れた。編集欄は等幅のまま。 */
     padding: var(--doc-pad-y) var(--doc-pad-x);

@@ -569,7 +569,7 @@ test("middle-clicking a row opens that row's node in another window", async () =
 });
 
 // 本文の読み取り表示: 表示の切り替えは本文の上の 1 行に置き、本文はその下から全幅を
-// 使う（右を空けない）。コードブロックは文章の上限を超えて表示領域いっぱいまで使う。属性の欄とサイドバーは端の区切り線で幅を変えられ、
+// 使う（右を空けない）。スクロールするのは本文だけで、切り替えは同じ場所に残る。コードブロックは文章の上限を超えて表示領域いっぱいまで使う。属性の欄とサイドバーは端の区切り線で幅を変えられ、
 // 起動し直しても保つ。
 test("the body preview starts below the mode switch row and lets code blocks use the full width; inspector and sidebar widths are kept", async () => {
   const nodes = projectNodes().map((item) =>
@@ -578,7 +578,11 @@ test("the body preview starts below the mode switch row and lets code blocks use
           ...item,
           body:
             "長い文章の行です。表示の切り替えの下に潜らないかを確かめるために、ここに十分に長い文章を書いておきます。さらに続けて右端まで届くようにします。もう少し続けます。\n\n" +
-            "```js\nconst veryLongLine = someFunctionCall(argumentOne, argumentTwo, argumentThree, argumentFour, argumentFive, argumentSix, argumentSeven, argumentEight);\n```\n",
+            "```js\nconst veryLongLine = someFunctionCall(argumentOne, argumentTwo, argumentThree, argumentFour, argumentFive, argumentSix, argumentSeven, argumentEight);\n```\n\n" +
+            Array.from(
+              { length: 40 },
+              (_, index) => `スクロールを確かめる段落 ${index + 1}。`
+            ).join("\n\n"),
         }
       : item
   );
@@ -611,6 +615,24 @@ test("the body preview starts below the mode switch row and lets code blocks use
     // 本文は切り替えの行の下から始まり、右は切り替えの下まで使う。
     expect(size.textTop).toBeGreaterThanOrEqual(size.triggerBottom);
     expect(size.textRight).toBeGreaterThan(size.triggerLeft);
+
+    // 本文をスクロールしても、切り替えは同じ場所にあり、本文はその行の下だけに出る。
+    const scrolled = await preview.evaluate((root) => {
+      const trigger = () => root.parentElement.querySelector(".memo-mode-trigger");
+      const before = trigger().getBoundingClientRect();
+      root.scrollTop = 300;
+      const after = trigger().getBoundingClientRect();
+      return {
+        scrollTop: root.scrollTop,
+        moved: Math.abs(after.top - before.top) + Math.abs(after.left - before.left),
+        bodyTop: root.getBoundingClientRect().top,
+        triggerBottom: after.bottom,
+      };
+    });
+    expect(scrolled.scrollTop).toBeGreaterThan(0);
+    expect(scrolled.moved).toBe(0);
+    expect(scrolled.bodyTop).toBeGreaterThanOrEqual(scrolled.triggerBottom);
+    await preview.evaluate((root) => (root.scrollTop = 0));
 
     // 一覧をたたんで詳細を広くすると、文章は上限で止まり、コードブロックはさらに広がる。
     const split = page.getByRole("separator", { name: "ツリーと詳細の幅を変更" });
