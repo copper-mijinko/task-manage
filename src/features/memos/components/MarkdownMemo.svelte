@@ -9,16 +9,32 @@
 <script lang="ts">
   import { tick, onDestroy, onMount, untrack } from "svelte";
   import {
+    Decoration,
     Direction,
     EditorView,
+    ViewPlugin,
+    crosshairCursor,
+    drawSelection,
     keymap,
     layer,
     lineNumbers,
     placeholder,
+    type DecorationSet,
     type LayerMarker,
     type ViewUpdate,
   } from "@codemirror/view";
-  import { EditorSelection, EditorState, type Text, type Transaction } from "@codemirror/state";
+  import {
+    boxPasteChanges,
+    displayWidth as boxDisplayWidth,
+  } from "@features/memos/utils/box_editing";
+  import {
+    ChangeSet,
+    EditorSelection,
+    EditorState,
+    type Text,
+    type Range,
+    type Transaction,
+  } from "@codemirror/state";
   import {
     autocompletion,
     closeBrackets,
@@ -1539,8 +1555,113 @@
     return template.innerHTML;
   }
 
+  // コードブロックの行番号。番号はコードの外（左の列）に置き、選べないようにするので、
+  // ドラッグで選んでもコピーに番号が入らない。番号を押す・ドラッグすると、その行
+  // （の範囲）をまるごと選ぶ（Ctrl+C で行ごとコピーできる。編集の行番号と同じ）。
+  function codeLineCount(code: HTMLElement) {
+    const text = code.textContent ?? "";
+    const trimmed = text.endsWith("\n") ? text.slice(0, -1) : text;
+    return trimmed.split("\n").length;
+  }
+
+  function addCodeLineNumbers(pre: HTMLElement, code: HTMLElement) {
+    if (pre.querySelector(".code-gutter")) return;
+    const lines = codeLineCount(code);
+    if (lines < 2) return;
+    const gutter = document.createElement("span");
+    gutter.className = "code-gutter";
+    gutter.setAttribute("aria-hidden", "true");
+    for (let line = 1; line <= lines; line += 1) {
+      const number = document.createElement("span");
+      number.textContent = String(line);
+      number.dataset.line = String(line);
+      gutter.appendChild(number);
+    }
+    pre.classList.add("has-line-numbers");
+    pre.insertBefore(gutter, code);
+    gutter.addEventListener("mousedown", (event) => startCodeLineSelection(event, gutter, code));
+    // ダブルクリックで編集に入らない（行を選ぶ操作なので）。
+    gutter.addEventListener("dblclick", (event) => event.stopPropagation());
+    gutter.addEventListener("click", (event) => event.stopPropagation());
+  }
+
+  // code の中の「line 行目の先頭」の位置（テキストノードと文字の位置）。
+  function codeLineBoundary(code: HTMLElement, line: number): { node: Node; offset: number } {
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    let seen = 1;
+    // （Text は CodeMirror の文書の型と名前がかぶるので、DOM のノードは Node で扱う）
+    let last: Node | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      last = node;
+      if (seen >= line) return { node, offset: 0 };
+      const text = node.nodeValue ?? "";
+      for (let index = 0; index < text.length; index += 1) {
+        if (text[index] !== "\n") continue;
+        seen += 1;
+        if (seen === line) return { node, offset: index + 1 };
+      }
+    }
+    return last ? { node: last, offset: (last.nodeValue ?? "").length } : { node: code, offset: 0 };
+  }
+
+  function selectCodeLines(code: HTMLElement, from: number, to: number) {
+    const first = Math.min(from, to);
+    const last = Math.max(from, to);
+    const start = codeLineBoundary(code, first);
+    const end = codeLineBoundary(code, last + 1);
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  function lineNumberAt(gutter: HTMLElement, clientY: number) {
+    const numbers = Array.from(gutter.children) as HTMLElement[];
+    let line = 1;
+    for (const number of numbers) {
+      if (number.getBoundingClientRect().top <= clientY) line = Number(number.dataset.line);
+    }
+    return line;
+  }
+
+  function startCodeLineSelection(event: MouseEvent, gutter: HTMLElement, code: HTMLElement) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const anchor = lineNumberAt(gutter, event.clientY);
+    selectCodeLines(code, anchor, anchor);
+    const move = (moveEvent: MouseEvent) => {
+      selectCodeLines(code, anchor, lineNumberAt(gutter, moveEvent.clientY));
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  }
+
+  // marked は GFM のチェックリストに class を付けない。印を付けないと、プレビューで
+  // チェックを押しても本文に書き戻されず（見た目だけ変わり、開き直すと戻る）、
+  // 「•」とチェックボックスが二重に並んでいた。
+  function markTaskLists(root: HTMLElement) {
+    root.querySelectorAll("li").forEach((item) => {
+      const first = item.firstElementChild;
+      const startsWithCheckbox =
+        first instanceof HTMLInputElement &&
+        first.type === "checkbox" &&
+        !(item.firstChild instanceof globalThis.Text && item.firstChild.nodeValue?.trim());
+      if (!startsWithCheckbox) return;
+      item.classList.add("task-list-item");
+      item.parentElement?.classList.add("contains-task-list");
+    });
+  }
+
   function injectCopyButtons(root: HTMLElement | null) {
     if (!root) return;
+    markTaskLists(root);
     root.querySelectorAll("pre").forEach((pre) => {
       const code = pre.querySelector("code");
       if (!code) return;
@@ -1558,6 +1679,8 @@
         pre.setAttribute("data-lang", lang);
       }
 
+      addCodeLineNumbers(pre, code);
+
       if (pre.querySelector(".copy-btn")) return;
       const btn = document.createElement("button");
       btn.className = "copy-btn";
@@ -1565,7 +1688,8 @@
       btn.setAttribute("aria-label", "コードをコピー");
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const text = code.innerText ?? code.textContent ?? "";
+        // code を block にしたので innerText は最後に改行が付く。1 つだけ落とす。
+        const text = (code.innerText ?? code.textContent ?? "").replace(/\n$/, "");
         void navigator.clipboard.writeText(text).then(() => {
           btn.textContent = "コピー済み";
           btn.classList.add("copied");
@@ -1729,8 +1853,10 @@
     }
   }
 
+  // 原稿は等幅で見せる。矩形選択・矩形貼り付けで列がそろうよう、半角と全角がちょうど
+  // 1:2 になる日本語の等幅フォントを先に並べ、英字だけの等幅フォントは後ろに回す。
   const markdownSourceFontFamily =
-    '"BIZ UDゴシック", "BIZ UDGothic", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace';
+    '"BIZ UDゴシック", "BIZ UDGothic", "Noto Sans Mono CJK JP", "Source Han Code JP", "ＭＳ ゴシック", "MS Gothic", "Osaka-Mono", IPAGothic, "IPAゴシック", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace';
 
   type VisibleSpaceKind = "half" | "full";
 
@@ -2006,6 +2132,27 @@
       top: "0.5rem",
       right: "0.5rem",
     },
+    // 編集中のコードブロック。プレビューと同じ地と枠で、どこからどこまでがコードかを示す。
+    ".cm-code-block-line": {
+      backgroundColor: "var(--code-bg)",
+      boxShadow: "inset 1px 0 0 var(--code-border), inset -1px 0 0 var(--code-border)",
+    },
+    ".cm-code-block-first": {
+      borderTopLeftRadius: "6px",
+      borderTopRightRadius: "6px",
+      boxShadow:
+        "inset 1px 0 0 var(--code-border), inset -1px 0 0 var(--code-border), inset 0 1px 0 var(--code-border)",
+    },
+    ".cm-code-block-last": {
+      borderBottomLeftRadius: "6px",
+      borderBottomRightRadius: "6px",
+      boxShadow:
+        "inset 1px 0 0 var(--code-border), inset -1px 0 0 var(--code-border), inset 0 -1px 0 var(--code-border)",
+    },
+    ".cm-code-block-first.cm-code-block-last": {
+      borderRadius: "6px",
+      boxShadow: "inset 0 0 0 1px var(--code-border)",
+    },
     ".cm-searchMatch": {
       backgroundColor: "color-mix(in srgb, var(--theme-color-Warning-light) 45%, transparent)",
     },
@@ -2041,13 +2188,219 @@
     { tag: t.quote, color: "var(--theme-color-Sub-main)", fontStyle: "italic" },
     { tag: t.list, color: "var(--theme-color-Primary-text)" },
     { tag: t.meta, opacity: "0.55" },
+    // コードブロックの中身。プレビュー（hljs-theme.css）と同じ --code-* の色を使う。
+    {
+      tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.modifier],
+      color: "var(--code-keyword)",
+    },
+    { tag: [t.string, t.special(t.string), t.regexp], color: "var(--code-string)" },
+    { tag: [t.number, t.bool, t.null, t.atom], color: "var(--code-number)" },
+    {
+      tag: [t.comment, t.lineComment, t.blockComment],
+      color: "var(--code-comment)",
+      fontStyle: "italic",
+    },
+    { tag: [t.typeName, t.className, t.namespace], color: "var(--code-type)" },
+    { tag: [t.propertyName, t.attributeName], color: "var(--code-attr)" },
+    { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--code-keyword)" },
   ]);
+
+  // 行番号を押すとその行を、行番号の上をドラッグするとその範囲の行をまるごと選ぶ
+  // （行末の改行まで。Ctrl+C で行ごとコピーできる）。Shift を押しながらだと、いまの
+  // 選択の始まりからその行までを選ぶ。
+  function selectLinesFromGutter(editorView: EditorView, line: { from: number }, event: Event) {
+    const mouse = event as MouseEvent;
+    if (mouse.button !== 0) return false;
+    mouse.preventDefault();
+    const doc = editorView.state.doc;
+    const lineAt = (y: number) => {
+      const block = editorView.lineBlockAtHeight(y - editorView.documentTop);
+      return doc.lineAt(Math.max(0, Math.min(block.from, doc.length))).number;
+    };
+    const anchorLine = mouse.shiftKey
+      ? doc.lineAt(editorView.state.selection.main.anchor).number
+      : doc.lineAt(line.from).number;
+    const select = (toLine: number) => {
+      const first = doc.line(Math.min(anchorLine, toLine));
+      const last = doc.line(Math.max(anchorLine, toLine));
+      const end = last.number < doc.lines ? last.to + 1 : last.to;
+      const forward = toLine >= anchorLine;
+      editorView.dispatch({
+        selection: forward
+          ? EditorSelection.single(first.from, end)
+          : EditorSelection.single(end, first.from),
+        userEvent: "select.pointer",
+      });
+    };
+    select(doc.lineAt(line.from).number);
+    editorView.focus();
+    const move = (moveEvent: MouseEvent) => select(lineAt(moveEvent.clientY));
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    return true;
+  }
+
+  // ── 矩形（箱）の選択と貼り付け ─────────────────────────────────────────
+  // 矩形選択は、押した点と今の点を対角とする「見た目の四角」に入る文字を各行で選ぶ
+  // （CodeMirror の rectangularSelection は文字数で列を数えるので、全角が混じると
+  // 四角がずれた）。行が短ければ、その行は行末まで。
+  function visualRectangleSelection(editorView: EditorView, event: MouseEvent) {
+    if (event.button !== 0 || !(event.altKey || event.ctrlKey)) return null;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const lineAtY = (y: number) => {
+      const pos = editorView.posAtCoords({ x: startX, y }, false);
+      return editorView.state.doc.lineAt(pos).number;
+    };
+    return {
+      update() {
+        return false;
+      },
+      get(current: MouseEvent) {
+        const doc = editorView.state.doc;
+        const left = Math.min(startX, current.clientX);
+        const right = Math.max(startX, current.clientX);
+        const first = lineAtY(Math.min(startY, current.clientY));
+        const last = lineAtY(Math.max(startY, current.clientY));
+        const ranges = [];
+        for (let number = first; number <= last; number += 1) {
+          const line = doc.line(number);
+          const box = editorView.coordsAtPos(line.from);
+          if (!box) continue;
+          const y = (box.top + box.bottom) / 2;
+          const clamp = (pos: number) => Math.max(line.from, Math.min(line.to, pos));
+          const from = clamp(editorView.posAtCoords({ x: left, y }, false));
+          const to = clamp(editorView.posAtCoords({ x: right, y }, false));
+          ranges.push(
+            current.clientX >= startX
+              ? EditorSelection.range(from, to)
+              : EditorSelection.range(to, from)
+          );
+        }
+        if (!ranges.length) return editorView.state.selection;
+        return EditorSelection.create(ranges, ranges.length - 1);
+      },
+    };
+  }
+
+  // 矩形でコピー・切り取りした文字を覚える。貼り付ける文字がこれと同じなら、
+  // 秀丸と同じく「矩形のまま」貼る（カーソルの桁から 1 行ずつ下へ差し込む）。
+  let boxClipboard: string | null = null;
+
+  function rememberBoxCopy(editorView: EditorView) {
+    const ranges = editorView.state.selection.ranges;
+    boxClipboard =
+      ranges.length > 1 && ranges.some((range) => !range.empty)
+        ? ranges.map((range) => editorView.state.sliceDoc(range.from, range.to)).join("\n")
+        : null;
+  }
+
+  function pasteBox(editorView: EditorView, text: string) {
+    const state = editorView.state;
+    const doc = state.doc;
+    const tabSize = state.tabSize;
+    // 貼る場所は、いまの選択（矩形なら四角）の左上。選んでいた文字は消してから貼る。
+    const ranges = state.selection.ranges;
+    const startLine = Math.min(...ranges.map((range) => doc.lineAt(range.from).number));
+    const column = Math.min(
+      ...ranges.map((range) => {
+        const line = doc.lineAt(range.from);
+        return boxDisplayWidth(line.text.slice(0, range.from - line.from), tabSize);
+      })
+    );
+    const removal = ranges
+      .filter((range) => !range.empty)
+      .map((range) => ({ from: range.from, to: range.to }));
+    // 消す変更と差し込む変更を 1 つにまとめる（元に戻すも 1 回で済む）。左上の位置は
+    // 範囲の始まりなので、消しても行と桁は変わらない。
+    const removeSet = state.changes(removal);
+    const afterRemoval = removeSet.apply(doc);
+    const inserts = boxPasteChanges(afterRemoval, startLine, column, text.split("\n"), tabSize);
+    const insertSet = ChangeSet.of(inserts, afterRemoval.length);
+    const last = inserts[inserts.length - 1];
+    editorView.dispatch({
+      changes: removeSet.compose(insertSet),
+      selection: EditorSelection.cursor(last ? insertSet.mapPos(last.from, 1) : 0),
+      userEvent: "input.paste",
+      scrollIntoView: true,
+    });
+  }
+
+  // 編集中のコードブロック（``` で囲んだ部分）に、プレビューと同じ地を敷く。
+  const codeBlockLineDecoration = Decoration.line({ class: "cm-code-block-line" });
+  const codeBlockFirstDecoration = Decoration.line({
+    class: "cm-code-block-line cm-code-block-first",
+  });
+  const codeBlockLastDecoration = Decoration.line({
+    class: "cm-code-block-line cm-code-block-last",
+  });
+  function codeBlockDecorations(editorView: EditorView): DecorationSet {
+    const decorations: Range<Decoration>[] = [];
+    const doc = editorView.state.doc;
+    for (const { from, to } of editorView.visibleRanges) {
+      syntaxTree(editorView.state).iterate({
+        from,
+        to,
+        enter(node) {
+          if (node.name !== "FencedCode") return;
+          const first = doc.lineAt(node.from).number;
+          const last = doc.lineAt(node.to).number;
+          for (let number = first; number <= last; number += 1) {
+            const line = doc.line(number);
+            if (line.to < from || line.from > to) continue;
+            const decoration =
+              number === first
+                ? codeBlockFirstDecoration
+                : number === last
+                  ? codeBlockLastDecoration
+                  : codeBlockLineDecoration;
+            decorations.push(decoration.range(line.from));
+          }
+          return false;
+        },
+      });
+    }
+    return Decoration.set(decorations, true);
+  }
+  const codeBlockLines = ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(editorView: EditorView) {
+        this.decorations = codeBlockDecorations(editorView);
+      }
+      update(update: ViewUpdate) {
+        if (
+          update.docChanged ||
+          update.viewportChanged ||
+          syntaxTree(update.startState) !== syntaxTree(update.state)
+        ) {
+          this.decorations = codeBlockDecorations(update.view);
+        }
+      }
+    },
+    { decorations: (plugin) => plugin.decorations }
+  );
 
   function buildExtensions() {
     return [
       editorTheme,
       searchPhrases,
-      lineNumbers(),
+      lineNumbers({ domEventHandlers: { mousedown: selectLinesFromGutter } }),
+      // 矩形選択: Ctrl か Alt を押しながらドラッグ（秀丸などと同じ）。見た目の位置で選ぶ
+      // （全角は 2 桁）。複数の範囲を描くので drawSelection と allowMultipleSelections も
+      // 要る。Alt を押している間は十字の形にする。コードブロックは地を敷く。
+      EditorState.allowMultipleSelections.of(true),
+      drawSelection(),
+      EditorView.mouseSelectionStyle.of(visualRectangleSelection),
+      // Ctrl は矩形選択に使うので、「Ctrl+クリックで選択を足す」（既定）はやめる。
+      // 足す動きのままだと、矩形が前の選択に足されてしまう（秀丸と違う）。
+      EditorView.clickAddsSelectionRange.of(() => false),
+      crosshairCursor({ key: "Alt" }),
+      codeBlockLines,
       search({ top: true }),
       placeholder("Markdown で入力…"),
       visibleSpaces,
@@ -2145,7 +2498,27 @@
           void attachDroppedFiles(Array.from(event.dataTransfer?.files ?? []), editorView, at);
           return true;
         },
+        copy(_event, editorView) {
+          rememberBoxCopy(editorView);
+          return false;
+        },
+        cut(_event, editorView) {
+          rememberBoxCopy(editorView);
+          return false;
+        },
         paste(event, editorView) {
+          // 矩形でコピーしたものと同じ文字なら、四角いまま貼る（秀丸と同じ）。
+          if (boxClipboard !== null) {
+            const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(
+              /\r\n?/g,
+              "\n"
+            );
+            if (pasted === boxClipboard) {
+              event.preventDefault();
+              pasteBox(editorView, pasted);
+              return true;
+            }
+          }
           const imageItem = Array.from(event.clipboardData?.items ?? []).find((item) =>
             item.type.startsWith("image/")
           );
@@ -3012,8 +3385,9 @@
 <style>
   .wrapper {
     --memo-editor-font:
-      "BIZ UDゴシック", "BIZ UDGothic", "Cascadia Mono", "Cascadia Code", consolas, "Courier New",
-      monospace;
+      "BIZ UDゴシック", "BIZ UDGothic", "Noto Sans Mono CJK JP", "Source Han Code JP",
+      "ＭＳ ゴシック", "MS Gothic", "Osaka-Mono", ipagothic, "IPAゴシック", "Cascadia Mono",
+      "Cascadia Code", consolas, "Courier New", monospace;
     --memo-quill-button-color: var(--theme-color-Sub-light);
     --memo-quill-button-active-color: var(--theme-color-Primary-text);
     --memo-quill-button-height: 24px;
@@ -3743,21 +4117,25 @@
     opacity: 0.65;
   }
 
+  /* リンクは文字として読める *-text の色（Primary-main はライトの地で 3.5:1 だった）。 */
   .preview :global(a) {
-    color: var(--theme-color-Primary-main);
+    color: var(--theme-color-Primary-text);
     text-decoration: underline;
     cursor: pointer;
   }
 
+  /* ノードへのリンクは、文字の行に収まる控えめな囲み（inline-flex と太字・上下の余白で
+     行より高くなり、その行だけ上下が広がっていた）。 */
   .preview :global(a.wiki-link) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp1);
-    padding: 1px var(--sp2);
+    display: inline;
+    padding: 0 0.4em;
+    margin: 0 0.1em;
     border-radius: var(--shape-pill);
     text-decoration: none;
-    font-weight: 600;
-    background: color-mix(in srgb, var(--theme-color-Primary-main) 12%, transparent);
+    font-weight: 500;
+    box-decoration-break: clone;
+    /* 塗りは薄く（12% だとライトで文字が 4.4:1 に沈んだ）。 */
+    background: color-mix(in srgb, var(--theme-color-Primary-main) 7%, transparent);
     border: 1px solid color-mix(in srgb, var(--theme-color-Primary-main) 45%, transparent);
   }
 
@@ -3771,23 +4149,61 @@
     font-size: 0.8em;
   }
 
+  /* インラインコードは前後の文字と離し（左右の余白と外側の間）、行の高さを変えない。
+     本文と同じ基準線に置き、持ち上げない（持ち上げると浮いて見えた）。枠と濃い地は
+     文中で箱が詰まって見えたので、文字色を薄く敷いた地だけにする。折り返したときも
+     両端に余白と角丸が付くように clone。 */
   .preview :global(code) {
     font-family: var(--memo-editor-font);
-    font-size: 0.85em;
-    background-color: var(--theme-color-Main-dark);
+    font-size: 0.9em;
+    /* 等幅の書体の行の高さが行を押し広げないように（地の高さは変わらない）。 */
+    line-height: 1;
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 10%, transparent);
     padding: 0.1em 0.35em;
+    margin: 0 0.2em;
     border-radius: var(--shape-xs);
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 20%, transparent);
+    box-decoration-break: clone;
   }
 
+  /* コードブロックは「行番号の列」と「コード」の 2 列。行番号の列は横にスクロールしても
+     左に残る（sticky）。行番号は選べない（コピーに入らない）。 */
   .preview :global(pre) {
-    background-color: var(--theme-color-Main-dark);
+    background-color: var(--code-bg);
     padding: var(--sp3) var(--sp4);
     border-radius: var(--shape-sm);
     overflow-x: auto;
     margin: 0.75em 0;
-    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 25%, transparent);
+    border: 1px solid var(--code-border);
     position: relative;
+  }
+
+  .preview :global(pre.has-line-numbers) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-left: 0;
+  }
+
+  .preview :global(pre .code-gutter) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--sp3) 0 var(--sp3);
+    margin-right: var(--sp3);
+    background-color: var(--code-bg);
+    border-right: 1px solid var(--code-border);
+    color: var(--code-comment);
+    font-family: var(--memo-editor-font);
+    font-size: var(--font-body-sm);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    user-select: none;
+    cursor: pointer;
+  }
+
+  .preview :global(pre .code-gutter > span:hover) {
+    color: var(--theme-color-Primary-text);
   }
 
   .preview :global(pre[data-lang]) {
@@ -3812,10 +4228,14 @@
   }
 
   .preview :global(pre code) {
+    display: block;
     background: none;
     padding: 0;
+    margin: 0;
     border: none;
     font-size: var(--font-body-sm);
+    /* インラインコード用に詰めた行の高さを戻す（行番号の列と行をそろえる）。 */
+    line-height: inherit;
   }
 
   .preview :global(pre .copy-btn) {
@@ -3830,7 +4250,8 @@
     border-radius: var(--shape-xs);
     color: var(--theme-color-Sub-main);
     cursor: pointer;
-    opacity: 0.45;
+    /* ふだんは控えめに、でも読める濃さ（0.45 ではライトで 2.2:1 だった）。 */
+    opacity: 0.8;
     transition:
       opacity 0.15s ease,
       background-color 0.1s ease;
@@ -3883,7 +4304,7 @@
   }
 
   .preview :global(blockquote) {
-    border-left: 3px solid var(--theme-color-Sub-dark);
+    border-left: 3px solid color-mix(in srgb, var(--theme-color-Sub-dark) 30%, transparent);
     margin: 0.5em 0;
     padding: 0.25em 0.75em;
     color: var(--theme-color-Sub-main);
@@ -3908,22 +4329,26 @@
     list-style: none;
     display: flex;
     gap: var(--sp2);
-    align-items: flex-start;
+    align-items: baseline;
   }
 
   /* プレビューのチェックボックスは本文の `- [ ]` を書き換える実操作なので
      飾りではない。実測 13x13 で SC 2.5.8 の 24px を割っていた。 */
+  /* 文字の大きさにそろえる（タップ用の大きさだと本文より目立った）。押せる範囲は
+     項目の行の高さがあるので足りる。 */
   .preview :global(.task-list-item input[type="checkbox"]) {
-    width: var(--tap-min);
-    height: var(--tap-min);
-    margin-top: 0;
+    flex: 0 0 auto;
+    width: 1.05em;
+    height: 1.05em;
+    margin: 0;
+    transform: translateY(0.15em);
     accent-color: var(--theme-color-Primary-main);
     cursor: pointer;
   }
 
   .preview :global(hr) {
     border: none;
-    border-top: 1px solid var(--theme-color-Sub-dark);
+    border-top: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 35%, transparent);
     margin: 1em 0;
   }
 
@@ -3934,13 +4359,28 @@
     font-size: var(--font-body-md);
   }
 
+  /* 表の線は本文より弱く（ライトで黒い格子が本文より目立っていた）。 */
   .preview :global(th),
   .preview :global(td) {
-    border: 1px solid var(--theme-color-Sub-dark);
+    border: 1px solid color-mix(in srgb, var(--theme-color-Sub-dark) 28%, transparent);
     padding: 0.3em 0.6em;
   }
 
+  /* 表は行をすべて本文の地と違う色にして、表の範囲と行を読みやすくする。行は 6%、
+     1 行おきに 10%、見出しはそれよりはっきり濃い 20% と下の太い線で分ける。どれも
+     文字色を薄く敷き、コードブロックの地の色は使わない。 */
+  .preview :global(td) {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 6%, transparent);
+  }
+
+  .preview :global(tbody tr:nth-child(even) td) {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 10%, transparent);
+  }
+
   .preview :global(th) {
-    background-color: var(--theme-color-Main-dark);
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 20%, transparent);
+    border-bottom: 2px solid color-mix(in srgb, var(--theme-color-Sub-light) 45%, transparent);
+    font-weight: 700;
+    text-align: left;
   }
 </style>
