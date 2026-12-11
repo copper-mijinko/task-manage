@@ -60,7 +60,7 @@ test("text, status and tag filters stack, can be removed one at a time, and clea
     await filterBox(page).fill("Groc");
     await expect(row(page, "root/work/spec")).toHaveCount(0);
     await expect(row(page, "root/home/groceries")).toBeVisible();
-    await activeFilters(page).getByRole("button", { name: "全文フィルタ「Groc」を削除" }).click();
+    await activeFilters(page).getByRole("button", { name: "検索フィルタ「Groc」を削除" }).click();
     await expect(filterBox(page)).toHaveValue("");
     await expect(row(page, "root/work/spec")).toBeVisible();
 
@@ -304,5 +304,44 @@ test("探す opens as a modal, searches bodies by default, shows where each hit 
     await page.keyboard.press("Control+k");
     await expect(input).toBeFocused();
     await page.keyboard.press("Escape");
+  });
+});
+
+test("the list can dim instead of hide, the path to the selected row is drawn, and the map shares the same filter", async () => {
+  await run(createWorkspace(), async (app) => {
+    const page = app.window;
+    // 選んだ行への道: 祖先の縦線を濃くし、選んだ行で「└」に止める。
+    await select(page, "root/home/groceries");
+    await expect(row(page, "root/home/groceries").locator(".PathGuide.PathEnd")).toHaveCount(1);
+    await expect(row(page, "root/work").locator(".PathGuide")).toHaveCount(1);
+    // 根から Home への線は、手前の Work の枝の行も通る。Home より下の Inbox には通らない。
+    await expect(row(page, "root/work/spec").locator(".PathGuide")).toHaveCount(1);
+    await expect(row(page, "root/inbox").locator(".PathGuide")).toHaveCount(0);
+
+    await filterBox(page).fill("Groc");
+    await expect(row(page, "root/work/spec")).toHaveCount(0);
+    // 薄くする: 行は消さず、合わない行・道の行を薄くする。
+    await activeFilters(page).getByRole("radio", { name: "薄くする" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+    await expect(row(page, "root/work/spec")).toHaveClass(/FilterNone/);
+    await expect(row(page, "root/home")).toHaveClass(/FilterPath/);
+    await expect(row(page, "root/home/groceries")).not.toHaveClass(/Filter(None|Path)/);
+    await activeFilters(page).getByRole("radio", { name: "隠す" }).click();
+    await expect(row(page, "root/work/spec")).toHaveCount(0);
+
+    // マップに切り替えても同じ絞り込みが効いていて、帯から外せる（マップの既定は薄くする）。
+    await page.getByRole("radio", { name: "マップ" }).click();
+    const map = page.getByRole("region", { name: "マップ" });
+    await expect(map.getByRole("status").filter({ hasText: "絞り込み中" })).toContainText("Groc");
+    await expect(map.getByRole("radio", { name: "薄くする" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await map.getByRole("button", { name: "完了", exact: true }).click();
+    await expect(map.getByRole("status").filter({ hasText: "絞り込み中" })).toContainText("完了");
+    await map.getByRole("button", { name: "すべてクリア" }).click();
+    await page.getByRole("radio", { name: "一覧" }).click();
+    await expect(row(page, "root/work/spec")).toBeVisible();
+    await expect(filterBox(page)).toHaveValue("");
   });
 });

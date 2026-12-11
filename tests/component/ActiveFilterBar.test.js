@@ -6,6 +6,8 @@ vi.mock("@lib/ipc/platform", () => ({
   wsReadGraph: vi.fn(),
   wsReadAllNodeBodies: vi.fn(async () => ({})),
   onWorkspaceGraphUpdated: vi.fn(),
+  getMetaData: vi.fn(async () => undefined),
+  setMetaData: vi.fn(),
 }));
 
 import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
@@ -73,5 +75,28 @@ describe("ActiveFilterBar body search status", () => {
     await fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     expect(platform.wsReadAllNodeBodies).toHaveBeenCalledWith("w");
     await vi.waitFor(() => expect(get(bodies_status)).toBe("idle"));
+  });
+});
+
+/**
+ * 合わないものを「隠す／薄くする」は帯で切り替える。一覧とマップで別々に覚える
+ * （帯に渡した `mode` の側を書き換える）。
+ */
+describe("ActiveFilterBar hide or dim", () => {
+  test("switches the mode it was given and keeps the other one", async () => {
+    const { list_filter_mode, map_filter_mode } =
+      await import("@features/search/stores/filter_mode");
+    list_filter_mode.set("hide");
+    map_filter_mode.set("dim");
+    filter.set({ full_text: ["needle"] });
+    render(ActiveFilterBar, { props: { mode: map_filter_mode } });
+    const hide = screen.getByRole("radio", { name: "隠す" });
+    const dim = screen.getByRole("radio", { name: "薄くする" });
+    expect(dim).toHaveAttribute("aria-checked", "true");
+    await fireEvent.click(hide);
+    expect(get(map_filter_mode)).toBe("hide");
+    expect(get(list_filter_mode)).toBe("hide");
+    expect(platform.setMetaData).toHaveBeenCalledWith("map.filter_mode", "hide");
+    expect(hide).toHaveAttribute("aria-checked", "true");
   });
 });

@@ -4,6 +4,29 @@
   import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
   import { statusLabel } from "@lib/utils/status_labels";
   import { bodies_slow, bodies_status, ensureAllBodies } from "@features/workspace/stores/graph";
+  import {
+    list_filter_mode,
+    type FilterMode,
+    type FilterModeStore,
+  } from "@features/search/stores/filter_mode";
+  import { tooltip } from "@lib/actions";
+
+  /**
+   * 掛けている絞り込みの帯。一覧とマップの両方に出し、同じ絞り込み（`filter`）を外せる。
+   * 合わないものを「隠す／薄くする」も、ここで切り替える（一覧とマップで別々に覚える）。
+   */
+  let { mode = list_filter_mode }: { mode?: FilterModeStore } = $props();
+  $effect(() => mode.load());
+  const MODES: { value: FilterMode; label: string; title: string }[] = [
+    { value: "hide", label: "隠す", title: "合わないものを隠す（合うものへの道は残す）" },
+    { value: "dim", label: "薄くする", title: "合わないものを消さずに薄くする" },
+  ];
+  const tip = (content: string) => ({
+    content,
+    color: "var(--on-theme-tooltip-fg)",
+    backgroundColor: "var(--on-theme-tooltip-bg)",
+    force: true,
+  });
   const labels: Record<string, string> = {
     full_text: "検索",
     name: "ノード名",
@@ -64,7 +87,7 @@
           type="button"
           class="ChipClear"
           aria-label={chip.key === "full_text"
-            ? "全文フィルタ「" + chip.value + "」を削除"
+            ? "検索フィルタ「" + chip.value + "」を削除"
             : chip.label + "フィルタ「" + chip.value + "」を削除"}
           onclick={() => removeChip(chip.key, chip.index)}
         >
@@ -79,6 +102,18 @@
         </button>
       </span>
     {/each}
+    <span class="FilterMode ui-segmented" role="radiogroup" aria-label="合わないもの">
+      {#each MODES as item (item.value)}
+        <button
+          type="button"
+          role="radio"
+          class="ui-segment"
+          aria-checked={$mode === item.value ? "true" : "false"}
+          use:tooltip={tip(item.title)}
+          onclick={() => mode.set(item.value)}>{item.label}</button
+        >
+      {/each}
+    </span>
     <button type="button" class="ClearAll" onclick={clearAll}>すべてクリア</button>
     {#if $filter.search_memo?.length && $bodies_status === "loading" && $bodies_slow}
       <!-- 本文は読み込みでは読まないので、本文の検索は全ノードの本文を読み終えるまで確定しない。

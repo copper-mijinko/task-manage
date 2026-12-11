@@ -3,6 +3,12 @@
   import Switch from "@lib/primitives/Switch.svelte";
   import { filter } from "@stores";
   import { tag_index, active_tag } from "@features/memos/stores/tags";
+
+  /**
+   * 絞り込みの欄。一覧とマップが同じものを使い、同じ絞り込み（`filter`）を書く。
+   * `label` は欄の名前（読み上げ・ヒント・空のときの案内）。
+   */
+  let { label = "一覧を絞る", ariaLabel = "ノード一覧を絞り込み" } = $props();
   let searchMode = $state("full_text");
   function changeMode() {
     terms = [...($filter?.[searchMode] ?? [])];
@@ -142,16 +148,16 @@
     memoSearchEnabled = ($filter?.search_memo?.length ?? 0) > 0;
   });
 
-  const params = {
+  let params = $derived({
     color: "var(--theme-color-Main-main)",
     backgroundColor: "var(--theme-color-Sub-main)",
     wrapped: true,
     force: true,
-    content: "一覧を絞る",
-  };
+    content: label,
+  });
 </script>
 
-<!-- 対象（全文・タグ）と「本文」は、欄に入ったとき・使っているときだけ出す。
+<!-- 対象（すべて・タグ）と「本文」は、欄に入ったとき・使っているときだけ出す。
      ふだんは「一覧を絞る」だけの欄にする（小さな部品が並んでうるさかった）。 -->
 <div
   class="SearchBoxRoot"
@@ -162,11 +168,11 @@
   <select
     class="SearchMode"
     aria-label="絞り込みの対象"
-    title="全文: 名前・状態・日付などすべての項目 / タグ: タグ名"
+    title="すべて: 名前・状態・日付などすべての項目から探す / タグ: タグ名で探す"
     bind:value={searchMode}
     onchange={changeMode}
   >
-    <option value="full_text">全文</option><option value="tags">タグ</option>
+    <option value="full_text">すべて</option><option value="tags">タグ</option>
   </select>
   <datalist id="task-search-tags"
     >{#each [...$tag_index.keys()] as tag}<option value={tag}></option>{/each}</datalist
@@ -207,12 +213,8 @@
       bind:value={search_text}
       draggable="false"
       list={searchMode === "tags" ? "task-search-tags" : undefined}
-      placeholder={terms.length === 0
-        ? searchMode === "tags"
-          ? "タグ名で一覧を絞り込み"
-          : "一覧を絞る"
-        : ""}
-      aria-label="ノード一覧を絞り込み"
+      placeholder={terms.length === 0 ? (searchMode === "tags" ? "タグ名で絞る" : label) : ""}
+      aria-label={ariaLabel}
       oninput={scheduleFilter}
       onclick={(e) => {
         e.stopPropagation();
@@ -255,7 +257,7 @@
   .SearchBoxRoot:not(:focus-within):not(.Engaged) .MemoToggle {
     display: none;
   }
-  /* 対象（全文・タグ）は欄の中の小さな切り替え。箱にすると入力欄の中にもう 1 つ欄が
+  /* 対象（すべて・タグ）は欄の中の小さな切り替え。箱にすると入力欄の中にもう 1 つ欄が
      あるように見えた。 */
   .SearchMode {
     flex: 0 0 auto;

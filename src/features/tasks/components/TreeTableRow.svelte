@@ -45,6 +45,10 @@
 `data-node-id` で引ける。
    * @property {any} [sharedPlaces] - このノードが置かれている場所（親の名前）。2 つ以上なら共有ノード。
    * @property {boolean} [outsideFilter] - 絞り込み中に追加したので、条件に合わなくても表示している行。
+   * @property {"match" | "path" | "none"} [filterState] - 「薄くする」で絞っているときの当たり方。
+合う行への道（path）は少し、合わない行（none）はもっと薄くする。絞っていなければ undefined。
+   * @property {number} [pathLevel] - 選んだ行への道が通る段（その段の縦線を濃くする）。通らなければ -1。
+   * @property {boolean} [pathEnd] - 道がこの行で次の段へ降りる（縦線を中央で止め、横枝まで濃くする）。
    * @property {boolean} [isEchoRow] - いま操作している行と同じノードを指す、別の親の下の行。選択はノード単位
 なので多親ノードを選ぶと出現がすべて選択色になるが、「同じものがここにも
 ある」ことと「いま触っている行」は別物なので、こちらは弱く表示する。
@@ -99,6 +103,9 @@
     isPrimaryOccurrence = true,
     sharedPlaces = [],
     outsideFilter = false,
+    filterState = undefined,
+    pathLevel = -1,
+    pathEnd = false,
     isEchoRow = false,
     isDark = false,
     canDrop = () => false,
@@ -510,6 +517,8 @@
   class:DueSoonRow={rowDueUrgency === "today" || rowDueUrgency === "due-soon"}
   class:ArchivedRow={isArchived}
   class:RootRow={depth === 0}
+  class:FilterPath={filterState === "path"}
+  class:FilterNone={filterState === "none"}
   class:ParentRow={hasChildren}
   class:NoEnter={!animateEnter}
   style:--row-depth={depth}
@@ -576,7 +585,11 @@
             class:GuideEnd={level === depth - 1 && isLastSibling}
             class:GuideHidden={level < depth - 1 && !guideLines[level]}
             style="flex-shrink: 0"
-          ></div>
+          >
+            {#if level === pathLevel}
+              <span class="PathGuide" class:PathEnd={pathEnd && level === depth - 1}></span>
+            {/if}
+          </div>
         {/each}
         {#if hasChildren}
           <button
@@ -1304,6 +1317,8 @@
   .TreeLine {
     /* 木の線は、どの親にぶら下がっているかが追える最低限の濃さ（罫線や文字より弱く）。 */
     --tree-guide-color: color-mix(in srgb, var(--fg-muted) 22%, transparent);
+    /* 選んだ行への道（一段だけ濃く。色は付けすぎない）。 */
+    --tree-path-color: color-mix(in srgb, var(--theme-color-Primary-text) 55%, transparent);
     position: relative;
     display: inline-block;
     align-self: stretch;
@@ -1348,6 +1363,38 @@
     width: 50%;
     border-top: 1px solid var(--tree-guide-color);
     pointer-events: none;
+  }
+
+  /* 選んだ行への道。ふつうの線より一段だけ濃くする（色は付けすぎない）。 */
+  .PathGuide {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--tree-path-color);
+    pointer-events: none;
+  }
+  /* 道が次の段へ降りる行では、縦線を中央で止めて横枝につなぐ（「└」の形）。 */
+  .PathGuide.PathEnd {
+    bottom: auto;
+    height: calc(50% + 1px);
+    width: 50%;
+    border-bottom: 1px solid var(--tree-path-color);
+  }
+
+  /* 「薄くする」で絞っているとき。合う行への道は少し、合わない行はもっと薄く。
+     指を載せたときは読めるように戻す。 */
+  .TableRow.FilterPath {
+    opacity: 0.6;
+  }
+  .TableRow.FilterNone {
+    opacity: 0.35;
+  }
+  .TableRow.FilterPath:hover,
+  .TableRow.FilterNone:hover,
+  .TableRow.FilterPath:focus-within,
+  .TableRow.FilterNone:focus-within {
+    opacity: 0.85;
   }
 
   .ExpandButton:focus-visible {

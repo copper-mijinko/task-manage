@@ -8,6 +8,7 @@
   const hidden_settled_count = application.hiddenSettledCount;
   const shown_settled_count = application.shownSettledCount;
   const pinned_ids = application.pinnedIds;
+  const filter_states = application.filter_states;
 
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import TreeTableHeader from "@features/tasks/components/TreeTableHeader.svelte";
@@ -1426,6 +1427,28 @@
   // scrollTop) does not rebuild it for every frame.
   // 祖先を辿るキーは経路。多親ノードは同じ id の行が複数あるので id では引けない。
   let rowByPath = $derived(new Map(rows.map((row) => [row.path, row])));
+  /**
+   * 選んだ行への道（祖先から順に子へ降りる縦線）。行の経路 → その行で濃くする段。
+   * 祖先の行の次から、道の次の行までの間がその祖先の段（`TreeTableRow` の `pathLevel`）。
+   * 道の次の行は、縦線を中央で止めて自分への横枝まで濃くする（`pathEnd`）。
+   */
+  let guidePath = $derived.by(() => {
+    const levels = new Map();
+    const ends = new Set();
+    const active = $active_row_path;
+    if (!active || !rowByPath.has(active)) return { levels, ends };
+    const index = new Map(rows.map((row, i) => [row.path, i]));
+    const parts = active.split("/");
+    for (let length = 1; length < parts.length; length += 1) {
+      const from = index.get(parts.slice(0, length).join("/"));
+      const to = index.get(parts.slice(0, length + 1).join("/"));
+      if (from === undefined || to === undefined) continue;
+      const level = rows[from].depth;
+      for (let i = from + 1; i <= to; i += 1) levels.set(rows[i].path, level);
+      ends.add(rows[to].path);
+    }
+    return { levels, ends };
+  });
   let stickyTrail = $derived(
     $tree_ancestors === "trail"
       ? buildStickyTrail(rows, scrollTop, rowHeightPx, rowByPath)
@@ -1716,6 +1739,9 @@
           nodePath={nodePathMap.get(row.path) ?? ""}
           sharedPlaces={occurrenceIndex.get(row.id) ?? []}
           outsideFilter={$pinned_ids.has(row.id)}
+          filterState={$filter_states ? ($filter_states.get(row.id) ?? "none") : undefined}
+          pathLevel={guidePath.levels.get(row.path) ?? -1}
+          pathEnd={guidePath.ends.has(row.path)}
           lineNumber={lineNumberMap.get(row.path) ?? 0}
           isTabStop={row.path === tabStopRowPath}
           isEchoRow={row.id === activeRowId && row.path !== $active_row_path}
