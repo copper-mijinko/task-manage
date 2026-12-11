@@ -4149,20 +4149,19 @@
     font-size: 0.8em;
   }
 
-  /* インラインコードは前後の文字と離し（左右の余白と外側の間）、行の高さを変えない
-     （縦の余白は小さく）。折り返したときも両端に余白と角丸が付くように clone。 */
+  /* インラインコードは前後の文字と離し（左右の余白と外側の間）、行の高さを変えない。
+     本文と同じ基準線に置き、持ち上げない（持ち上げると浮いて見えた）。枠と濃い地は
+     文中で箱が詰まって見えたので、文字色を薄く敷いた地だけにする。折り返したときも
+     両端に余白と角丸が付くように clone。 */
   .preview :global(code) {
     font-family: var(--memo-editor-font);
-    font-size: 0.875em;
-    /* 等幅の書体は本文の書体と字面の高さが違い、基準線にそろえると下へずれた。
-       少し持ち上げて、囲みの中心を本文（和文）の字面の中心にそろえる。 */
-    vertical-align: 0.2em;
+    font-size: 0.9em;
+    /* 等幅の書体の行の高さが行を押し広げないように（地の高さは変わらない）。 */
     line-height: 1;
-    background-color: var(--code-bg);
-    padding: 0.15em 0.4em;
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 10%, transparent);
+    padding: 0.1em 0.35em;
     margin: 0 0.2em;
     border-radius: var(--shape-xs);
-    border: 1px solid var(--code-border);
     box-decoration-break: clone;
   }
 
@@ -4367,9 +4366,14 @@
     padding: 0.3em 0.6em;
   }
 
+  /* 見出しの行と、1 行おきの行に文字色を薄く敷く（コードブロックの地とは別の色にする）。 */
   .preview :global(th) {
-    background-color: var(--code-bg);
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 8%, transparent);
     font-weight: 700;
     text-align: left;
+  }
+
+  .preview :global(tbody tr:nth-child(even) td) {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-light) 3%, transparent);
   }
 </style>
