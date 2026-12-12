@@ -3,6 +3,7 @@
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import {
     buildColumns,
+    columnLayout,
     columnScrollLeft,
     parentPathOf,
     resolvePath,
@@ -279,9 +280,22 @@
     });
   });
 
+  /**
+   * 列の並べ方。開いて見せるのは右の 3 本（いま操作している列と、開いた中身の列を含む）。
+   * それより上の親の列は、親があるとわかる細い帯に畳む（一覧のペインは詳細ペインと
+   * 分け合うので、全部を開くと名前が読めない幅になる）。
+   */
+  let layout = $derived(
+    columnLayout(
+      columns.map((_, index) => column_widths.widthOf($column_widths, index)),
+      activeColumn,
+      viewportWidth
+    )
+  );
+  let shownWidths = $derived(layout.widths);
   /** 右の余白の幅: 最後の列の始まりまで送れるだけ（列が全部収まっていれば要らない）。 */
   let filler = $derived.by(() => {
-    const widths = columns.map((_, index) => column_widths.widthOf($column_widths, index));
+    const widths = shownWidths;
     const total = widths.reduce((sum, width) => sum + width, 0);
     if (total <= viewportWidth) return 0;
     return Math.max(0, viewportWidth - (widths.at(-1) ?? 0));
@@ -313,7 +327,8 @@
     if (event.button !== 0) return;
     event.preventDefault();
     const all = event.altKey;
-    const start = column_widths.widthOf($column_widths, index);
+    // 縮めて見せている列は、見えている幅からつかむ（いきなり広がらないように）。
+    const start = shownWidths[index] ?? column_widths.widthOf($column_widths, index);
     resizing = { index, all, x: event.clientX, start };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
@@ -389,112 +404,128 @@
   {:else}
     <div class="Columns" bind:this={viewport} bind:clientWidth={viewportWidth}>
       {#each columns as column, columnIndex (column.parentPath)}
-        {@const width = column_widths.widthOf($column_widths, columnIndex)}
-        <div class="Column" style:width={`${width}px`}>
-          <div
-            class="List"
-            role="listbox"
-            tabindex="-1"
-            aria-label={`${nameOf(column.parent)} の中身`}
-            aria-multiselectable="true"
-            onclick={(event) => onColumnBackground(event, columnIndex)}
-            onkeydown={() => {}}
-          >
-            {#if column.items.length === 0}
-              <p class="ColumnEmpty">空です</p>
-            {/if}
-            {#each column.items as item, index (item.path)}
-              {@const isCurrent =
-                columnIndex === activeColumn &&
-                (item.path === current || (multi && $selected_ids.has(item.node.id)))}
-              {@const isTrail = !isCurrent && item.path === column.trailPath}
-              {@const dim = dimState(item.node.id)}
-              <div
-                class="Item"
-                class:Current={isCurrent}
-                class:Trail={isTrail}
-                class:Cycle={item.node.cycleReference}
-                class:Archived={item.node.archived}
-                class:DimPath={dim === "path"}
-                class:DimNone={dim === "none"}
-                role="option"
-                aria-selected={isCurrent || isTrail}
-                tabindex={item.path === current ||
-                (current === root.id && columnIndex === 0 && index === 0)
-                  ? 0
-                  : -1}
-                data-path={item.path}
-                data-node-id={item.node.id}
-                data-status={item.node.data.status ?? ""}
-                title={[
-                  nameOf(item.node),
-                  item.node.data.status ? statusLabel(item.node.data.status) : "",
-                  item.node.cycleReference ? "循環: 押すと置いてある所へ移る" : "",
-                ]
-                  .filter(Boolean)
-                  .join("\n")}
-                onclick={(event) => onItemClick(event, columnIndex, item)}
-                onkeydown={(event) => onItemKeydown(event, columnIndex, index, item)}
-                onmousedown={(event) => {
-                  // 中ボタンの自動スクロールに入らないようにする。
-                  if (event.button === 1) event.preventDefault();
-                }}
-                onauxclick={(event) => {
-                  // ホイール（中ボタン）を押すと別のウィンドウで開く（一覧の行と同じ）。
-                  if (event.button !== 1) return;
-                  event.preventDefault();
-                  application.openDetail(item.node.id, nameOf(item.node), item.path);
-                }}
-              >
-                <span class="StatusDot" aria-hidden="true"></span>
-                {#if renaming === item.path}
-                  <input
-                    class="Rename"
-                    aria-label="ノード名"
-                    bind:this={renameInput}
-                    bind:value={renameText}
-                    onkeydown={onRenameKeydown}
-                    onclick={(event) => event.stopPropagation()}
-                    onblur={() => finishRename(true)}
-                  />
-                {:else}
-                  <span class="Name">{nameOf(item.node)}</span>
-                {/if}
-                {#if item.node.cycleReference}
-                  <span class="Badge">循環</span>
-                {:else if parentCount(item.node.id) > 1}
-                  <span class="Badge" title={`親が ${parentCount(item.node.id)} つあります`}
-                    >親 {parentCount(item.node.id)}</span
-                  >
-                {/if}
-                {#if application.isInbox?.(item.node.id) && $inbox_count}
-                  <span class="Badge Count">{$inbox_count}</span>
-                {/if}
-                {#if item.opens}
-                  <svg class="Chevron" viewBox="0 0 16 16" aria-hidden="true"
-                    ><path d="M6 3.5 10.5 8 6 12.5" /></svg
-                  >
-                {/if}
-              </div>
-            {/each}
-          </div>
-          <!-- 列の境目: ドラッグで幅、ダブルクリックで中身に合わせる（Alt で全部の列）。
-               キーでも ← → で幅を変えられる。 -->
+        {@const width = shownWidths[columnIndex]}
+        {#if columnIndex < layout.firstShown}
+          {@const step = column.items.find((item) => item.path === column.trailPath)}
+          <!-- 畳んだ親の列: 通ってきた項目の名前を縦に出す。押すとその列まで戻って開く。 -->
           <button
             type="button"
-            class="Resizer"
-            aria-label={`「${nameOf(column.parent)}」の列の幅（${width}px）`}
-            title="ドラッグで幅を変える・ダブルクリックで中身に合わせる（Alt で全部の列）"
-            onpointerdown={(event) => startResize(event, columnIndex)}
-            onpointermove={moveResize}
-            onpointerup={endResize}
-            onpointercancel={endResize}
-            ondblclick={(event) => fitColumns(event, columnIndex)}
-            onkeydown={(event) => onResizeKey(event, columnIndex)}
+            class="Column Collapsed"
+            style:width={`${width}px`}
+            title={`「${nameOf(step?.node)}」に戻る`}
+            aria-label={`畳んだ列: 「${nameOf(step?.node)}」に戻る`}
+            data-column-index={columnIndex}
+            onclick={() => step && chooseByPath(step.path)}
           >
-            <span class="Grip" aria-hidden="true"></span>
+            <span class="CollapsedName">{nameOf(step?.node)}</span>
           </button>
-        </div>
+        {:else}
+          <div class="Column" style:width={`${width}px`}>
+            <div
+              class="List"
+              role="listbox"
+              tabindex="-1"
+              aria-label={`${nameOf(column.parent)} の中身`}
+              aria-multiselectable="true"
+              onclick={(event) => onColumnBackground(event, columnIndex)}
+              onkeydown={() => {}}
+            >
+              {#if column.items.length === 0}
+                <p class="ColumnEmpty">空です</p>
+              {/if}
+              {#each column.items as item, index (item.path)}
+                {@const isCurrent =
+                  columnIndex === activeColumn &&
+                  (item.path === current || (multi && $selected_ids.has(item.node.id)))}
+                {@const isTrail = !isCurrent && item.path === column.trailPath}
+                {@const dim = dimState(item.node.id)}
+                <div
+                  class="Item"
+                  class:Current={isCurrent}
+                  class:Trail={isTrail}
+                  class:Cycle={item.node.cycleReference}
+                  class:Archived={item.node.archived}
+                  class:DimPath={dim === "path"}
+                  class:DimNone={dim === "none"}
+                  role="option"
+                  aria-selected={isCurrent || isTrail}
+                  tabindex={item.path === current ||
+                  (current === root.id && columnIndex === 0 && index === 0)
+                    ? 0
+                    : -1}
+                  data-path={item.path}
+                  data-node-id={item.node.id}
+                  data-status={item.node.data.status ?? ""}
+                  title={[
+                    nameOf(item.node),
+                    item.node.data.status ? statusLabel(item.node.data.status) : "",
+                    item.node.cycleReference ? "循環: 押すと置いてある所へ移る" : "",
+                  ]
+                    .filter(Boolean)
+                    .join("\n")}
+                  onclick={(event) => onItemClick(event, columnIndex, item)}
+                  onkeydown={(event) => onItemKeydown(event, columnIndex, index, item)}
+                  onmousedown={(event) => {
+                    // 中ボタンの自動スクロールに入らないようにする。
+                    if (event.button === 1) event.preventDefault();
+                  }}
+                  onauxclick={(event) => {
+                    // ホイール（中ボタン）を押すと別のウィンドウで開く（一覧の行と同じ）。
+                    if (event.button !== 1) return;
+                    event.preventDefault();
+                    application.openDetail(item.node.id, nameOf(item.node), item.path);
+                  }}
+                >
+                  <span class="StatusDot" aria-hidden="true"></span>
+                  {#if renaming === item.path}
+                    <input
+                      class="Rename"
+                      aria-label="ノード名"
+                      bind:this={renameInput}
+                      bind:value={renameText}
+                      onkeydown={onRenameKeydown}
+                      onclick={(event) => event.stopPropagation()}
+                      onblur={() => finishRename(true)}
+                    />
+                  {:else}
+                    <span class="Name">{nameOf(item.node)}</span>
+                  {/if}
+                  {#if item.node.cycleReference}
+                    <span class="Badge">循環</span>
+                  {:else if parentCount(item.node.id) > 1}
+                    <span class="Badge" title={`親が ${parentCount(item.node.id)} つあります`}
+                      >親 {parentCount(item.node.id)}</span
+                    >
+                  {/if}
+                  {#if application.isInbox?.(item.node.id) && $inbox_count}
+                    <span class="Badge Count">{$inbox_count}</span>
+                  {/if}
+                  {#if item.opens}
+                    <svg class="Chevron" viewBox="0 0 16 16" aria-hidden="true"
+                      ><path d="M6 3.5 10.5 8 6 12.5" /></svg
+                    >
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            <!-- 列の境目: ドラッグで幅、ダブルクリックで中身に合わせる（Alt で全部の列）。
+               キーでも ← → で幅を変えられる。 -->
+            <button
+              type="button"
+              class="Resizer"
+              aria-label={`「${nameOf(column.parent)}」の列の幅（${width}px）`}
+              title="ドラッグで幅を変える・ダブルクリックで中身に合わせる（Alt で全部の列）"
+              onpointerdown={(event) => startResize(event, columnIndex)}
+              onpointermove={moveResize}
+              onpointerup={endResize}
+              onpointercancel={endResize}
+              ondblclick={(event) => fitColumns(event, columnIndex)}
+              onkeydown={(event) => onResizeKey(event, columnIndex)}
+            >
+              <span class="Grip" aria-hidden="true"></span>
+            </button>
+          </div>
+        {/if}
       {/each}
       <!-- 右の余白: どの列の始まりにも送れるようにする（いちばん右まで送ったところで
            止まると、左の列が途中で切れて残る）。 -->
@@ -542,10 +573,41 @@
   }
   .Column {
     position: relative;
+    box-sizing: border-box;
     display: flex;
     flex: none;
     min-height: 0;
     border-right: 1px solid var(--border-subtle, var(--theme-color-Main-dark));
+  }
+  /* 畳んだ親の列（帯）。中身はたどってきた項目の名前だけを縦書きで見せる。 */
+  .Column.Collapsed {
+    align-items: flex-start;
+    justify-content: center;
+    padding: var(--sp2) 0;
+    border-top: none;
+    border-bottom: none;
+    border-left: none;
+    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 8%, transparent);
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: var(--font-label-md);
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .Column.Collapsed:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .Column.Collapsed:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .CollapsedName {
+    max-height: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
   }
   .List {
     flex: 1 1 auto;
@@ -676,6 +738,11 @@
     box-shadow: 0 0 0 1px var(--accent-on-emphasis);
   }
   /* 列の境目。線そのものは列の右の罫線で、ここは掴む場所（下につまみを出す。Finder と同じ）。 */
+  /* 最後の列のつまみは内側に置く（はみ出すと、収まっていても横のスクロールが出る）。
+     いちばん後ろは右の余白（Filler）なので、その手前が最後の列。 */
+  .Columns > .Column:nth-last-child(2) .Resizer {
+    right: 0;
+  }
   .Resizer {
     position: absolute;
     top: 0;

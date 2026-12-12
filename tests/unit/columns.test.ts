@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildColumns,
   columnScrollLeft,
+  columnLayout,
   parentPathOf,
   resolvePath,
   type ColumnTreeNode,
@@ -103,5 +104,40 @@ describe("columnScrollLeft", () => {
 
   it("goes back left when the active column is left of the view", () => {
     expect(columnScrollLeft(columns, 0, 440, 500)).toBe(0);
+  });
+});
+
+describe("columnLayout", () => {
+  it("opens every column while there are three or fewer", () => {
+    expect(columnLayout([220, 220], 1, 800)).toEqual({ firstShown: 0, widths: [220, 220] });
+    expect(columnLayout([220, 220, 220], 1, 800)).toEqual({
+      firstShown: 0,
+      widths: [220, 220, 220],
+    });
+  });
+
+  it("collapses the columns left of the three it shows", () => {
+    // 5 本、操作中は 4 本目（中身は 5 本目）: 3〜5 本目を開き、1・2 本目を帯にする。
+    expect(columnLayout([220, 220, 220, 220, 220], 3, 800)).toEqual({
+      firstShown: 2,
+      widths: [28, 28, 220, 220, 220],
+    });
+  });
+
+  it("ends at the active column when it opened nothing", () => {
+    expect(columnLayout([220, 220, 220, 220], 3, 800)).toEqual({
+      firstShown: 1,
+      widths: [28, 220, 220, 220],
+    });
+  });
+
+  it("shrinks the open columns evenly to fit the pane, down to the minimum", () => {
+    // 帯 28 を引いた 472 を 3 本で分ける。
+    expect(columnLayout([220, 220, 220, 220], 2, 500).widths).toEqual([28, 157, 157, 157]);
+    expect(columnLayout([220, 220, 220, 220], 2, 300).widths).toEqual([28, 120, 120, 120]);
+  });
+
+  it("keeps widths as they are before the pane is measured", () => {
+    expect(columnLayout([220, 220, 220, 220], 2, 0).widths).toEqual([28, 220, 220, 220]);
   });
 });

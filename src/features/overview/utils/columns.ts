@@ -126,3 +126,48 @@ export function columnScrollLeft(
   const left = fits ? fits.start : current.start;
   return left === scrollLeft ? null : left;
 }
+
+/** 一度に開いて見せる列の数。それより左（上の親）の列は細い帯に畳む。 */
+export const SHOWN_COLUMNS = 3;
+/** 畳んだ列（帯）の幅。 */
+export const COLLAPSED_COLUMN_WIDTH = 28;
+/** 開いた列をペインに収めるとき、これより細くしない幅（名前が読める幅）。 */
+export const SHOWN_COLUMN_MIN = 120;
+
+export interface ColumnLayout {
+  /** 開いて見せる最初の列。これより左は畳む。 */
+  firstShown: number;
+  /** 列ごとの見せる幅（畳んだ列は帯の幅）。 */
+  widths: number[];
+}
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+/**
+ * 列の並べ方。開いて見せるのは、いま操作している列とその中身の列を含む右から
+ * `shown` 本（中身の列がなければ、いま操作している列を右端にした `shown` 本）。
+ * それより左の列は、親があるとわかる細い帯に畳む。開いた列がペインに収まらなければ、
+ * 同じ割合で `min` まで縮める（それでも収まらないほど狭いときは横に送る）。
+ */
+export function columnLayout(
+  widths: number[],
+  active: number,
+  available: number,
+  { shown = SHOWN_COLUMNS, collapsed = COLLAPSED_COLUMN_WIDTH, min = SHOWN_COLUMN_MIN } = {}
+): ColumnLayout {
+  const last = Math.min(widths.length - 1, active + 1);
+  const firstShown = Math.max(0, last - (shown - 1));
+  const open = widths.slice(firstShown);
+  const room = available - firstShown * collapsed;
+  const total = sum(open);
+  const fitted =
+    !available || total <= room
+      ? open
+      : open.map((width) =>
+          Math.max(Math.min(width, min), Math.floor((width * Math.max(0, room)) / total))
+        );
+  return {
+    firstShown,
+    widths: [...Array.from({ length: firstShown }, () => collapsed), ...fitted],
+  };
+}
