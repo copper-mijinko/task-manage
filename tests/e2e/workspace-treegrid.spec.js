@@ -46,6 +46,25 @@ test("revision conflict preserves body input and retry keeps external changes", 
   }
 });
 
+/** 位置が 2 回続けて同じになるまで待ってから、その位置を返す。 */
+async function settledBox(locator) {
+  let previous = null;
+  for (let i = 0; i < 50; i++) {
+    const box = await locator.boundingBox();
+    if (
+      box &&
+      previous &&
+      box.x === previous.x &&
+      box.y === previous.y &&
+      box.width === previous.width
+    )
+      return box;
+    previous = box;
+    await locator.page().waitForTimeout(50);
+  }
+  throw new Error("the element kept moving");
+}
+
 test("Gantt rows align at both densities and pointer edits persist their dates", async () => {
   const app = await launch(fixture());
   try {
@@ -68,11 +87,20 @@ test("Gantt rows align at both densities and pointer edits persist their dates",
       expect(tree.height).toBe(height);
     }
     await page.getByRole("button", { name: "日表示", exact: true }).click();
-    const body = await page.locator(".GanttBody").boundingBox();
+    // ガントは端の 56px でドラッグすると自動でスクロールする（スクロールした分だけ日付も
+    // 動く）。狭いままだと、ツマミがその帯に入って動かす日数がタイミングで変わり、
+    // スクロールで見える範囲の外へ出たツマミを押すことにもなる。ツリーを畳んでガントを
+    // 広げ、真ん中で操作する。
+    await page.getByRole("separator", { name: "ツリーとガントチャートの幅を変更" }).focus();
+    await page.keyboard.press("Home");
+    const ganttBody = page.locator(".GanttBody");
+    await expect.poll(async () => (await ganttBody.boundingBox()).width).toBeGreaterThan(400);
+    const body = await ganttBody.boundingBox();
     const rowBox = await ganttRow.boundingBox();
-    await page.mouse.move(body.x + 40, rowBox.y + rowBox.height / 2);
+    const middle = body.x + body.width / 2;
+    await page.mouse.move(middle - 40, rowBox.y + rowBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(body.x + 120, rowBox.y + rowBox.height / 2, { steps: 6 });
+    await page.mouse.move(middle + 40, rowBox.y + rowBox.height / 2, { steps: 6 });
     await page.mouse.up();
     await expect
       .poll(() => Boolean(graphOf(app).nodes.review.startDate && graphOf(app).nodes.review.dueDate))
@@ -83,7 +111,11 @@ test("Gantt rows align at both densities and pointer edits persist their dates",
       [".EndHandle", "dueDate", 24],
     ]) {
       const before = graphOf(app).nodes.review[field];
-      const box = await ganttRow.locator(selector).boundingBox();
+      // 保存の結果を描き終えて止まった位置を押す（ファイルに書けた時点では、まだ描き直す前の
+      // ことがある）。
+      const box = await settledBox(ganttRow.locator(selector));
+      expect(box.x - 56).toBeGreaterThan(body.x);
+      expect(box.x + box.width + 56 + Math.abs(dx)).toBeLessThan(body.x + body.width);
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 6 });
