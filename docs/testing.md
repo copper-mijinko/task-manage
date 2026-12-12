@@ -146,6 +146,8 @@ Electron アプリ全体を起動して確認する。
 ## 4. 補足
 
 - E2E のワークスペースと `meta.json` は各テストが一時ディレクトリに作り、`TASK_MANAGE_DATA_DIR` で渡す
+- `xvfb-run` の下で走らせると、ワーカーごとに自分の `Xvfb` を起動して使う（`tests/e2e/support.js` の `useOwnDisplay`）。1 つの画面を全ワーカーで分けると、ウィンドウマネージャーのない画面にほかのワーカーのアプリの窓が開いたとき、ドラッグ中の窓が押した状態を失い、ドラッグやリサイズの E2E がたまに落ちていた
+- マウスを座標で動かす E2E は、押す前に要素が止まったのを確かめる（保存の結果を描き直す前の位置を押さない）。ガントは端 56px で自動スクロールするので、端の外で操作する
 - GitHub Actions
   - `.github/workflows/main.yml` で `check`、`unit`、`component`、`e2e` を実行する
   - `.github/workflows/lint.yml` で `lint`（ESLint と Stylelint）と `format:check` をすべての PR で実行する

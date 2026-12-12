@@ -1,5 +1,6 @@
 // E2E の共通部品。各テストは一時ディレクトリにワークスペースと meta.json を
 // 作り、TASK_MANAGE_DATA_DIR でアプリに渡す（利用者のデータには触れない）。
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,50 @@ import { loadWorkspaceSync } from "../../core/store/loader.js";
 import { writeWorkspaceFiles } from "../../tools/workspace-fixture.js";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
+
+/**
+ * ワーカーごとに自分の Xvfb を使う（xvfb-run の下で走らせたときだけ）。
+ *
+ * xvfb-run の 1 つの画面を全ワーカーで分け合うと、ウィンドウマネージャーのない画面に
+ * ほかのワーカーが新しいアプリの窓を開いたとき、その窓がマウスの下に重なり、押している
+ * 最中の窓は押した状態を失う。ドラッグが始まらない（カラムのドラッグ）・つまみが
+ * pointer capture を失って残りの動きが届かない（サイドバーの幅）といった形で、E2E が
+ * たまに落ちていた（押している間にもう 1 つ起動すると、毎回同じ形で再現する）。
+ * 自分の画面を持てば、ほかのワーカーの窓とは重ならない。
+ */
+function useOwnDisplay() {
+  if (process.platform !== "linux" || !process.env.DISPLAY) return;
+  if (!/xvfb-run/.test(process.env.XAUTHORITY ?? "")) return;
+  const file = path.join(os.tmpdir(), `task-manage-e2e-display-${process.pid}`);
+  const out = fs.openSync(file, "w");
+  let server;
+  try {
+    server = spawn(
+      "Xvfb",
+      ["-displayfd", "3", "-screen", "0", "1280x1024x24", "-nolisten", "tcp"],
+      { stdio: ["ignore", "ignore", "ignore", out] }
+    );
+  } catch {
+    return;
+  }
+  server.on("error", () => {});
+  const sleep = new Int32Array(new SharedArrayBuffer(4));
+  let display = "";
+  for (let i = 0; i < 200 && !display; i++) {
+    Atomics.wait(sleep, 0, 0, 25);
+    display = fs.readFileSync(file, "utf8").trim();
+  }
+  fs.closeSync(out);
+  fs.rmSync(file, { force: true });
+  if (!display) {
+    server.kill();
+    return;
+  }
+  process.env.DISPLAY = `:${display}`;
+  server.unref();
+  process.on("exit", () => server.kill());
+}
+useOwnDisplay();
 
 /**
  * グラフのノード。`parents` は親の配列で、要素は親 id か `[親 id, 並び順]`。
