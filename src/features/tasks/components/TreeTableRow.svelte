@@ -13,6 +13,7 @@
   import { showNotice } from "@stores/notice";
   import { userErrorMessage } from "@lib/utils/error_messages";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
+  import PlaceMark from "@features/tasks/components/PlaceMark.svelte";
   const application = getContext(TREEGRID_APPLICATION);
   import { date_time_format, tree_row_numbers } from "@stores/preferences";
   import { formatDateValue } from "@lib/utils/datetime_shortcuts";
@@ -623,78 +624,17 @@
              ときは「1 つのノードが右へ分かれて現れる」形。1 か所だけのときも
              同じ幅・同じ絵柄の点を置き、行ごとに名前の開始位置がずれないように
              する（ずれると 1 段ぶんの字下げと紛らわしい）。 -->
-        {#if sharedPlaces.length > 1}
-          <span
-            class="SharedMark"
-            role="img"
-            aria-label={`同じノードが${sharedPlaces.length}か所にあります: ${sharedPlaces.join(" / ")}`}
-            title={`同じノードが${sharedPlaces.length}か所にあります: ${sharedPlaces.join(" / ")}`}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M7.5 12h3.5l5-5.5M11 12l5 5.5"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <circle cx="5" cy="12" r="2.8" fill="currentColor" />
-              <circle cx="18" cy="6" r="2.4" fill="currentColor" />
-              <circle cx="18" cy="18" r="2.4" fill="currentColor" />
-            </svg>
-            <span class="SharedMarkCount">{sharedPlaces.length}</span>
-          </span>
-        {:else if application.isInbox(id)}
-          <!-- Inbox は入れたものの置き場で、ほかのノードと役割が違う。印でも分ける。 -->
-          <span class="SharedMarkSingle InboxMark" role="img" aria-label="Inbox" title="Inbox">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M3 12L5.5 5.5C5.7 4.9 6.3 4.5 7 4.5H17C17.7 4.5 18.3 4.9 18.5 5.5L21 12V18C21 18.6 20.6 19 20 19H4C3.4 19 3 18.6 3 18V12Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M3 12H8L9.5 14H14.5L16 12H21"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-        {:else if $knowledgeStore && $knowledgeStore === id}
-          <!-- ナレッジの置き場所。「ナレッジにも置く」の行き先。 -->
-          <span
-            class="SharedMarkSingle InboxMark"
-            role="img"
-            aria-label="ナレッジの置き場所"
-            title="ナレッジの置き場所"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M8 9h6M8 13h6"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              />
-            </svg>
-          </span>
-        {:else}
-          <!-- ふつうのノード（1 か所だけ）は印を出さない。名前の開始位置を揃える枠だけ
-               残す（全部の行に同じ絵が並ぶと、意味のある印が埋もれる）。 -->
-          <span class="SharedMarkSingle" aria-hidden="true"></span>
-        {/if}
+        <PlaceMark
+          kind={sharedPlaces.length > 1
+            ? "shared"
+            : application.isInbox(id)
+              ? "inbox"
+              : $knowledgeStore && $knowledgeStore === id
+                ? "knowledge"
+                : "none"}
+          places={sharedPlaces}
+          reserve
+        />
         {#if node.cycleReference}<span
             class="cycle-reference"
             role="img"
@@ -1257,58 +1197,6 @@
     display: flex;
     justify-content: center;
     align-items: center;
-  }
-  .TableData .SharedMarkSingle.InboxMark {
-    color: var(--accent-fg);
-    opacity: 1;
-  }
-  /* 共有の印。`.TableData span`（flex:1 / 中央寄せ）の共通ルールより強く
-     指定しないと、セルの半分を占めて名前を押し出してしまう。 */
-  .TableData .SharedMark {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    justify-content: center;
-    /* 1 か所だけの行の印と外寸を揃える。ここがずれると、行ごとに名前の
-       開始位置が数 px 動いて読みにくい。 */
-    box-sizing: border-box;
-    width: 0.975rem;
-    height: 0.7875rem;
-    padding: 0 1px;
-    margin-right: 2px;
-    border-radius: var(--shape-pill);
-    background-color: color-mix(in srgb, var(--accent-fg) 14%, transparent);
-    color: var(--accent-fg);
-    line-height: 1;
-    white-space: nowrap;
-    user-select: none;
-  }
-  .TableData .SharedMark svg {
-    flex: 0 0 0.7125rem;
-    width: 0.7125rem;
-    height: 0.7125rem;
-  }
-  /* 1 か所だけの行の枠（中は空）と、Inbox・ナレッジの印。名前の開始位置を揃える。 */
-  .TableData .SharedMarkSingle {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: 0.975rem;
-    height: 0.7875rem;
-    margin-right: 2px;
-    color: color-mix(in srgb, var(--fg-muted) 58%, transparent);
-  }
-  .TableData .SharedMarkSingle svg {
-    width: 0.7125rem;
-    height: 0.7125rem;
-  }
-  .SharedMarkCount {
-    font-size: var(--font-label-sm);
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
   }
   .TableData .cycle-reference {
     flex: 0 0 0.9rem;

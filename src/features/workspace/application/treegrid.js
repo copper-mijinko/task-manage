@@ -476,6 +476,11 @@ export function createTreeGridApplication(workspacePath) {
   /** 切り取りなら、貼り付けで複製せずに移す。移す元の親もここに持つ。 */
   let cutSources = null;
   const copied = writable([]);
+  /**
+   * @param {string} id
+   * @param {{ clearFilters?: boolean | "ifHidden" }} [options] true は必ず絞り込みを外す。
+   *   "ifHidden" は、絞り込みのままでは見えないときだけ外す。
+   */
   async function navigateToNode(id, { clearFilters = false } = {}) {
     const graph = graphNow();
     if (!graph?.nodes[id]) return { error: "所属先が見つかりません。" };
@@ -494,22 +499,29 @@ export function createTreeGridApplication(workspacePath) {
     if (!targetPath) return { error: "表示上限または循環参照のため、所属先へ到達できません。" };
     if (graph.nodes[id].archived && !get(show_archived))
       return { error: "所属先はアーカイブ済みです。表示メニューでアーカイブを表示してください。" };
-    if (clearFilters) {
+    if (clearFilters === true) {
       filter.set({});
       active_tag.set(null);
     }
-    const filters = get(filter);
     // 終わったノードへ移るときは、隠していてもそのノードだけは見せる。
     // 本文のリンクや親の欄から辿ってきたのに「表示できません」では行き止まりになる。
     if (["Completed", "Canceled"].includes(graph.nodes[id].status)) keepVisible(id);
-    const { node: filteredRoot } = filterProject(
-      targetProject,
-      filters,
-      get(show_archived),
-      get(active_tag),
-      { completed: get(show_completed), keep: get(lingering), pinned: get(pinned) }
-    );
-    const visiblePath = findPath(filteredRoot);
+    const visibleUnderFilter = () =>
+      findPath(
+        filterProject(targetProject, get(filter), get(show_archived), get(active_tag), {
+          completed: get(show_completed),
+          keep: get(lingering),
+          pinned: get(pinned),
+          dim: get(list_filter_mode) === "dim",
+        }).node
+      );
+    let visiblePath = visibleUnderFilter();
+    // "ifHidden": 絞り込みのまま見えるなら外さない（マップ・日ごとから開くとき）。
+    if (!visiblePath && clearFilters === "ifHidden") {
+      filter.set({});
+      active_tag.set(null);
+      visiblePath = visibleUnderFilter();
+    }
     if (!visiblePath)
       return { filtered: true, error: "絞り込み条件により所属先を表示できません。" };
     navigation_history.pushSelection();

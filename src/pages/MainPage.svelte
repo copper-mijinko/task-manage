@@ -817,7 +817,7 @@
           {#if $daily_view.open}
             <DailyView />
           {:else if $list_view === "map"}
-            <OverviewMap />
+            <OverviewMap tree={treeComponent} />
           {/if}
           <!-- 探しているあいだ・日ごとの一覧のあいだもツリーは残しておく（閉じたら選択と
                スクロールのまま戻る）。 -->

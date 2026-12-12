@@ -5,6 +5,7 @@
   import IconButton from "@lib/primitives/IconButton.svelte";
   import { portalWhen } from "@lib/actions/portal_when";
   import { list_view } from "@features/overview/stores/list_view";
+  import { daily_view } from "@features/daily/stores/daily";
 
   /**
    * @typedef {Object} Props
@@ -39,11 +40,15 @@
    */
   let barEl = $state();
   let barPlacement = $state("");
-  // カラム表示のあいだは一覧のツリーが隠れているので、バーを外へ出してカラム表示の下に浮かべる。
-  let columnsShown = $derived($list_view === "columns");
+  // カラム・マップのあいだは一覧のツリーが隠れているので、バーを外へ出してその見方の下に浮かべる。
+  // 日ごとを開いているあいだは出さない（日ごとでは選べない。一覧のツリーと一緒に隠れたままにする）。
+  let columnsShown = $derived(
+    !$daily_view.open && ($list_view === "columns" || $list_view === "map")
+  );
   /** バーを浮かべる基準の領域（いま見えている一覧）。 */
   function listArea() {
-    if (columnsShown) return document.querySelector(".ColumnView");
+    if ($list_view === "columns") return document.querySelector(".ColumnView");
+    if ($list_view === "map") return document.querySelector(".OverviewMap");
     return barEl?.closest?.(".TreeAndGantt");
   }
   function placeBar() {

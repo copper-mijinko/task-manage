@@ -8,7 +8,7 @@
    * 絞り込みの欄。一覧とマップが同じものを使い、同じ絞り込み（`filter`）を書く。
    * `label` は欄の名前（読み上げ・ヒント・空のときの案内）。
    */
-  let { label = "一覧を絞る", ariaLabel = "ノード一覧を絞り込み" } = $props();
+  let { label = "絞り込む", ariaLabel = "ノード一覧を絞り込み" } = $props();
   let searchMode = $state("full_text");
   function changeMode() {
     terms = [...($filter?.[searchMode] ?? [])];

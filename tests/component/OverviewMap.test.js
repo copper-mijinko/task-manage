@@ -120,6 +120,16 @@ describe("OverviewMap", () => {
     expect(screen.getByRole("button", { name: /^拡大率 100%/ })).toBeInTheDocument();
   });
 
+  test("matches like the list: a name match also counts its descendants", async () => {
+    show_completed.set(true);
+    await renderWithGraph(OverviewMap, { tree: project() });
+    const map = screen.getByRole("tree", { name: "俯瞰マップ" });
+    // 一覧と同じく、名前で合った First Task の子（Nested Task）も合う扱いになる。
+    filter.set({ full_text: ["First"] });
+    await settle();
+    expect(map).toHaveTextContent("一致 2 件");
+  });
+
   test("double-clicking a label re-centers the map on that node", async () => {
     await renderWithGraph(OverviewMap, { tree: project() });
     const map = screen.getByRole("tree", { name: "俯瞰マップ" });

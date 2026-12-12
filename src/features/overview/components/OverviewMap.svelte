@@ -1,6 +1,7 @@
 <script>
   import { MENU_ICON } from "@features/tasks/utils/menu_icons";
-  import { nodeMenu } from "@features/tasks/utils/node_menu";
+  import { listNodeMenu } from "@features/tasks/utils/list_node_menu";
+  import PlaceMark from "@features/tasks/components/PlaceMark.svelte";
   import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { getContext, onDestroy, onMount, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
@@ -21,13 +22,22 @@
   import { map_filter_mode } from "@features/overview/stores/map_filter_mode";
   import { map_layout } from "@features/overview/stores/map_layout";
   import { table_selected_id } from "@stores";
-  import { active_row_path, pending_rename_id, show_completed } from "@stores/ui";
+  import {
+    active_row_path,
+    pending_rename_id,
+    selected_ids,
+    selectOnly,
+    show_completed,
+    toggleSelection,
+  } from "@stores/ui";
   import { map_trail } from "@features/overview/stores/map_trail";
   import { inbox_count } from "@features/inbox/stores/inbox";
-  import { evaluateFilter, hasActiveFilter, NO_STATUS } from "@features/tasks/utils/tree_control";
-  import { nodeRowData } from "@features/workspace/application/tree_projection";
+  import {
+    filterMatchStates,
+    hasActiveFilter,
+    NO_STATUS,
+  } from "@features/tasks/utils/tree_control";
   import { filter } from "@features/search/stores/search";
-  import { node_bodies } from "@features/workspace/stores/graph";
   import SearchBox from "@lib/primitives/SearchBox.svelte";
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
   import DateRangePanel from "@features/search/components/DateRangePanel.svelte";
@@ -44,9 +54,13 @@
    * - 大きいワークスペースでも読めるように、枝ごとに出す子の数と開ける深さを絞る。深い所は
    *   そのノードを中心にして描き直す（ダブルクリック・「中心に」。横に伸び続けない）。たどった道とほかの親から戻れる
    */
+  /** 一覧のツリー（隠れていても描いたまま）。移動・アーカイブ・貼り付けなどを一覧と同じ確認で頼む。 */
+  let { tree: listTree = null } = $props();
   const application = getContext(TREEGRID_APPLICATION);
   const records = application.records;
   const scope = application.scope;
+  const copied = application.copied;
+  const knowledgeStore = application.knowledgeId;
 
   let expanded = $state(new Set());
   /** ノードごとの、出す子の数（「ほか N 件」で増やす）。 */
@@ -104,25 +118,14 @@
   }
   let filtering = $derived(hasActiveFilter($filter));
   /**
-   * 一覧と同じ条件で、ノードが当たるかを見る（名前・文字は祖先の名前には当てない。
-   * マップは道ではなくノードそのものを見る）。本文は「本文」を入れたときだけ見る。
+   * 一覧（ツリー）と同じ当たり方でノードが当たるかを見る。名前・文字で合ったノードの子孫も
+   * 合う扱い（一覧と同じ `filterMatchStates`）。本文は「本文」を入れたときだけ見る。
    */
-  let predicate = $derived.by(() => {
-    if (!filtering) return undefined;
-    const conditions = $filter;
-    const all = $records;
-    const bodies = $node_bodies;
-    const cache = new Map();
-    return (id) => {
-      if (cache.has(id)) return cache.get(id);
-      const record = all?.[id];
-      const hit = record
-        ? evaluateFilter(nodeRowData(record, bodies?.[id]), id, conditions).all
-        : false;
-      cache.set(id, hit);
-      return hit;
-    };
-  });
+  const projectTree = application.tree;
+  let matchStates = $derived(filtering ? filterMatchStates($projectTree?.data, $filter) : null);
+  let predicate = $derived(
+    matchStates ? (/** @type {string} */ id) => matchStates.get(id) === "match" : undefined
+  );
   map_filter_mode.load();
   map_layout.load();
   let today = isoDate(new Date());
@@ -339,7 +342,8 @@
   }
 
   async function open(id) {
-    const outcome = await application.navigateToNode(id, { clearFilters: true });
+    // 一覧・カラムと同じく、絞り込みのまま開ける（一覧で見えないときだけ外す）。
+    const outcome = await application.navigateToNode(id, { clearFilters: "ifHidden" });
     if (outcome?.error) showNotice(outcome.error);
   }
   /**
@@ -359,12 +363,14 @@
       showOnCenter = id;
       centerRoot();
       // 中心を移したときは並べ直しが後から来るので、落ち着いてからもう一度寄せる。
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          const element = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
-          if (element && !inView(element)) centerOn(element);
-        })
-      );
+      // 開いたばかりのときは文字の読み込みなどで並びが遅れて動くので、少し後にもう一度見る
+      // （見えていれば何もしない）。
+      const again = () => {
+        const element = stage?.querySelector(`.Node:not(.Stub)[data-node-id="${id}"]`);
+        if (element) revealWithParent(element);
+      };
+      requestAnimationFrame(() => requestAnimationFrame(again));
+      setTimeout(again, 250);
     });
   });
   /** 要素がマップの視野にすっかり入っているか。 */
@@ -372,6 +378,29 @@
     const a = canvas.getBoundingClientRect();
     const b = element.getBoundingClientRect();
     return b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom;
+  }
+  /**
+   * 選んだノードを、親と一緒に見える位置へ寄せる（一覧から切り替えたとき）。ノードだけを
+   * 真ん中にすると、狭いペインでは親の名前が左で切れて、どこにあるのか分からなかった。
+   * 親と並べて収まらないときは、ノードだけを真ん中へ。
+   */
+  function revealWithParent(element) {
+    const parentKey = element.dataset.parentKey;
+    const parent = parentKey
+      ? stage?.querySelector(`.Node[data-key="${CSS.escape(parentKey)}"]`)
+      : null;
+    if (inView(element) && (!parent || inView(parent))) return;
+    const a = canvas.getBoundingClientRect();
+    const b = element.getBoundingClientRect();
+    const p = parent?.getBoundingClientRect();
+    const left = p ? Math.min(p.left, b.left) : b.left;
+    const right = p ? Math.max(p.right, b.right) : b.right;
+    if (right - left > a.width - 32) {
+      centerOn(element);
+      return;
+    }
+    canvas.scrollLeft += (left + right) / 2 - (a.left + a.width / 2);
+    canvas.scrollTop += b.top + b.height / 2 - (a.top + a.height / 2);
   }
   function centerOn(element) {
     const a = canvas.getBoundingClientRect();
@@ -611,22 +640,164 @@
   /** 置き場所（key）→ 表示している親の id。 */
   const parentIdOf = (parentKey) =>
     parentKey ? stage?.querySelector(`[data-key="${parentKey}"]`)?.dataset.nodeId : undefined;
-  function openMenu(event, node, parentKey) {
-    const rect = event.currentTarget.getBoundingClientRect();
+  /** 置き場所の印（一覧の行と同じ決め方。親はアーカイブしたものを数えない）。 */
+  /** 名前のボタンの説明に添える、置き場所の印の意味（印は読み上げでは隠している）。 */
+  function placeNote(node) {
+    const mark = placeMarkOf(node);
+    if (mark.kind === "shared")
+      return `同じノードが${mark.places.length}か所にあります: ${mark.places.join(" / ")}`;
+    return mark.kind === "knowledge" ? "ナレッジの置き場所" : "";
+  }
+  /** @returns {{ kind: "shared" | "inbox" | "knowledge" | "none", places?: string[] }} */
+  function placeMarkOf(node) {
+    if (node.parentCount > 1) {
+      const parents = ($records?.[node.id]?.parents ?? []).filter(
+        (parent) => !parent.archived && $records?.[parent.id] && !$records[parent.id].archived
+      );
+      return {
+        kind: "shared",
+        places: parents.map((parent) => $records?.[parent.id]?.name || "（名前なし）"),
+      };
+    }
+    if (application.isInbox?.(node.id)) return { kind: "inbox" };
+    if ($knowledgeStore && $knowledgeStore === node.id) return { kind: "knowledge" };
+    return { kind: "none" };
+  }
+  // ── キーで動く・操作する（一覧・カラムと同じキー） ──
+  /** そのノードの名前のボタンへフォーカスを移し、選ぶ（詳細に出す）。見えなければ寄せる。 */
+  function moveTo(element) {
+    const button = element?.querySelector(":scope > .NodeName");
+    if (!button) return false;
+    const idPath = idPathOf(element.dataset.key);
+    selectOnly(element.dataset.nodeId, idPath);
+    active_row_path.set(idPath);
+    button.focus({ preventScroll: true });
+    if (!inView(element)) centerOn(element);
+    return true;
+  }
+  const cards = (selector) => [...(stage?.querySelectorAll(selector) ?? [])];
+  /** 子の札（`side` を渡すと、中心の左右どちらかだけ）。 */
+  const childCards = (key, side) =>
+    cards(`.Node:not(.Stub)[data-parent-key="${CSS.escape(key)}"]`).filter(
+      (element) => !side || element.dataset.side === side
+    );
+  /**
+   * 矢印: 中心から外へ向かう向きで子へ、中心へ向かう向きで親へ（右の枝は →、左の枝は ←）。
+   * ↑↓ で同じ親の隣へ。閉じた枝の外向きは開いてから子へ。
+   */
+  async function navigate(event, node, parentKey, side) {
+    const element = event.currentTarget.closest(".Node");
+    const key = element?.dataset.key;
+    if (!key) return false;
+    const isRoot = key === "root";
+    const outward = isRoot
+      ? { ArrowRight: "right", ArrowLeft: "left" }[event.key]
+      : (side === "left" ? "ArrowLeft" : "ArrowRight") === event.key
+        ? side
+        : null;
+    const inward = !isRoot && (side === "left" ? "ArrowRight" : "ArrowLeft") === event.key;
+    if (outward) {
+      let children = childCards(key, isRoot ? outward : undefined);
+      if (!children.length && node.childCount && !node.expanded) {
+        toggle(node.id, node.key);
+        await tick();
+        children = childCards(key);
+      }
+      return moveTo(children[0]);
+    }
+    if (inward) return moveTo(stage?.querySelector(`[data-key="${CSS.escape(parentKey)}"]`));
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (isRoot) return false;
+      const siblings = childCards(parentKey, parentKey === "root" ? side : undefined);
+      const at = siblings.indexOf(element);
+      return moveTo(siblings[at + (event.key === "ArrowDown" ? 1 : -1)]);
+    }
+    return false;
+  }
+  /**
+   * キーで消したあと、フォーカスを一覧が選び直したノード（隣）へ戻す（一覧・カラムと同じ。
+   * 何もしないと通知へ落ちて、続けて矢印で動けなかった）。確かめるダイアログが出たら触らない。
+   */
+  async function refocusAfterRemoval(id) {
+    for (let i = 0; i < 40; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (stage?.querySelector(`.Node:not(.Stub)[data-node-id="${CSS.escape(id)}"]`)) continue;
+      await tick();
+      const next = stage?.querySelector(
+        `.Node:not(.Stub)[data-node-id="${CSS.escape($table_selected_id ?? "")}"] > .NodeName`
+      );
+      next?.focus({ preventScroll: true });
+      return;
+    }
+  }
+  /** 一覧と同じ操作のキー。F2 で名前、Delete でアーカイブ、Ctrl+C/X/V、Ctrl+Enter、Ctrl+Shift+N、メニューキー。 */
+  async function onNodeKey(event, node, parentKey, side) {
+    if (event.isComposing || renaming) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const element = event.currentTarget.closest(".Node");
+    const target = { id: node.id, path: idPathOf(element?.dataset.key ?? "root") };
+    const isRoot = !parentKey;
+    let run = null;
+    if (key.startsWith("Arrow") && !ctrl && !event.altKey) {
+      event.preventDefault();
+      await navigate(event, node, parentKey, side);
+      return;
+    }
+    if (key === "F2" && !isRoot) run = () => startRename(node.id);
+    else if ((key === "Delete" || (key === "Backspace" && ctrl)) && !isRoot)
+      run = async () => {
+        listTree?.runNodeAction("deleteTask", target);
+        await refocusAfterRemoval(node.id);
+      };
+    else if (ctrl && !event.shiftKey && key === "c")
+      run = () => listTree?.runNodeAction("copyTask", target);
+    else if (ctrl && !event.shiftKey && key === "x" && !isRoot)
+      run = () => listTree?.runNodeAction("cutTask", target);
+    else if (ctrl && !event.shiftKey && key === "v")
+      run = () => listTree?.runNodeAction("pasteTask", target);
+    else if (ctrl && key === "Enter") run = () => addNode(node.id, "append");
+    else if (ctrl && event.shiftKey && key === "n" && !isRoot)
+      run = () => addNode(node.id, "insert_after", parentIdOf(parentKey));
+    else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      run = () => openMenu(event, node, parentKey, rect);
+    }
+    if (!run) return;
+    event.preventDefault();
+    event.stopPropagation();
+    await run();
+  }
+  /** マップのノードの、一覧での経路（範囲の根から。一覧の操作に渡す）。 */
+  function idPathOf(key) {
+    const ids = [];
+    for (let at = key; at; ) {
+      const element = stage?.querySelector(`[data-key="${CSS.escape(at)}"]`);
+      if (!element?.dataset.nodeId) break;
+      ids.unshift(element.dataset.nodeId);
+      at = element.dataset.parentKey;
+    }
+    return [...path.slice(0, -1), ...ids].join("/");
+  }
+  function openMenu(event, node, parentKey, at) {
+    const rect = at ?? event.currentTarget.getBoundingClientRect();
     const parentId = parentKey ? parentIdOf(parentKey) : undefined;
     const isRoot = !parentKey;
-    const archived = Boolean($records?.[node.id]?.archived);
-    const isToday = Boolean($records?.[node.id]?.today);
-    const protectedNode = application.isProtected?.(node.id);
-    // まとまりと順番は node_menu.ts の決まり（行・詳細の「…」と同じ）。
-    const items = nodeMenu({
-      name: [{ title: "名前を変更", action: "rename", shortcut: "F2", icon: MENU_ICON.rename }],
-      add: [
-        ...(isRoot
-          ? []
-          : [{ title: "下にノードを追加", action: "addBelow", icon: MENU_ICON.addBelow }]),
-        { title: "子ノードを追加", action: "addChild", icon: MENU_ICON.addChild },
-      ],
+    const record = $records?.[node.id];
+    const knowledgeId = $knowledgeStore ?? null;
+    // 一覧の行・カラムと同じメニュー（list_node_menu.ts）。マップだけの「中心にする」を足す。
+    const items = listNodeMenu({
+      id: node.id,
+      archived: Boolean(record?.archived),
+      protectedNode: Boolean(application.isProtected?.(node.id)) || isRoot,
+      selectedIds: $selected_ids,
+      isToday: Boolean(record?.today),
+      knowledgeId,
+      inKnowledge: Boolean(record?.parents?.some((parent) => parent.id === knowledgeId)),
+      parentCount: parentId ? node.parentCount : 0,
+      hasClipboard: $copied.length > 0,
+      renameShortcut: "F2",
       view: isRoot
         ? []
         : [
@@ -637,45 +808,16 @@
               icon: MENU_ICON.center,
             },
           ],
-      place:
-        node.parentCount > 1 && parentId
-          ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
-          : [],
-      mark:
-        protectedNode || isRoot
-          ? []
-          : [
-              {
-                title: isToday ? "今日から外す" : "今日に入れる",
-                action: isToday ? "unsetToday" : "setToday",
-                icon: MENU_ICON.today,
-              },
-              { title: "ナレッジにも置く", action: "addToKnowledge", icon: MENU_ICON.knowledge },
-            ],
-      open: [
-        {
-          title: "添付のフォルダを開く",
-          action: "attachmentsFolder",
-          icon: MENU_ICON.attachmentsFolder,
-        },
-      ],
-      remove:
-        protectedNode || isRoot
-          ? []
-          : [
-              {
-                title: "アーカイブ",
-                action: "archive",
-                disabled: archived,
-                icon: MENU_ICON.archive,
-                caution: true,
-              },
-              { title: "完全に削除", action: "delete", icon: MENU_ICON.trash, danger: true },
-            ],
     });
+    const nodeKey = parentKey
+      ? stage?.querySelector(
+          `[data-parent-key="${CSS.escape(parentKey)}"][data-node-id="${CSS.escape(node.id)}"]`
+        )?.dataset.key
+      : "root";
     menu = {
       node,
       parentId,
+      target: { id: node.id, path: idPathOf(nodeKey ?? "root") },
       items,
       // メニューの幅（約 14rem）が右に収まらなければ、ボタンの右端にそろえて左へ開く。
       position:
@@ -688,15 +830,21 @@
     const current = menu;
     menu = null;
     if (!current) return;
-    const { node, parentId } = current;
+    const { node, parentId, target } = current;
     if (action === "rename") startRename(node.id);
     else if (action === "addChild") await addNode(node.id, "append");
     else if (action === "addBelow") await addNode(node.id, "insert_after", parentId);
     else if (action === "center") focus(node.id);
+    // 移動・アーカイブ・削除・切り取り・コピー・貼り付けは、一覧と同じ確認・ダイアログで。
+    else if (listTree?.runNodeAction(action, target)) return;
+    // 一覧が無いとき（部品だけで描いたとき）は、ここで行う。
+    else if (action === "deleteTask") await application.archiveWithNotice([node.id]);
+    else if (action === "permanentDeleteTask") confirmDelete = node;
     else if (action === "setToday") await application.setToday([node.id], true);
     else if (action === "unsetToday") await application.setToday([node.id], false);
     else if (action === "addToKnowledge") await application.addToKnowledge([node.id]);
-    else if (action === "attachmentsFolder")
+    else if (action === "openWindow") application.openDetail(node.id, node.name, target.path);
+    else if (action === "openAttachmentsFolder")
       await Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
         showNotice(userErrorMessage(error))
       );
@@ -705,8 +853,6 @@
         { childId: node.id, removeParentId: parentId },
         `「${node.name}」を「${nameOf(parentId)}」から外しました`
       );
-    else if (action === "archive") await application.archiveWithNotice([node.id]);
-    else if (action === "delete") confirmDelete = node;
   }
   /**
    * ノードを足して、そのまま名前を入れる。`insert_after` は表示している親の下で、
@@ -962,7 +1108,7 @@
       // 見せたいノードは、木をふつうに置いたあとで視野に入っていなければ真ん中へ。
       // いきなりそのノードを真ん中にすると、木全体が収まるときでも中心が端で切れた。
       if (shown) {
-        if (!inView(shown)) centerOn(shown);
+        revealWithParent(shown);
         flash(shown);
       }
     });
@@ -1103,7 +1249,8 @@
   <div
     class="Node"
     class:Top={node.depth === 1}
-    class:Selected={$table_selected_id === node.id}
+    class:Selected={$table_selected_id === node.id ||
+      ($selected_ids.size > 1 && $selected_ids.has(node.id))}
     class:Unmatched={!node.matched}
     class:NoMatch={!node.matched && node.matchCount === 0}
     class:DropTarget={connect?.targetId === node.id}
@@ -1137,12 +1284,18 @@
         title={[
           node.name,
           node.status ? statusLabel(node.status) : "",
+          placeNote(node),
           "押すと開く・ダブルクリックで中心に",
         ]
           .filter(Boolean)
           .join("\n")}
-        onclick={() => open(node.id)}
+        onclick={(event) => {
+          // Ctrl・Shift を押しながらは、一覧・カラムと同じく選択に足す・外す（一括操作の対象）。
+          if (event.ctrlKey || event.metaKey || event.shiftKey) toggleSelection(node.id);
+          else open(node.id);
+        }}
         ondblclick={() => focus(node.id)}
+        onkeydown={(event) => onNodeKey(event, node, parentKey, side)}
         onmousedown={(event) => {
           // 中ボタンの自動スクロールに入らないようにする。
           if (event.button === 1) event.preventDefault();
@@ -1155,16 +1308,15 @@
         }}
       >
         <span class="StatusDot" aria-hidden="true"></span>
+        <!-- 置き場所の印（多親・Inbox・ナレッジ）は一覧の行と同じ部品・同じ位置。 -->
+        <PlaceMark {...placeMarkOf(node)} decorative />
         <span class="NameText">{node.name}</span>
       </button>
     {/if}
     {@render menuButton(node, parentKey)}
-    {#if node.parentCount > 1}
-      <span class="Badge" title={`親が ${node.parentCount} つあります`}>親 {node.parentCount}</span>
-    {/if}
     {#if application.isInbox?.(node.id) && $inbox_count}
-      <!-- 件数はヘッダーの Inbox と同じ（マップで終わったものを隠していても、すべて数える）。 -->
-      <span class="Badge Warn" title={`未仕分け ${$inbox_count} 件`}>未仕分け {$inbox_count}</span>
+      <!-- 件数はヘッダーの Inbox・カラムと同じ（マップで終わったものを隠していても、すべて数える）。 -->
+      <span class="Badge" title={`未仕分け ${$inbox_count} 件`}>{$inbox_count}</span>
     {/if}
     {#if node.staleDays}
       <span class="Badge Warn" title={`${node.staleDays} 日止まっています`}>{node.staleDays}日</span
@@ -1260,7 +1412,7 @@
   <div class="MapBar">
     <!-- 文字で絞る。一覧と同じ欄で、同じ絞り込みを書く（「すべて／タグ」「本文」も同じ）。 -->
     <div class="TextFilter">
-      <SearchBox label="マップを絞る" ariaLabel="マップを絞る" />
+      <SearchBox label="絞り込む" ariaLabel="マップを絞る" />
     </div>
     <!-- 凡例がそのまま、状態で絞るボタン。押すとその区分の状態で絞る（一覧のステータスの
          絞り込みと同じもの）。色の点だけにして、名前はツールチップとヘルプに置く。 -->
@@ -1527,6 +1679,7 @@
                     class="NodeName"
                     title={tree.name}
                     onclick={() => open(tree.id)}
+                    onkeydown={(event) => onNodeKey(event, tree, null, undefined)}
                   >
                     <span class="NameText">{tree.name}</span>
                   </button>
