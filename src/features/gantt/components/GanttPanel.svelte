@@ -14,7 +14,7 @@
   let dragState = $state();
   // 離したあと、保存の結果が返るまで、動かした先の日付で描いておく（でないと
   // 結果が届くまでの間、バーが一度元の位置へ戻ってから跳ぶ）。保存に失敗したら戻す。
-  let settling = $state();
+  let settling = $state.raw();
   let rootFontSizePx = $state(16);
   // 画面は日本語だけなので、曜日や月の表記も日本語に揃える。OS の言語に
   // 従うと、英語の OS では見出しだけ「Sat」「Oct 2026」になっていた。
@@ -661,8 +661,9 @@
 
     let saving;
     if (dragState?.mode === "create") {
+      // 新しく範囲を作るときは、もとに戻るバーがないので、離したら下書きを消すだけ。
       const range = getRangeGeometry(dragState.anchorTs, dragState.currentTs);
-      saving = commitTaskDates(dragState.id, {
+      commitTaskDates(dragState.id, {
         "start date": formatDate(range.start),
         "due date": formatDate(range.end),
       });
@@ -983,7 +984,7 @@
             todayTs,
             timelineStart
           )}
-          {@const preview = getCreatePreview(row, dragState ?? settling, remPerDay, timelineStart)}
+          {@const preview = getCreatePreview(row, dragState, remPerDay, timelineStart)}
           <div
             class="GanttRow"
             data-row-id={row.id}
