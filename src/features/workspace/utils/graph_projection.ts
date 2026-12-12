@@ -103,24 +103,3 @@ export function projectGraphTree(
   }
   return rows;
 }
-
-export function projectFinderRows(
-  graph: WorkspaceGraph,
-  parentId: string,
-  ancestorPath: string[] = []
-): GraphProjectionRow[] {
-  const childrenIndex = buildChildrenIndex(graph);
-  return childrenOf(childrenIndex, parentId).map((node, index) => {
-    const cycleReference = ancestorPath.includes(node.id);
-    return {
-      occurrenceId: [...ancestorPath, parentId, node.id].join("/"),
-      nodeId: node.id,
-      parentId,
-      depth: ancestorPath.length + 1,
-      order: index,
-      node,
-      cycleReference,
-      expandable: !cycleReference && childrenOf(childrenIndex, node.id).length > 0,
-    };
-  });
-}

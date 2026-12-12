@@ -2,9 +2,10 @@ import { writable } from "svelte/store";
 import * as platform from "@lib/ipc/platform";
 
 /**
- * 一覧のペインに出すもの: `tree`（一覧・既定）か `map`（俯瞰マップ）。アプリの設定に覚える。
+ * 一覧のペインに出すもの: `tree`（一覧・既定）、`map`（俯瞰マップ）、`columns`（カラム表示。
+ * Finder のように列でたどる）。アプリの設定に覚える。
  */
-export type ListView = "tree" | "map";
+export type ListView = "tree" | "map" | "columns";
 const KEY = "list.view";
 
 function createListViewStore() {
@@ -20,7 +21,7 @@ function createListViewStore() {
       if (loaded) return;
       loaded = true;
       void platform.getMetaData(KEY).then((value) => {
-        if (value === "tree" || value === "map") set(value);
+        if (value === "tree" || value === "map" || value === "columns") set(value);
       });
     },
   };

@@ -3,6 +3,8 @@
   import { SELECTABLE_STATUS_VALUES, statusOptionLabel } from "@lib/utils/status_labels";
   import { fly } from "svelte/transition";
   import IconButton from "@lib/primitives/IconButton.svelte";
+  import { portalWhen } from "@lib/actions/portal_when";
+  import { list_view } from "@features/overview/stores/list_view";
 
   /**
    * @typedef {Object} Props
@@ -37,8 +39,15 @@
    */
   let barEl = $state();
   let barPlacement = $state("");
+  // カラム表示のあいだは一覧のツリーが隠れているので、バーを外へ出してカラム表示の下に浮かべる。
+  let columnsShown = $derived($list_view === "columns");
+  /** バーを浮かべる基準の領域（いま見えている一覧）。 */
+  function listArea() {
+    if (columnsShown) return document.querySelector(".ColumnView");
+    return barEl?.closest?.(".TreeAndGantt");
+  }
   function placeBar() {
-    const areaEl = barEl?.closest?.(".TreeAndGantt");
+    const areaEl = listArea();
     const area = areaEl?.getBoundingClientRect?.();
     if (!area || !area.width) {
       barPlacement = "";
@@ -46,15 +55,17 @@
     }
     // 一覧の下端の「完了・キャンセル N 件を非表示」の帯には重ねない（その上に浮かべる）。
     // 重ねると「表示する」が押せず、隠していることにも気づけなかった。
-    const footer = areaEl.querySelector?.(".SettledFooter")?.getBoundingClientRect?.();
+    // カラム表示では下の道の帯（.PathBar）にも重ねない。
+    const footer = areaEl.querySelector?.(".SettledFooter, .PathBar")?.getBoundingClientRect?.();
     const floor = footer?.height ? footer.top : Math.min(area.bottom, window.innerHeight);
     const bottom = Math.max(0, window.innerHeight - floor) + 8;
     barPlacement = `left: ${area.left + area.width / 2}px; max-width: ${Math.max(0, area.width - 16)}px; bottom: ${bottom}px;`;
   }
   $effect(() => {
     if (!barEl) return;
+    void columnsShown;
     placeBar();
-    const area = barEl.closest(".TreeAndGantt");
+    const area = listArea();
     const observer =
       typeof ResizeObserver === "function" && area ? new ResizeObserver(placeBar) : null;
     observer?.observe(area);
@@ -266,6 +277,7 @@
 {#if count > 1}
   <div
     bind:this={barEl}
+    use:portalWhen={columnsShown}
     style={barPlacement}
     class="BulkBar"
     role="toolbar"

@@ -340,14 +340,12 @@ test("the list can dim instead of hide, the path to the selected row is drawn, a
     await activeFilters(page).getByRole("radio", { name: "隠す" }).click();
     await expect(row(page, "root/work/spec")).toHaveCount(0);
 
-    // マップに切り替えても同じ絞り込みが効いていて、帯から外せる（マップの既定は薄くする）。
+    // マップに切り替えても同じ絞り込みが効いていて、帯から外せる。「隠す／薄くする」も
+    // 一覧と同じ 1 つなので、一覧で選んだ「隠す」のまま。
     await page.getByRole("radio", { name: "マップ" }).click();
     const map = page.getByRole("region", { name: "マップ" });
     await expect(map.getByRole("status").filter({ hasText: "絞り込み中" })).toContainText("Groc");
-    await expect(map.getByRole("radio", { name: "薄くする" })).toHaveAttribute(
-      "aria-checked",
-      "true"
-    );
+    await expect(map.getByRole("radio", { name: "隠す" })).toHaveAttribute("aria-checked", "true");
     await map.getByRole("button", { name: "完了", exact: true }).click();
     await expect(map.getByRole("status").filter({ hasText: "絞り込み中" })).toContainText("完了");
     await map.getByRole("button", { name: "すべてクリア" }).click();

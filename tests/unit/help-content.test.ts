@@ -20,7 +20,7 @@ describe("ヘルプの中身", () => {
   });
 
   it("「?」を置くペインには要点がある", () => {
-    for (const id of ["map", "daily", "capture"] as const)
+    for (const id of ["map", "columns", "daily", "capture"] as const)
       expect(briefItems(id).length).toBeGreaterThan(0);
     expect(() => helpSection("missing" as never)).toThrow();
   });

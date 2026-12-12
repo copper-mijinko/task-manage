@@ -39,7 +39,7 @@ describe("OverviewMap", () => {
     // 中心の道はアプリ全体で持つので、テストごとに戻す。
     map_trail.set({ scope: undefined, trail: [] });
     map_layout.set("both");
-    // 絞り込みは一覧と共有の 1 つ（テストごとに外す）。マップの既定は「薄くする」。
+    // 絞り込みと「隠す／薄くする」は一覧と共有の 1 つ（テストごとに外す）。ここでは「薄くする」で見る。
     filter.set({});
     map_filter_mode.set("dim");
   });

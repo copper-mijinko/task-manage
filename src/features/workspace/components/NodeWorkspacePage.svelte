@@ -1,5 +1,5 @@
 <!--
-  グラフ / ツリー / ファインダー / ガントを切り替えるページ。
+  グラフ / ツリー / ガントを切り替えるページ。
 
   いまはどこからも import されていない。App.svelte が読み込むのは
   WorkspaceTreeGridPage で、以前はその受け皿の変数名が
@@ -23,7 +23,6 @@
   import { workspace_graph_store, workspace_graph } from "@features/workspace/stores/graph";
   import WorkspaceGraphView from "./WorkspaceGraphView.svelte";
   import WorkspaceTreeView from "./WorkspaceTreeView.svelte";
-  import WorkspaceFinderView from "./WorkspaceFinderView.svelte";
   import WorkspaceNodeInspector from "./WorkspaceNodeInspector.svelte";
   import NodeGanttPanel from "@features/gantt/components/NodeGanttPanel.svelte";
   let view = $state("graph"),
@@ -177,7 +176,7 @@
       <p>一つのノードを複数の見方で整理します。</p>
     </div>
     <nav aria-label="表示形式">
-      {#each [["graph", "グラフ"], ["tree", "ツリー"], ["finder", "ファインダー"], ["gantt", "ガント"]] as tab}<button
+      {#each [["graph", "グラフ"], ["tree", "ツリー"], ["gantt", "ガント"]] as tab}<button
           class:active={view === tab[0]}
           aria-pressed={view === tab[0]}
           onclick={() => (view = tab[0])}>{tab[1]}</button
@@ -210,14 +209,6 @@
               if (e.cycleReference) view = "graph";
               select(e);
             }}
-          />
-        {:else if view === "finder"}<WorkspaceFinderView
-            graph={displayGraph}
-            {showArchived}
-            {selectedOccurrenceId}
-            persistenceKey={workspacePath}
-            onselect={(e) => select(e)}
-            onshowgraph={() => (view = "graph")}
           />
         {:else}<NodeGanttPanel
             nodes={graph.nodes}
