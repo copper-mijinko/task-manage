@@ -73,7 +73,7 @@ npm run test:component
 xvfb-run -a npm run test:e2e
 ```
 
-E2E では Electron を xvfb 上で起動します。失敗時は `playwright-report` と `test-results` が artifact としてアップロードされます。
+E2E では Electron を xvfb 上で起動します（ワーカーごとに別の Xvfb を使います。詳しくは `docs/testing.md`）。失敗時は `playwright-report` と `test-results` が artifact としてアップロードされます。
 
 ## Release
 

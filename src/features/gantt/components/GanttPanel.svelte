@@ -12,6 +12,9 @@
   let bodyEl = $state();
   let headerScrollLeft = $state(0);
   let dragState = $state();
+  // 離したあと、保存の結果が返るまで、動かした先の日付で描いておく（でないと
+  // 結果が届くまでの間、バーが一度元の位置へ戻ってから跳ぶ）。保存に失敗したら戻す。
+  let settling = $state.raw();
   let rootFontSizePx = $state(16);
   // 画面は日本語だけなので、曜日や月の表記も日本語に揃える。OS の言語に
   // 従うと、英語の OS では見出しだけ「Sat」「Oct 2026」になっていた。
@@ -656,14 +659,23 @@
     const scrollLeft = bodyEl?.scrollLeft ?? dragState?.scrollLeft ?? 0;
     const scrollTop = bodyEl?.scrollTop ?? dragState?.scrollTop ?? 0;
 
+    let saving;
     if (dragState?.mode === "create") {
+      // 新しく範囲を作るときは、もとに戻るバーがないので、離したら下書きを消すだけ。
       const range = getRangeGeometry(dragState.anchorTs, dragState.currentTs);
       commitTaskDates(dragState.id, {
         "start date": formatDate(range.start),
         "due date": formatDate(range.end),
       });
     } else if (dragState) {
-      commitTaskDates(dragState.id, getDragPatch());
+      saving = commitTaskDates(dragState.id, getDragPatch());
+    }
+    if (saving) {
+      const pending = { ...dragState };
+      settling = pending;
+      void Promise.resolve(saving).finally(() => {
+        if (settling === pending) settling = undefined;
+      });
     }
 
     dragState = undefined;
@@ -964,7 +976,14 @@
           ></div>
         {:else}
           {@const row = rows[item.index]}
-          {@const bar = getBarStyle(row, dragState, remPerDay, todayRem, todayTs, timelineStart)}
+          {@const bar = getBarStyle(
+            row,
+            dragState ?? settling,
+            remPerDay,
+            todayRem,
+            todayTs,
+            timelineStart
+          )}
           {@const preview = getCreatePreview(row, dragState, remPerDay, timelineStart)}
           <div
             class="GanttRow"
