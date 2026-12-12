@@ -5,6 +5,7 @@
     buildColumns,
     columnLayout,
     columnScrollLeft,
+    collectMatches,
     parentPathOf,
     resolvePath,
   } from "@features/overview/utils/columns";
@@ -13,7 +14,8 @@
     COLUMN_WIDTH_MIN,
     COLUMN_WIDTH_MAX,
   } from "@features/overview/stores/column_widths";
-  import { table_selected_id } from "@stores";
+  import { filter, table_selected_id } from "@stores";
+  import { evaluateFilter, hasActiveFilter } from "@features/tasks/utils/tree_control";
   import {
     active_row_path,
     pending_rename_id,
@@ -133,6 +135,59 @@
     for (const [index, column] of columns.entries()) {
       const item = column.items.find((entry) => entry.path === path);
       if (item) return choose(index, item);
+    }
+  }
+
+  // ── 絞り込みの一致の一覧 ──
+  // ツリーとマップは、絞り込むと合うものが一度に見える。カラムは選んだ道の上しか
+  // 見えないので、絞っているあいだは合うノードを場所つきで並べる（Finder の検索と同じ）。
+  // 「列で見る」で、同じ絞り込みのまま列に戻せる。
+  let filtering = $derived(hasActiveFilter($filter));
+  let matches = $derived(
+    filtering
+      ? collectMatches(root, (node) => evaluateFilter(node.data, node.id, $filter, []).all)
+      : []
+  );
+  let browseColumns = $state(false);
+  // 絞り込みを外したら、次に絞ったときはまた一致の一覧から。
+  $effect.pre(() => {
+    if (!filtering) browseColumns = false;
+  });
+  let showResults = $derived(filtering && !browseColumns);
+  let resultList = $state();
+  const placeOf = (match) => match.ancestors.map(nameOf).join(" › ") || nameOf(root);
+
+  function chooseMatch(match, { focus = true } = {}) {
+    selectOnly(match.node.id, match.path);
+    active_row_path.set(match.path);
+    openInList(match.path);
+    navigation_history.pushSelection();
+    if (focus) void focusResult(match.path);
+  }
+  /** 一致を列で開く（その場所まで列をたどる）。 */
+  async function openMatch(match) {
+    chooseMatch(match, { focus: false });
+    browseColumns = true;
+    await focusPath(match.path);
+  }
+  async function focusResult(path) {
+    await tick();
+    resultList?.querySelector(`[data-path="${CSS.escape(path)}"]`)?.focus({ preventScroll: true });
+    resultList
+      ?.querySelector(`[data-path="${CSS.escape(path)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+  function onResultKeydown(event, index, match) {
+    if (event.isComposing) return;
+    const last = matches.length - 1;
+    const step = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: last }[event.key];
+    if (step !== undefined) {
+      event.preventDefault();
+      const next = matches[Math.max(0, Math.min(last, step))];
+      if (next) chooseMatch(next);
+    } else if (event.key === "Enter" || event.key === "ArrowRight") {
+      event.preventDefault();
+      void openMatch(match);
     }
   }
 
@@ -430,152 +485,209 @@
   {#if !root}
     <p class="Empty">表示できるノードがありません</p>
   {:else}
-    <div class="Columns" bind:this={viewport} bind:clientWidth={viewportWidth}>
-      {#each columns as column, columnIndex (column.parentPath)}
-        {@const width = shownWidths[columnIndex]}
-        {#if layout.merged && columnIndex < layout.merged - 1}
-          <!-- 「…」の帯にまとめた列は描かない。 -->
-        {:else if layout.merged && columnIndex === layout.merged - 1}
-          {@const names = mergedSteps.map((step) => nameOf(step.node)).join(" › ")}
-          <!-- 並びきらない古い親の帯は 1 本にまとめる。押すと、まとめた中のいちばん近い親に戻る。 -->
-          <button
-            type="button"
-            class="Column Collapsed Merged"
-            style:width={`${width}px`}
-            title={`${names}（${mergedSteps.length} 階層）`}
-            aria-label={`まとめて畳んだ ${mergedSteps.length} 階層: ${names}。「${nameOf(mergedSteps.at(-1)?.node)}」に戻る`}
-            data-column-index={columnIndex}
-            onclick={() => mergedSteps.length && chooseByPath(mergedSteps.at(-1).path)}
+    {#if filtering}
+      <div class="MatchBar" role="status">
+        <span class="MatchCount">{matches.length} 件が一致</span>
+        <button
+          type="button"
+          class="MatchSwitch"
+          onclick={() => {
+            browseColumns = !browseColumns;
+            if (!browseColumns) void focusResult($active_row_path);
+          }}>{showResults ? "列で見る" : "一致を並べて見る"}</button
+        >
+      </div>
+    {/if}
+    {#if showResults}
+      <div
+        class="ResultList"
+        role="listbox"
+        aria-label="絞り込みに合うノード"
+        tabindex="-1"
+        bind:this={resultList}
+      >
+        {#if matches.length === 0}
+          <p class="ColumnEmpty">合うノードはありません</p>
+        {/if}
+        {#each matches as match, index (match.path)}
+          {@const isCurrent = match.path === current}
+          <div
+            class="Item Result"
+            class:Current={isCurrent}
+            role="option"
+            aria-selected={isCurrent}
+            tabindex={isCurrent || (index === 0 && !matches.some((m) => m.path === current))
+              ? 0
+              : -1}
+            data-path={match.path}
+            data-node-id={match.node.id}
+            data-status={match.node.data.status ?? ""}
+            title={`${nameOf(match.node)}\n${placeOf(match)}\nダブルクリック・Enter で列で開く`}
+            onclick={() => chooseMatch(match)}
+            ondblclick={() => openMatch(match)}
+            onkeydown={(event) => onResultKeydown(event, index, match)}
           >
-            <span class="CollapsedName" aria-hidden="true">…</span>
-            <span class="MergedCount" aria-hidden="true">{mergedSteps.length}</span>
-          </button>
-        {:else if columnIndex < layout.firstShown}
-          {@const step = column.items.find((item) => item.path === column.trailPath)}
-          <!-- 畳んだ親の列: 通ってきた項目の名前を縦に出す。押すとその列まで戻って開く。 -->
-          <button
-            type="button"
-            class="Column Collapsed"
-            style:width={`${width}px`}
-            title={`「${nameOf(step?.node)}」に戻る`}
-            aria-label={`畳んだ列: 「${nameOf(step?.node)}」に戻る`}
-            data-column-index={columnIndex}
-            onclick={() => step && chooseByPath(step.path)}
-          >
-            <span class="CollapsedName">{nameOf(step?.node)}</span>
-          </button>
-        {:else}
-          <div class="Column" style:width={`${width}px`} data-column-index={columnIndex}>
-            <div
-              class="List"
-              role="listbox"
-              tabindex="-1"
-              aria-label={`${nameOf(column.parent)} の中身`}
-              aria-multiselectable="true"
-              onclick={(event) => onColumnBackground(event, columnIndex)}
-              onkeydown={() => {}}
-            >
-              {#if column.items.length === 0}
-                <p class="ColumnEmpty">空です</p>
-              {/if}
-              {#each column.items as item, index (item.path)}
-                {@const isCurrent =
-                  columnIndex === activeColumn &&
-                  (item.path === current || (multi && $selected_ids.has(item.node.id)))}
-                {@const isTrail = !isCurrent && item.path === column.trailPath}
-                {@const dim = dimState(item.node.id)}
-                <div
-                  class="Item"
-                  class:Current={isCurrent}
-                  class:Trail={isTrail}
-                  class:Cycle={item.node.cycleReference}
-                  class:Archived={item.node.archived}
-                  class:DimPath={dim === "path"}
-                  class:DimNone={dim === "none"}
-                  role="option"
-                  aria-selected={isCurrent || isTrail}
-                  tabindex={item.path === current ||
-                  (current === root.id && columnIndex === 0 && index === 0)
-                    ? 0
-                    : -1}
-                  data-path={item.path}
-                  data-node-id={item.node.id}
-                  data-status={item.node.data.status ?? ""}
-                  title={[
-                    nameOf(item.node),
-                    item.node.data.status ? statusLabel(item.node.data.status) : "",
-                    item.node.cycleReference ? "循環: 押すと置いてある所へ移る" : "",
-                  ]
-                    .filter(Boolean)
-                    .join("\n")}
-                  onclick={(event) => onItemClick(event, columnIndex, item)}
-                  onkeydown={(event) => onItemKeydown(event, columnIndex, index, item)}
-                  onmousedown={(event) => {
-                    // 中ボタンの自動スクロールに入らないようにする。
-                    if (event.button === 1) event.preventDefault();
-                  }}
-                  onauxclick={(event) => {
-                    // ホイール（中ボタン）を押すと別のウィンドウで開く（一覧の行と同じ）。
-                    if (event.button !== 1) return;
-                    event.preventDefault();
-                    application.openDetail(item.node.id, nameOf(item.node), item.path);
-                  }}
-                >
-                  <span class="StatusDot" aria-hidden="true"></span>
-                  {#if renaming === item.path}
-                    <input
-                      class="Rename"
-                      aria-label="ノード名"
-                      bind:this={renameInput}
-                      bind:value={renameText}
-                      onkeydown={onRenameKeydown}
-                      onclick={(event) => event.stopPropagation()}
-                      onblur={() => finishRename(true)}
-                    />
-                  {:else}
-                    <span class="Name">{nameOf(item.node)}</span>
-                  {/if}
-                  {#if item.node.cycleReference}
-                    <span class="Badge">循環</span>
-                  {:else if parentCount(item.node.id) > 1}
-                    <span class="Badge" title={`親が ${parentCount(item.node.id)} つあります`}
-                      >親 {parentCount(item.node.id)}</span
-                    >
-                  {/if}
-                  {#if application.isInbox?.(item.node.id) && $inbox_count}
-                    <span class="Badge Count">{$inbox_count}</span>
-                  {/if}
-                  {#if item.opens}
-                    <svg class="Chevron" viewBox="0 0 16 16" aria-hidden="true"
-                      ><path d="M6 3.5 10.5 8 6 12.5" /></svg
-                    >
-                  {/if}
-                </div>
-              {/each}
-            </div>
-            <!-- 列の境目: ドラッグで幅、ダブルクリックで中身に合わせる（Alt で全部の列）。
-               キーでも ← → で幅を変えられる。 -->
+            <span class="StatusDot" aria-hidden="true"></span>
+            <span class="ResultText">
+              <span class="Name">{nameOf(match.node)}</span>
+              <span class="Place">{placeOf(match)}</span>
+            </span>
+            {#if parentCount(match.node.id) > 1}
+              <span class="Badge" title={`親が ${parentCount(match.node.id)} つあります`}
+                >親 {parentCount(match.node.id)}</span
+              >
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <div class="Columns" bind:this={viewport} bind:clientWidth={viewportWidth}>
+        {#each columns as column, columnIndex (column.parentPath)}
+          {@const width = shownWidths[columnIndex]}
+          {#if layout.merged && columnIndex < layout.merged - 1}
+            <!-- 「…」の帯にまとめた列は描かない。 -->
+          {:else if layout.merged && columnIndex === layout.merged - 1}
+            {@const names = mergedSteps.map((step) => nameOf(step.node)).join(" › ")}
+            <!-- 並びきらない古い親の帯は 1 本にまとめる。押すと、まとめた中のいちばん近い親に戻る。 -->
             <button
               type="button"
-              class="Resizer"
-              aria-label={`「${nameOf(column.parent)}」の列の幅（${width}px）`}
-              title="ドラッグで幅を変える・ダブルクリックで中身に合わせる（Alt で全部の列）"
-              onpointerdown={(event) => startResize(event, columnIndex)}
-              onpointermove={moveResize}
-              onpointerup={endResize}
-              onpointercancel={endResize}
-              ondblclick={(event) => fitColumns(event, columnIndex)}
-              onkeydown={(event) => onResizeKey(event, columnIndex)}
+              class="Column Collapsed Merged"
+              style:width={`${width}px`}
+              title={`${names}（${mergedSteps.length} 階層）`}
+              aria-label={`まとめて畳んだ ${mergedSteps.length} 階層: ${names}。「${nameOf(mergedSteps.at(-1)?.node)}」に戻る`}
+              data-column-index={columnIndex}
+              onclick={() => mergedSteps.length && chooseByPath(mergedSteps.at(-1).path)}
             >
-              <span class="Grip" aria-hidden="true"></span>
+              <span class="CollapsedName" aria-hidden="true">…</span>
+              <span class="MergedCount" aria-hidden="true">{mergedSteps.length}</span>
             </button>
-          </div>
-        {/if}
-      {/each}
-      <!-- 右の余白: どの列の始まりにも送れるようにする（いちばん右まで送ったところで
+          {:else if columnIndex < layout.firstShown}
+            {@const step = column.items.find((item) => item.path === column.trailPath)}
+            <!-- 畳んだ親の列: 通ってきた項目の名前を縦に出す。押すとその列まで戻って開く。 -->
+            <button
+              type="button"
+              class="Column Collapsed"
+              style:width={`${width}px`}
+              title={`「${nameOf(step?.node)}」に戻る`}
+              aria-label={`畳んだ列: 「${nameOf(step?.node)}」に戻る`}
+              data-column-index={columnIndex}
+              onclick={() => step && chooseByPath(step.path)}
+            >
+              <span class="CollapsedName">{nameOf(step?.node)}</span>
+            </button>
+          {:else}
+            <div class="Column" style:width={`${width}px`} data-column-index={columnIndex}>
+              <div
+                class="List"
+                role="listbox"
+                tabindex="-1"
+                aria-label={`${nameOf(column.parent)} の中身`}
+                aria-multiselectable="true"
+                onclick={(event) => onColumnBackground(event, columnIndex)}
+                onkeydown={() => {}}
+              >
+                {#if column.items.length === 0}
+                  <p class="ColumnEmpty">空です</p>
+                {/if}
+                {#each column.items as item, index (item.path)}
+                  {@const isCurrent =
+                    columnIndex === activeColumn &&
+                    (item.path === current || (multi && $selected_ids.has(item.node.id)))}
+                  {@const isTrail = !isCurrent && item.path === column.trailPath}
+                  {@const dim = dimState(item.node.id)}
+                  <div
+                    class="Item"
+                    class:Current={isCurrent}
+                    class:Trail={isTrail}
+                    class:Cycle={item.node.cycleReference}
+                    class:Archived={item.node.archived}
+                    class:DimPath={dim === "path"}
+                    class:DimNone={dim === "none"}
+                    role="option"
+                    aria-selected={isCurrent || isTrail}
+                    tabindex={item.path === current ||
+                    (current === root.id && columnIndex === 0 && index === 0)
+                      ? 0
+                      : -1}
+                    data-path={item.path}
+                    data-node-id={item.node.id}
+                    data-status={item.node.data.status ?? ""}
+                    title={[
+                      nameOf(item.node),
+                      item.node.data.status ? statusLabel(item.node.data.status) : "",
+                      item.node.cycleReference ? "循環: 押すと置いてある所へ移る" : "",
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
+                    onclick={(event) => onItemClick(event, columnIndex, item)}
+                    onkeydown={(event) => onItemKeydown(event, columnIndex, index, item)}
+                    onmousedown={(event) => {
+                      // 中ボタンの自動スクロールに入らないようにする。
+                      if (event.button === 1) event.preventDefault();
+                    }}
+                    onauxclick={(event) => {
+                      // ホイール（中ボタン）を押すと別のウィンドウで開く（一覧の行と同じ）。
+                      if (event.button !== 1) return;
+                      event.preventDefault();
+                      application.openDetail(item.node.id, nameOf(item.node), item.path);
+                    }}
+                  >
+                    <span class="StatusDot" aria-hidden="true"></span>
+                    {#if renaming === item.path}
+                      <input
+                        class="Rename"
+                        aria-label="ノード名"
+                        bind:this={renameInput}
+                        bind:value={renameText}
+                        onkeydown={onRenameKeydown}
+                        onclick={(event) => event.stopPropagation()}
+                        onblur={() => finishRename(true)}
+                      />
+                    {:else}
+                      <span class="Name">{nameOf(item.node)}</span>
+                    {/if}
+                    {#if item.node.cycleReference}
+                      <span class="Badge">循環</span>
+                    {:else if parentCount(item.node.id) > 1}
+                      <span class="Badge" title={`親が ${parentCount(item.node.id)} つあります`}
+                        >親 {parentCount(item.node.id)}</span
+                      >
+                    {/if}
+                    {#if application.isInbox?.(item.node.id) && $inbox_count}
+                      <span class="Badge Count">{$inbox_count}</span>
+                    {/if}
+                    {#if item.opens}
+                      <svg class="Chevron" viewBox="0 0 16 16" aria-hidden="true"
+                        ><path d="M6 3.5 10.5 8 6 12.5" /></svg
+                      >
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+              <!-- 列の境目: ドラッグで幅、ダブルクリックで中身に合わせる（Alt で全部の列）。
+               キーでも ← → で幅を変えられる。 -->
+              <button
+                type="button"
+                class="Resizer"
+                aria-label={`「${nameOf(column.parent)}」の列の幅（${width}px）`}
+                title="ドラッグで幅を変える・ダブルクリックで中身に合わせる（Alt で全部の列）"
+                onpointerdown={(event) => startResize(event, columnIndex)}
+                onpointermove={moveResize}
+                onpointerup={endResize}
+                onpointercancel={endResize}
+                ondblclick={(event) => fitColumns(event, columnIndex)}
+                onkeydown={(event) => onResizeKey(event, columnIndex)}
+              >
+                <span class="Grip" aria-hidden="true"></span>
+              </button>
+            </div>
+          {/if}
+        {/each}
+        <!-- 右の余白: どの列の始まりにも送れるようにする（いちばん右まで送ったところで
            止まると、左の列が途中で切れて残る）。 -->
-      <div class="Filler" aria-hidden="true" style:width={`${filler}px`}></div>
-    </div>
+        <div class="Filler" aria-hidden="true" style:width={`${filler}px`}></div>
+      </div>
+    {/if}
     <footer class="PathBar">
       <nav
         class="PathTrail"
@@ -594,7 +706,7 @@
           >
         {/each}
       </nav>
-      <span class="Count" role="status">{countLabel}</span>
+      {#if !showResults}<span class="Count" role="status">{countLabel}</span>{/if}
     </footer>
   {/if}
 </section>
@@ -618,6 +730,63 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto hidden;
+  }
+  /* 絞り込みの一致の一覧と、その切り替え。 */
+  .MatchBar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp2);
+    min-height: var(--tap-min);
+    padding: 0 var(--sp2);
+    border-bottom: 1px solid var(--border-subtle, var(--theme-color-Main-dark));
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
+  .MatchCount {
+    flex: 1 1 auto;
+  }
+  .MatchSwitch {
+    padding: 0 var(--sp2);
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: var(--theme-color-Primary-main);
+    font: inherit;
+    cursor: pointer;
+  }
+  .MatchSwitch:hover {
+    background-color: var(--hover-bg);
+  }
+  .MatchSwitch:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .ResultList {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: var(--sp1);
+    overflow: hidden auto;
+    outline: none;
+  }
+  .Item.Result {
+    padding-block: var(--sp1);
+  }
+  .ResultText {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .Place {
+    overflow: hidden;
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .Item.Current .Place {
+    color: inherit;
+    opacity: 0.8;
   }
   .Filler {
     flex: none;

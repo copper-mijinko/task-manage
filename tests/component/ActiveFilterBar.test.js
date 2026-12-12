@@ -79,24 +79,23 @@ describe("ActiveFilterBar body search status", () => {
 });
 
 /**
- * 合わないものを「隠す／薄くする」は帯で切り替える。一覧とマップで別々に覚える
- * （帯に渡した `mode` の側を書き換える）。
+ * 合わないものを「隠す／薄くする」は帯で切り替える。ツリー・カラム・マップで同じ 1 つを
+ * 使う（マップの帯で切り替えると一覧にも効く）。
  */
 describe("ActiveFilterBar hide or dim", () => {
-  test("switches the mode it was given and keeps the other one", async () => {
+  test("one setting serves the list and the map", async () => {
     const { list_filter_mode, map_filter_mode } =
       await import("@features/search/stores/filter_mode");
-    list_filter_mode.set("hide");
-    map_filter_mode.set("dim");
+    expect(map_filter_mode).toBe(list_filter_mode);
+    list_filter_mode.set("dim");
     filter.set({ full_text: ["needle"] });
     render(ActiveFilterBar, { props: { mode: map_filter_mode } });
     const hide = screen.getByRole("radio", { name: "隠す" });
     const dim = screen.getByRole("radio", { name: "薄くする" });
     expect(dim).toHaveAttribute("aria-checked", "true");
     await fireEvent.click(hide);
-    expect(get(map_filter_mode)).toBe("hide");
     expect(get(list_filter_mode)).toBe("hide");
-    expect(platform.setMetaData).toHaveBeenCalledWith("map.filter_mode", "hide");
+    expect(platform.setMetaData).toHaveBeenCalledWith("list.filter_mode", "hide");
     expect(hide).toHaveAttribute("aria-checked", "true");
   });
 });

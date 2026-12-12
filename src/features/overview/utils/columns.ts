@@ -188,3 +188,38 @@ export function columnLayout(
     ],
   };
 }
+
+/** 絞り込みの一致の一覧の 1 件。 */
+export interface ColumnMatch {
+  node: ColumnTreeNode;
+  /** 最初に見つかった場所の経路（一覧の行の経路と同じ）。 */
+  path: string;
+  /** 根の下からこのノードの親までの祖先（場所の表示に使う）。 */
+  ancestors: ColumnTreeNode[];
+}
+
+/**
+ * 木を上から順にたどって、それ自身が条件に合うノードを集める（絞り込みの一致の一覧）。
+ * 同じノードが別の親の下にもあるとき（多親）は最初の場所の 1 件だけにする。根と、
+ * 循環で打ち切った所の先は数えない。
+ */
+export function collectMatches(
+  root: ColumnTreeNode | null | undefined,
+  isMatch: (node: ColumnTreeNode) => boolean
+): ColumnMatch[] {
+  const matches: ColumnMatch[] = [];
+  if (!root) return matches;
+  const seen = new Set<string>();
+  const visit = (parent: ColumnTreeNode, parentPath: string, ancestors: ColumnTreeNode[]) => {
+    for (const node of parent.children) {
+      const path = `${parentPath}/${node.id}`;
+      if (!seen.has(node.id) && isMatch(node)) {
+        seen.add(node.id);
+        matches.push({ node, path, ancestors });
+      }
+      if (!node.cycleReference) visit(node, path, [...ancestors, node]);
+    }
+  };
+  visit(root, root.id, []);
+  return matches;
+}

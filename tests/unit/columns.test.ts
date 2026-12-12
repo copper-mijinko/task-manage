@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildColumns,
+  collectMatches,
   columnScrollLeft,
   columnLayout,
   parentPathOf,
@@ -155,5 +156,34 @@ describe("columnLayout", () => {
 
   it("keeps widths as they are before the pane is measured", () => {
     expect(columnLayout([220, 220, 220, 220], 2, 0).widths).toEqual([28, 220, 220, 220]);
+  });
+});
+
+describe("collectMatches", () => {
+  const tree = node("root", [
+    node("a", [node("a1"), node("x")]),
+    node("b", [node("x", [node("x1")]), node("loop", [], { cycleReference: true })]),
+  ]);
+
+  it("lists the nodes that match in tree order, with where they sit", () => {
+    const matches = collectMatches(tree, (item) => item.id.startsWith("a"));
+    expect(matches.map((match) => match.path)).toEqual(["root/a", "root/a/a1"]);
+    expect(matches[1].ancestors.map((item) => item.id)).toEqual(["a"]);
+  });
+
+  it("keeps only the first place of a node shown under two parents", () => {
+    const matches = collectMatches(tree, (item) => item.id === "x");
+    expect(matches.map((match) => match.path)).toEqual(["root/a/x"]);
+  });
+
+  it("does not count the root and does not walk past a cycle", () => {
+    const seen: string[] = [];
+    collectMatches(tree, (item) => {
+      seen.push(item.id);
+      return false;
+    });
+    expect(seen).not.toContain("root");
+    expect(seen).toContain("loop");
+    expect(collectMatches(null, () => true)).toEqual([]);
   });
 });

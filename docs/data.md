@@ -62,9 +62,11 @@
 - `show_completed_<スコープID>`
   - 完了・キャンセルしたノードを表示するか（既定は隠す。[specification.md](specification.md) § 6.14）
 - `list.view`
-  - 一覧のペインの出し方（`"tree"` 一覧・既定 / `"map"` マップ）
-- `map.filter_mode`
-  - マップを状態で絞ったときの、一致しない枝の出し方（`"hide"` 隠す・既定 / `"dim"` 薄くする）
+  - 一覧のペインの出し方（`"tree"` 一覧・既定 / `"map"` マップ / `"columns"` カラム）
+- `list.filter_mode`
+  - 絞り込んだときの、条件に合わないものの出し方（`"hide"` 隠す・既定 / `"dim"` 薄くする）。ツリー・カラム・マップで共通（以前のマップ専用の `map.filter_mode` は読まない）
+- `columns.widths`
+  - カラム表示の列の幅（`{ base, each }`。`base` は既定の幅、`each` は列ごとに変えた幅）
 - `map.layout`
   - マップの 1 段目の置き方（`"both"` 左右・既定 / `"right"` 右だけ）
 - `daily.grouping`
