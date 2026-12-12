@@ -42,6 +42,56 @@ function locationOf(records: Record<string, LinkRecord>, id: string, rootId?: st
   return names;
 }
 
+interface BaseTarget extends LinkTarget {
+  /** 名前を比べるための形（大文字小文字・前後の空白をそろえたもの）。 */
+  key: string;
+  /** 同じ名前のノードの数（自分も含む）。 */
+  count: number;
+  /** 親が並ぶときに `親/名前` にする、親の名前。 */
+  parentName?: string;
+  parents?: LinkRecord["parents"];
+}
+
+// 候補のうち、どのノードを開いているかに依らない部分（所属・名前の重なり・名前順）は、
+// グラフ 1 つにつき 1 回だけ作る。ノードを選ぶたびに全ノードの所属をたどり直すと、
+// 数千件では選ぶたびに目に見えて待つ。
+const baseCache = new WeakMap<object, Map<string | undefined, BaseTarget[]>>();
+
+function baseTargets(records: Record<string, LinkRecord>, rootId?: string): BaseTarget[] {
+  let byRoot = baseCache.get(records);
+  if (!byRoot) baseCache.set(records, (byRoot = new Map()));
+  const cached = byRoot.get(rootId);
+  if (cached) return cached;
+  const nodes = Object.values(records).filter(
+    (record) => record.id !== rootId && !record.archived && record.name
+  );
+  const counts = new Map<string, number>();
+  for (const record of nodes) {
+    const key = normalize(record.name ?? "");
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const base = nodes
+    .map((record) => {
+      const name = String(record.name);
+      const key = normalize(name);
+      const location = locationOf(records, record.id, rootId);
+      const parentName = location.at(-1);
+      return {
+        id: record.id,
+        name,
+        key,
+        count: counts.get(key) ?? 0,
+        parentName,
+        parents: record.parents,
+        apply: name,
+        path: location.join(" › "),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+  byRoot.set(rootId, base);
+  return base;
+}
+
 /**
  * 候補の一覧。いまのノードの子を先に並べ、そのあとはワークスペースの残り
  * （名前順）。
@@ -51,37 +101,27 @@ export function buildLinkTargets(
   selfId: string | undefined,
   rootId?: string
 ): LinkTarget[] {
-  const nodes = Object.values(records ?? {}).filter(
-    (record) => record.id !== selfId && record.id !== rootId && !record.archived && record.name
-  );
-  const counts = new Map<string, number>();
-  for (const record of nodes) {
-    const key = normalize(record.name ?? "");
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+  if (!records) return [];
+  const base = baseTargets(records, rootId);
+  const self = selfId ? records[selfId] : undefined;
+  // 自分は候補に入れないので、自分と同じ名前のものは 1 つ少なく数える。
+  const selfKey =
+    self && self.id !== rootId && !self.archived && self.name ? normalize(self.name) : undefined;
+  const children: LinkTarget[] = [];
+  const rest: LinkTarget[] = [];
+  for (const target of base) {
+    if (target.id === selfId) continue;
+    const count = target.count - (target.key === selfKey ? 1 : 0);
+    const item = {
+      id: target.id,
+      name: target.name,
+      apply: count > 1 && target.parentName ? `${target.parentName}/${target.name}` : target.name,
+      path: target.path,
+    };
+    const isChild = Boolean(selfId) && Boolean(target.parents?.some((p) => p.id === selfId));
+    (isChild ? children : rest).push(item);
   }
-  const isChild = (record: LinkRecord) =>
-    Boolean(selfId) && Boolean(record.parents?.some((parent) => parent.id === selfId));
-  return nodes
-    .map((record) => {
-      const name = String(record.name);
-      const location = locationOf(records, record.id, rootId);
-      const parentName = location.at(-1);
-      const duplicated = (counts.get(normalize(name)) ?? 0) > 1;
-      return {
-        id: record.id,
-        name,
-        apply: duplicated && parentName ? `${parentName}/${name}` : name,
-        path: location.join(" › "),
-        child: isChild(record),
-      };
-    })
-    .sort(
-      (a, b) =>
-        Number(b.child) - Number(a.child) ||
-        a.name.localeCompare(b.name) ||
-        a.path.localeCompare(b.path)
-    )
-    .map(({ id, name, apply, path }) => ({ id, name, apply, path }));
+  return [...children, ...rest];
 }
 
 /** `[[…]]` の中身（`|` の前）から行き先のノードを決める。見つからなければ `undefined`。 */

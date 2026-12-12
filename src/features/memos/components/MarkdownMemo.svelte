@@ -433,6 +433,9 @@
   }
 
   function preprocessWikiLinks(markdownText: string): string {
+    // リンクの無い本文では、候補（ワークスペース全体のノード）を読まない。読むと、
+    // ノードを選ぶたびに全ノードから候補を作り直すことになる（数千件で目に見えて遅い）。
+    if (!markdownText.includes("[[")) return markdownText;
     const knownTitles = new Set([
       ...memoTitles.map((title) => normalizeMemoTitle(String(title || ""))),
       ...memoLinkOptions.flatMap((option) => [

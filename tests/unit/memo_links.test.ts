@@ -42,6 +42,25 @@ describe("buildLinkTargets", () => {
     expect(byId.workMeeting).toMatchObject({ apply: "Work/Meeting", path: "Work" });
     expect(byId.homeMeeting).toMatchObject({ apply: "Home/Meeting", path: "Home" });
   });
+
+  test("a node with the same name as the open node is not counted as duplicated by it", () => {
+    // 自分は候補に入らないので、Meeting を開いているとき、もう 1 つの Meeting は重ならない。
+    const fromWork = buildLinkTargets(records, "workMeeting", "root");
+    expect(fromWork.find((target) => target.id === "homeMeeting")?.apply).toBe("Meeting");
+    // 同じグラフで別のノードを開けば、また重なる（使い回しても結果は変わらない）。
+    const fromSpec = buildLinkTargets(records, "spec", "root");
+    expect(fromSpec.find((target) => target.id === "homeMeeting")?.apply).toBe("Home/Meeting");
+  });
+
+  test("a changed graph gives fresh candidates", () => {
+    buildLinkTargets(records, "spec", "root");
+    const renamed = { ...records, home: { ...records.home, name: "House" } };
+    const targets = buildLinkTargets(renamed, "spec", "root");
+    expect(targets.find((target) => target.id === "homeMeeting")).toMatchObject({
+      apply: "House/Meeting",
+      path: "House",
+    });
+  });
 });
 
 describe("resolveLinkTarget", () => {
