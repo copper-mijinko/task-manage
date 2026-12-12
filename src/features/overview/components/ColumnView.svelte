@@ -30,6 +30,11 @@
   import { inbox_count } from "@features/inbox/stores/inbox";
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
+  import { userErrorMessage } from "@lib/utils/error_messages";
+  import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
+  import { nodeMenu } from "@features/tasks/utils/node_menu";
+  import { MENU_ICON } from "@features/tasks/utils/menu_icons";
+  import { getTopLevelSelection } from "@features/tasks/utils/tree_control";
 
   /**
    * カラム表示。Mac の Finder のカラム表示と同じ動きに寄せる。
@@ -42,8 +47,22 @@
    * - 列の境目をドラッグして幅を変える。Alt を押しながらだと全部の列。ダブルクリックで中身に
    *   合わせる（Alt を押しながらだと全部の列）
    * - 下の帯に、選んでいるノードまでの道と、列の項目の数を出す
+   * - 右クリック・メニューキーで一覧と同じノードのメニュー。Delete でアーカイブ、Ctrl+C/X/V、
+   *   Ctrl+Enter で子、Ctrl+Shift+N でこの列に足す。選んでいる項目をもう一度押して少し
+   *   待つと名前の変更（Finder と同じ）
+   * - ドラッグで移す（項目の上 1/3 は前、真ん中は中へ、下 1/3 は後ろ。列の何もない所は
+   *   その列の中へ）。運んだまま中身のある項目や畳んだ帯に留まると、その列が開く。
+   *   Ctrl を押しながら落とすと、いまの場所はそのままに、そこにも置く（多親）
+   *
+   * 確認や選ぶダイアログ（落とし方・移動先・アーカイブの範囲・完全削除）は一覧のものを使う
+   * （`tree` = 隠して描いたままの TreeTable に頼む）。
    */
+  /** @type {{ tree?: any }} */
+  let { tree = null } = $props();
   const application = getContext(TREEGRID_APPLICATION);
+  const tree_data = application.tree;
+  const copied = application.copied;
+  const knowledgeStore = application.knowledgeId;
   const filtered = application.filtered;
   const filter_states = application.filter_states;
   const records = application.records;
@@ -145,7 +164,11 @@
   let filtering = $derived(hasActiveFilter($filter));
   let matches = $derived(
     filtering
-      ? collectMatches(root, (node) => evaluateFilter(node.data, node.id, $filter, []).all)
+      ? collectMatches(
+          root,
+          // 列の型は使う所だけを持つが、渡すのは一覧の投影の木そのもの（データは全部ある）。
+          (node) => evaluateFilter(/** @type {any} */ (node.data), node.id, $filter, []).all
+        )
       : []
   );
   let browseColumns = $state(false);
@@ -206,8 +229,36 @@
     }
   }
 
+  // ── 押して少し待つと名前の変更（Finder と同じ） ──
+  // 選んでいる項目（フォーカスもそこ）をもう一度押したときだけ。ダブルクリック・キー・
+  // ドラッグ・ほかを押したらやめる。
+  const RENAME_DELAY_MS = 700;
+  let renameArmed = null;
+  let renameTimer = null;
+  function cancelArmedRename() {
+    clearTimeout(renameTimer);
+    renameTimer = null;
+    renameArmed = null;
+  }
+  function onItemPointerDown(event, item) {
+    cancelArmedRename();
+    if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)
+      return;
+    if (item.path === current && !multi && document.activeElement === event.currentTarget)
+      renameArmed = item.path;
+  }
+
   function onItemClick(event, columnIndex, item) {
     if (renaming === item.path) return;
+    if (renameArmed === item.path) {
+      clearTimeout(renameTimer);
+      renameTimer = setTimeout(() => {
+        renameTimer = null;
+        if (renameArmed === item.path && current === item.path) startRename(item);
+        renameArmed = null;
+      }, RENAME_DELAY_MS);
+      return;
+    }
     if (item.node.cycleReference) {
       // 循環で打ち切った項目: 実際に置いてある所へ移る（中身はそこで見る）。
       void application.navigateToNode(item.node.id).then((outcome) => {
@@ -236,6 +287,8 @@
 
   function onItemKeydown(event, columnIndex, index, item) {
     if (renaming) return;
+    cancelArmedRename();
+    if (handleCommandKey(event, columnIndex, item)) return;
     const column = columns[columnIndex];
     const items = column.items;
     const ctrl = event.ctrlKey || event.metaKey;
@@ -286,6 +339,387 @@
         selectAll(items.map((entry) => entry.node.id));
         return;
     }
+  }
+
+  /**
+   * 一覧と同じ操作のキー。受け持ったら true。
+   * Delete（Ctrl+Backspace も）でアーカイブ、Ctrl+C/X/V、Ctrl+Enter で子を足す、
+   * Ctrl+Shift+N でこの列に足す（Finder の「新規フォルダ」）、メニューキー・Shift+F10 でメニュー。
+   */
+  function handleCommandKey(event, columnIndex, item) {
+    const ctrl = event.ctrlKey || event.metaKey;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const target = { id: item.node.id, path: item.path };
+    let run = null;
+    if (key === "Delete" || (key === "Backspace" && ctrl)) run = () => tree?.deleteSelection();
+    else if (ctrl && !event.shiftKey && key === "c") run = () => application.copy();
+    else if (ctrl && !event.shiftKey && key === "x") run = () => application.cut();
+    else if (ctrl && !event.shiftKey && key === "v")
+      run = () => tree?.runNodeAction("pasteTask", target);
+    else if (ctrl && key === "Enter") run = () => tree?.runNodeAction("addChild", target);
+    else if (ctrl && event.shiftKey && key === "n")
+      run = () => tree?.runNodeAction("addBelow", target);
+    else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      run = () => openMenu(item, { x: rect.left + 16, y: rect.bottom });
+    }
+    if (!run || item.node.cycleReference) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    run();
+    return true;
+  }
+
+  // ── ノードのメニュー（一覧の行と同じもの。まとまりと順番は node_menu.ts の決まり） ──
+  let menu = $state(null);
+  function menuItemsFor(item) {
+    const id = item.node.id;
+    const record = $records?.[id];
+    const archived = Boolean(item.node.archived || record?.archived);
+    const protectedNode = Boolean(application.isProtected?.(id));
+    const isMulti = $selected_ids.size > 1 && $selected_ids.has(id);
+    const count = isMulti ? `${$selected_ids.size}件 ` : "";
+    const isToday = Boolean(record?.today);
+    const knowledgeId = $knowledgeStore ?? null;
+    const inKnowledge = Boolean(record?.parents?.some((parent) => parent.id === knowledgeId));
+    const knowledgeReason = !knowledgeId
+      ? "ナレッジの置き場所がありません"
+      : id === knowledgeId
+        ? "このノードがナレッジの置き場所です"
+        : inKnowledge
+          ? "すでにナレッジにあります"
+          : isMulti
+            ? "1 行ずつ行います"
+            : "";
+    return nodeMenu({
+      name: [
+        {
+          title: "名前を変更",
+          action: "rename",
+          shortcut: "Enter",
+          disabled: isMulti || archived || protectedNode,
+          icon: MENU_ICON.rename,
+        },
+      ],
+      add: [
+        {
+          title: "下にノードを追加",
+          action: "addBelow",
+          shortcut: "Ctrl+Shift+N",
+          disabled: isMulti || archived,
+          icon: MENU_ICON.addBelow,
+        },
+        {
+          title: "子ノードを追加",
+          action: "addChild",
+          shortcut: "Ctrl+Enter",
+          disabled: isMulti || archived,
+          icon: MENU_ICON.addChild,
+        },
+      ],
+      clipboard: [
+        {
+          title: `${count}切り取り`,
+          action: "cutTask",
+          shortcut: "Ctrl+X",
+          disabled: archived || protectedNode,
+          icon: MENU_ICON.cut,
+        },
+        { title: `${count}コピー`, action: "copyTask", shortcut: "Ctrl+C", icon: MENU_ICON.copy },
+        {
+          title: "子ノードとして貼り付け",
+          action: "pasteTask",
+          shortcut: "Ctrl+V",
+          disabled: archived || $copied.length === 0,
+          icon: MENU_ICON.paste,
+        },
+      ],
+      place: [
+        ...(protectedNode
+          ? []
+          : [
+              {
+                title: `${count}移動…`,
+                action: "moveTo",
+                disabled: archived,
+                icon: MENU_ICON.moveTo,
+              },
+            ]),
+        ...(!isMulti && !protectedNode && (record?.parents?.length ?? 0) > 1
+          ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
+          : []),
+      ],
+      mark: protectedNode
+        ? []
+        : [
+            {
+              title: isToday ? "今日から外す" : "今日に入れる",
+              action: isToday ? "unsetToday" : "setToday",
+              icon: MENU_ICON.today,
+            },
+            {
+              title: "ナレッジにも置く",
+              action: "addToKnowledge",
+              disabled: Boolean(knowledgeReason),
+              disabledReason: knowledgeReason,
+              icon: MENU_ICON.knowledge,
+            },
+          ],
+      open: [
+        {
+          title: "別のウィンドウで開く",
+          action: "openWindow",
+          shortcut: "中クリック",
+          disabled: isMulti,
+          icon: MENU_ICON.openWindow,
+        },
+        {
+          title: "添付のフォルダを開く",
+          action: "openAttachmentsFolder",
+          disabled: isMulti,
+          icon: MENU_ICON.attachmentsFolder,
+        },
+      ],
+      remove: protectedNode
+        ? []
+        : archived
+          ? [
+              { title: `${count}復元`, action: "restoreTask", icon: MENU_ICON.restore },
+              {
+                title: `${count}完全に削除`,
+                action: "permanentDeleteTask",
+                icon: MENU_ICON.trash,
+                danger: true,
+              },
+            ]
+          : [
+              {
+                title: `${count}アーカイブ`,
+                action: "deleteTask",
+                shortcut: "Delete",
+                icon: MENU_ICON.archive,
+                caution: true,
+              },
+              {
+                title: `${count}完全に削除`,
+                action: "permanentDeleteTask",
+                icon: MENU_ICON.trash,
+                danger: true,
+              },
+            ],
+    });
+  }
+  /** 根（1 本目の列の何もない所）のメニュー: 足す・貼り付けるだけ。 */
+  function rootMenuItems() {
+    return nodeMenu({
+      add: [{ title: "ノードを追加", action: "addChild", icon: MENU_ICON.addChild }],
+      clipboard: [
+        {
+          title: "ここに貼り付け",
+          action: "pasteTask",
+          shortcut: "Ctrl+V",
+          disabled: $copied.length === 0,
+          icon: MENU_ICON.paste,
+        },
+      ],
+    });
+  }
+  function openMenu(item, point) {
+    cancelArmedRename();
+    menu = {
+      target: item ? { id: item.node.id, path: item.path } : { id: root.id, path: root.id },
+      item,
+      name: item ? nameOf(item.node) : nameOf(root),
+      items: item ? menuItemsFor(item) : rootMenuItems(),
+      // メニューの幅（約 14rem）が右に収まらなければ左へ開く。
+      position:
+        point.x + 224 > window.innerWidth
+          ? { x: point.x, y: point.y, position: "left" }
+          : { x: point.x, y: point.y, position: "right" },
+    };
+  }
+  function onItemContextMenu(event, columnIndex, item) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (item.node.cycleReference) return;
+    // 複数選んだ中で開いたら、選択はそのままメニューを選んだもの全部に効かせる（一覧と同じ）。
+    if (!$selected_ids.has(item.node.id) || $selected_ids.size <= 1)
+      void choose(columnIndex, item, { focus: false });
+    openMenu(item, { x: event.clientX, y: event.clientY });
+  }
+  /** 列の何もない所の右クリック: その列の親（根なら根）のメニュー。 */
+  function onColumnContextMenu(event, columnIndex) {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    const column = columns[columnIndex];
+    if (!column) return;
+    const parentItem =
+      columnIndex > 0
+        ? columns[columnIndex - 1]?.items.find((entry) => entry.path === column.parentPath)
+        : null;
+    if (parentItem) void choose(columnIndex - 1, parentItem, { focus: false });
+    else void chooseByPath(root.id);
+    openMenu(parentItem ?? null, { x: event.clientX, y: event.clientY });
+  }
+  async function onMenuAction({ action }) {
+    const current = menu;
+    menu = null;
+    if (!current) return;
+    const { target, item } = current;
+    if (action === "rename") {
+      if (item) startRename(item);
+      return;
+    }
+    if (tree?.runNodeAction(action, target)) return;
+    const name = $records?.[target.id]?.name ?? current.name;
+    if (action === "setToday") await application.setToday([target.id], true);
+    else if (action === "unsetToday") await application.setToday([target.id], false);
+    else if (action === "addToKnowledge") await application.addToKnowledge([target.id]);
+    else if (action === "detach") await application.detach(target.id, target.path);
+    else if (action === "openWindow") application.openDetail(target.id, name, target.path);
+    else if (action === "openAttachmentsFolder")
+      await Promise.resolve(application.openAssetFolder(target.id)).catch((error) =>
+        showNotice(userErrorMessage(error))
+      );
+  }
+
+  // ── ドラッグで移す ──
+  const SPRING_DELAY_MS = 700;
+  /** 運んでいるもの: { ids, path }。 */
+  let dragging = $state(null);
+  /** 落とし先の目印: { path, zone: "before" | "into" | "after" }（列の背景は path = 列の親）。 */
+  let dropTarget = $state(null);
+  let springTimer = null;
+  let springPath = null;
+  function cancelSpring() {
+    clearTimeout(springTimer);
+    springTimer = null;
+    springPath = null;
+  }
+  /** 留まったら開く（同じ所に留まっているあいだは数え直さない）。 */
+  function springOpen(path, open) {
+    if (springPath === path) return;
+    cancelSpring();
+    springPath = path;
+    springTimer = setTimeout(() => {
+      springTimer = null;
+      if (dragging) open();
+    }, SPRING_DELAY_MS);
+  }
+  function canDrag(item) {
+    return (
+      !item.node.cycleReference &&
+      !item.node.archived &&
+      !$records?.[item.node.id]?.archived &&
+      !application.isProtected?.(item.node.id)
+    );
+  }
+  function onDragStart(event, item) {
+    cancelArmedRename();
+    if (!canDrag(item)) {
+      event.preventDefault();
+      return;
+    }
+    const whole = $tree_data?.data;
+    const ids =
+      whole && $selected_ids.has(item.node.id) && $selected_ids.size > 1
+        ? getTopLevelSelection(whole, $selected_ids)
+        : [item.node.id];
+    dragging = { ids, path: item.path };
+    // Ctrl で落とすと「そこにも置く」（link）。許す効果に入れておかないと落とせない。
+    event.dataTransfer.effectAllowed = "all";
+    event.dataTransfer.setData(
+      "text/plain",
+      ids.length > 1 ? `${ids.length}件のノード` : nameOf(item.node)
+    );
+  }
+  function onDragEnd() {
+    dragging = null;
+    dropTarget = null;
+    cancelSpring();
+  }
+  // 運んでいる途中で列が開き直す（ばねで開く）と、掴んだ項目が描き直されて消え、その
+  // 項目に dragend が届かない。運び終えるとマウスの移動がまた届くので、そこで片付ける
+  // （運んでいるあいだはマウスの移動は来ない）。
+  function onWindowMouseMove() {
+    if (dragging) onDragEnd();
+  }
+  /** 運んでいるもの（とその中）へは落とせない。 */
+  function dropAllowed(path) {
+    if (!dragging) return false;
+    return !path.split("/").some((id) => dragging.ids.includes(id));
+  }
+  function onItemDragOver(event, columnIndex, item) {
+    if (!dragging) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const y = event.clientY - rect.top;
+    const ctrl = event.ctrlKey || event.metaKey;
+    // Ctrl（そこにも置く）は中へだけ。中身の列を開ける項目は、真ん中を広めに取る。
+    let zone = "into";
+    if (!ctrl && y < rect.height / 3) zone = "before";
+    else if (!ctrl && y > (rect.height * 2) / 3) zone = "after";
+    const targetPath = zone === "into" ? item.path : parentPathOf(item.path);
+    if (item.node.cycleReference || !targetPath || !dropAllowed(targetPath)) {
+      dropTarget = null;
+      cancelSpring();
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = ctrl ? "link" : "move";
+    dropTarget = { path: item.path, zone };
+    if (zone === "into" && item.opens && item.path !== current)
+      springOpen(item.path, () => choose(columnIndex, item, { focus: false }));
+    else cancelSpring();
+  }
+  function onColumnDragOver(event, columnIndex) {
+    if (!dragging || event.target !== event.currentTarget) return;
+    const column = columns[columnIndex];
+    if (!column || !dropAllowed(column.parentPath)) {
+      dropTarget = null;
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = event.ctrlKey || event.metaKey ? "link" : "move";
+    dropTarget = { path: column.parentPath, zone: "into", background: true };
+    cancelSpring();
+  }
+  function onStripDragOver(event, path) {
+    if (!dragging || !path) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
+    dropTarget = null;
+    springOpen(`strip:${path}`, () => chooseByPath(path));
+  }
+  function onDragLeave(event) {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    dropTarget = null;
+  }
+  async function onDrop(event) {
+    const drop = dropTarget;
+    const carried = dragging;
+    onDragEnd();
+    if (!drop || !carried) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const targetPath = drop.path;
+    const targetId = targetPath.split("/").at(-1);
+    if (event.ctrlKey || event.metaKey) {
+      // いまの場所はそのままに、そこにも置く（多親）。中へだけ。
+      await application.placeMany(
+        carried.ids.map((id) => ({ id })),
+        drop.zone === "into" ? targetId : parentPathOf(targetPath).split("/").at(-1),
+        "link"
+      );
+      return;
+    }
+    // 一覧と同じく「移動／子孫もコピー」を選んでもらう。
+    tree?.requestDrop({
+      draggedIds: [...carried.ids],
+      draggedPath: carried.path,
+      targetId,
+      targetPath,
+      mode: drop.zone === "before" ? "insert" : drop.zone === "after" ? "insert_after" : "append",
+    });
   }
 
   // ── 名前の変更（Enter・F2。足したノードはそのまま名前を入れる） ──
@@ -481,6 +915,8 @@
   });
 </script>
 
+<svelte:window onmousemove={onWindowMouseMove} />
+
 <section class="ColumnView" aria-label="カラム表示">
   {#if !root}
     <p class="Empty">表示できるノードがありません</p>
@@ -557,6 +993,7 @@
               aria-label={`まとめて畳んだ ${mergedSteps.length} 階層: ${names}。「${nameOf(mergedSteps.at(-1)?.node)}」に戻る`}
               data-column-index={columnIndex}
               onclick={() => mergedSteps.length && chooseByPath(mergedSteps.at(-1).path)}
+              ondragover={(event) => onStripDragOver(event, mergedSteps.at(-1)?.path)}
             >
               <span class="CollapsedName" aria-hidden="true">…</span>
               <span class="MergedCount" aria-hidden="true">{mergedSteps.length}</span>
@@ -572,6 +1009,7 @@
               aria-label={`畳んだ列: 「${nameOf(step?.node)}」に戻る`}
               data-column-index={columnIndex}
               onclick={() => step && chooseByPath(step.path)}
+              ondragover={(event) => onStripDragOver(event, step?.path)}
             >
               <span class="CollapsedName">{nameOf(step?.node)}</span>
             </button>
@@ -583,7 +1021,12 @@
                 tabindex="-1"
                 aria-label={`${nameOf(column.parent)} の中身`}
                 aria-multiselectable="true"
+                class:DropInto={dropTarget?.background && dropTarget.path === column.parentPath}
                 onclick={(event) => onColumnBackground(event, columnIndex)}
+                oncontextmenu={(event) => onColumnContextMenu(event, columnIndex)}
+                ondragover={(event) => onColumnDragOver(event, columnIndex)}
+                ondragleave={onDragLeave}
+                ondrop={onDrop}
                 onkeydown={() => {}}
               >
                 {#if column.items.length === 0}
@@ -619,7 +1062,24 @@
                     ]
                       .filter(Boolean)
                       .join("\n")}
+                    class:Dragging={dragging?.ids.includes(item.node.id) &&
+                      dragging.path.split("/").at(-2) === column.parent.id}
+                    class:DropBefore={dropTarget?.path === item.path &&
+                      dropTarget.zone === "before"}
+                    class:DropInto={dropTarget?.path === item.path &&
+                      dropTarget.zone === "into" &&
+                      !dropTarget.background}
+                    class:DropAfter={dropTarget?.path === item.path && dropTarget.zone === "after"}
+                    draggable={canDrag(item) && renaming !== item.path ? "true" : "false"}
+                    onpointerdown={(event) => onItemPointerDown(event, item)}
                     onclick={(event) => onItemClick(event, columnIndex, item)}
+                    ondblclick={cancelArmedRename}
+                    oncontextmenu={(event) => onItemContextMenu(event, columnIndex, item)}
+                    ondragstart={(event) => onDragStart(event, item)}
+                    ondragend={onDragEnd}
+                    ondragover={(event) => onItemDragOver(event, columnIndex, item)}
+                    ondragleave={onDragLeave}
+                    ondrop={onDrop}
                     onkeydown={(event) => onItemKeydown(event, columnIndex, index, item)}
                     onmousedown={(event) => {
                       // 中ボタンの自動スクロールに入らないようにする。
@@ -709,6 +1169,14 @@
       {#if !showResults}<span class="Count" role="status">{countLabel}</span>{/if}
     </footer>
   {/if}
+  <TaskMenu
+    menuItems={menu?.items ?? []}
+    position={menu?.position}
+    show={Boolean(menu)}
+    taskText={menu?.name ?? ""}
+    onaction={onMenuAction}
+    onclose={() => (menu = null)}
+  />
 </section>
 
 <style>
@@ -838,6 +1306,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     writing-mode: vertical-rl;
+  }
+  /* 運んでいるあいだの目印。前・後ろは線、中へは枠。 */
+  .Item.Dragging {
+    opacity: 0.5;
+  }
+  .Item.DropInto,
+  .List.DropInto {
+    outline: 2px solid var(--theme-color-Primary-main);
+    outline-offset: -2px;
+  }
+  .Item.DropBefore {
+    box-shadow: inset 0 2px 0 var(--theme-color-Primary-main);
+  }
+  .Item.DropAfter {
+    box-shadow: inset 0 -2px 0 var(--theme-color-Primary-main);
   }
   .List {
     flex: 1 1 auto;
@@ -1026,8 +1509,8 @@
     white-space: nowrap;
   }
   .PathTrail.Clipped {
-    /* マスクは不透明度だけを見るので、色は何でもよい（色の値の直書きを避けて currentColor）。 */
-    mask-image: linear-gradient(to right, transparent, currentColor 2rem);
+    /* マスクは不透明度だけを見るので、色は何でもよい（色の値の直書きを避けて currentcolor）。 */
+    mask-image: linear-gradient(to right, transparent, currentcolor 2rem);
   }
   .PathStep {
     flex: none;

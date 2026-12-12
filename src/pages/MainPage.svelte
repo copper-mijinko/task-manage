@@ -1020,7 +1020,7 @@
             </div>
             <ActiveFilterBar />
             {#if $list_view === "columns"}
-              <ColumnView />
+              <ColumnView tree={treeComponent} />
             {/if}
             <!-- カラム表示のあいだもツリーは残しておく（ツールバーの操作が選択を共有する）。 -->
             <div class="TreeAndGantt" class:TreeHidden={$list_view === "columns"}>

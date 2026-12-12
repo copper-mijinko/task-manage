@@ -1151,6 +1151,44 @@
     return application.paste(event.id);
   }
 
+  // --- カラム表示から呼ぶ操作 --------------------------------------------------
+  // カラム表示は一覧と同じ操作を、一覧と同じ確認・選ぶダイアログで行う（ツリーは
+  // カラム表示のあいだも描いたまま隠しているので、ここに頼む。ダイアログは body へ
+  // 移して出すので、ツリーが隠れていても見える）。対象の行は、カラム表示が選ぶときに
+  // 一覧でも開いておく（`rowFor` が経路で引けるように）。
+
+  const NODE_ACTIONS = {
+    addBelow: handleAddBelow,
+    addChild: handleAddChild,
+    moveTo: handleMoveTo,
+    deleteTask: requestDelete,
+    restoreTask: requestRestore,
+    permanentDeleteTask: requestPermanentDelete,
+    copyTask: handleCopyTask,
+    cutTask: handleCutTask,
+    pasteTask: handlePasteTask,
+  };
+  /**
+   * 行メニューと同じ操作をする（`action` は行メニューの名前）。
+   * @param {string} action
+   * @param {{ id: string, path?: string }} target
+   * @returns {boolean} この操作を受け持ったか
+   */
+  export function runNodeAction(action, target) {
+    const handler = NODE_ACTIONS[action];
+    if (!handler) return false;
+    void handler(target);
+    return true;
+  }
+  /** ドラッグして落とした（一覧と同じく「移動／子孫もコピー」を選んでもらう）。 */
+  export function requestDrop(drop) {
+    handleReorder(drop);
+  }
+  /** Delete キー: 選んでいるものをアーカイブする（アーカイブ済みは完全削除の確認）。 */
+  export function deleteSelection() {
+    handleBulkDelete();
+  }
+
   // --- Bulk operation handlers ---------------------------------------------
 
   function handleBulkStatus(event) {
