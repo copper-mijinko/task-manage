@@ -49,6 +49,11 @@ function memoryGraph() {
   };
 }
 
+const SNAPSHOT_RESULT = {
+  snapshot: { id: "20261212T000000000Z", at: "2026-12-12T00:00:00.000Z", kind: "auto" },
+  created: true,
+};
+
 let counter = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
 
@@ -642,13 +647,26 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
       delta: { revision: 3 },
       step: { seq: latest.seq },
     }));
+    const snapshot = vi.fn(async () => SNAPSHOT_RESULT);
     const bridge = await startCliBridge({
       dataDirectory: env.TASK_MANAGE_DATA_DIR,
-      application: { execute: vi.fn(), history },
+      application: { execute: vi.fn(), history, snapshot },
     });
     try {
       const result = await tm(["undo", "--actor", "Claude", "--reason", "誤り"]);
-      expect(result.json()).toMatchObject({ mode: "app", history: "undo", revision: 3 });
+      expect(result.json()).toMatchObject({
+        mode: "app",
+        history: "undo",
+        revision: 3,
+        snapshot: { id: SNAPSHOT_RESULT.snapshot.id, created: true },
+      });
+      // 戻す前の姿を、アプリに取ってもらう（アプリの書き込みの列に並ぶ）。
+      expect(snapshot).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        kind: "auto",
+        label: undefined,
+        source: { actor: "Claude", reason: "誤り" },
+      });
       expect(history).toHaveBeenCalledWith({
         workspacePath: workspace,
         direction: "undo",
@@ -662,13 +680,22 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
 
   it("アプリが起動していれば、ファイルに書かずにアプリへ渡す", async () => {
     const execute = vi.fn(async () => ({ delta: { revision: 7 }, selectedNodeIds: [] }));
+    const snapshot = vi.fn(async () => SNAPSHOT_RESULT);
     const bridge = await startCliBridge({
       dataDirectory: env.TASK_MANAGE_DATA_DIR,
-      application: { execute },
+      application: { execute, snapshot },
     });
     try {
       const result = await tm(["add", "請求書", "--actor", "Claude", "--reason", "拾った"]);
-      expect(result.json()).toMatchObject({ mode: "app", revision: 7 });
+      expect(result.json()).toMatchObject({
+        mode: "app",
+        revision: 7,
+        snapshot: { id: SNAPSHOT_RESULT.snapshot.id },
+      });
+      expect(snapshot).toHaveBeenCalledTimes(1);
+      expect(snapshot.mock.invocationCallOrder[0]).toBeLessThan(
+        execute.mock.invocationCallOrder[0]
+      );
       expect(execute).toHaveBeenCalledWith({
         workspacePath: workspace,
         command: { type: "batch", commands: [expect.objectContaining({ type: "create-node" })] },
@@ -682,6 +709,188 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
       expect(refused.code).toBe(EXIT.CONFLICT);
       expect(refused.error().message).toContain("Workspace graph changed");
       expect(reload().nodes.t1.status).toBe("Open");
+    } finally {
+      bridge.close();
+    }
+  });
+});
+
+describe("tm snapshot", () => {
+  let base;
+  let workspace;
+  let env;
+  const tm = async (argv, stdin = "") => {
+    let out = "";
+    let err = "";
+    const code = await run(argv, {
+      env,
+      stdout: (text) => (out += text),
+      stderr: (text) => (err += text),
+      readStdin: () => stdin,
+    });
+    return {
+      code,
+      out: () => out,
+      json: () => JSON.parse(out),
+      error: () => JSON.parse(err).error,
+    };
+  };
+  const reload = () => loadWorkspaceSync(workspace).graph;
+
+  beforeEach(() => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), "task-manage-cli-snapshot-"));
+    workspace = path.join(base, "ws");
+    writeWorkspaceFiles(workspace, NODES.slice(0, 7), { inboxId: "inbox" });
+    fs.mkdirSync(path.join(base, "data"));
+    fs.writeFileSync(
+      path.join(base, "data", "meta.json"),
+      JSON.stringify({ workspaces: [{ path: workspace, label: "W" }], activeWorkspace: workspace })
+    );
+    env = { TASK_MANAGE_DATA_DIR: path.join(base, "data") };
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await workspaceGraph.whenIdle();
+    workspaceGraph.forgetWorkspace(workspace);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it("書く操作の前に自動で取り、その id で操作の前へまるごと戻せる", async () => {
+    const added = await tm(["add", "請求書", "--to", "営業", "--actor", "Claude"]);
+    const { snapshot, results } = added.json();
+    expect(snapshot).toMatchObject({ created: true });
+    expect((await tm(["done", "t1"])).code).toBe(EXIT.OK);
+
+    const list = (await tm(["snapshot"])).json();
+    expect(list).toHaveLength(2);
+    expect(list[1]).toMatchObject({ id: snapshot.id, kind: "auto", actor: "Claude" });
+
+    // 戻すと変わるもの（--dry-run）: 足したノードが消え、完了が戻る。
+    const preview = (await tm(["snapshot", "restore", snapshot.id, "--dry-run"])).json();
+    expect(preview).toMatchObject({ mode: "dry-run", restore: snapshot.id });
+    expect(preview.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: results[0].id, change: "removed" }),
+        expect.objectContaining({ id: "t1", change: "changed", fields: ["status"] }),
+      ])
+    );
+    expect(reload().nodes[results[0].id]).toBeDefined();
+
+    const restored = await tm(["snapshot", "restore", snapshot.id, "--reason", "やり直し"]);
+    expect(restored.code).toBe(EXIT.OK);
+    const output = restored.json();
+    expect(output).toMatchObject({ mode: "direct", restored: snapshot.id });
+    const graph = reload();
+    expect(graph.nodes[results[0].id]).toBeUndefined();
+    expect(graph.nodes.t1.status).toBe("Open");
+    // 戻す前の姿も取ってあり、それに戻せば戻す前に戻る。
+    expect(output.before).toMatchObject({
+      kind: "restore",
+      reason: expect.stringContaining("やり直し"),
+    });
+    expect((await tm(["snapshot", "restore", output.before.id])).code).toBe(EXIT.OK);
+    expect(reload().nodes[results[0].id]).toBeDefined();
+    expect(reload().nodes.t1.status).toBe("Completed");
+  });
+
+  it("create・diff・show・extract", async () => {
+    const created = (await tm(["snapshot", "create", "--label", "整理の前"])).json();
+    expect(created).toMatchObject({
+      mode: "direct",
+      created: true,
+      snapshot: { kind: "manual", label: "整理の前" },
+    });
+    const id = created.snapshot.id;
+    await tm(["set", "t1", "--name", "見積書を送った", "--body", "金額は 12 万円"]);
+    await tm(["move", "t2", "--to", "営業"]);
+
+    // latest はいちばん新しいもの（move の前に自動で取ったもの）。
+    const [newest] = (await tm(["snapshot", "list"])).json();
+    expect(newest.kind).toBe("auto");
+    expect((await tm(["snapshot", "diff", "latest"])).json().from).toBe(newest.id);
+    const diff = (await tm(["snapshot", "diff", id])).json();
+    expect(diff.from).toBe(id);
+    expect(diff.to).toBe("current");
+    const byId = Object.fromEntries(diff.nodes.map((item) => [item.id, item]));
+    expect(byId.t1.fields).toEqual(expect.arrayContaining(["name", "body"]));
+    expect(byId.t2.fields).toContain("parents");
+    // 人が読む形
+    const pretty = (await tm(["snapshot", "diff", id, "--pretty"])).out();
+    expect(pretty).toContain("~ 見積書を送った  t1");
+
+    // その時点のノード（いまの名前で指せる）
+    const shown = (await tm(["snapshot", "show", id, "見積書を送った", "--body"])).json();
+    expect(shown).toMatchObject({
+      snapshot: id,
+      node: { id: "t1", name: "見積書を送る" },
+      body: "",
+    });
+    expect((await tm(["snapshot", "show", id, "t1"])).json().body).toBeUndefined();
+
+    const out = path.join(base, "out");
+    const extracted = (await tm(["snapshot", "extract", id, "t1", "--to", out])).json();
+    expect(extracted.written).toHaveLength(1);
+    expect(fs.readFileSync(extracted.written[0], "utf8")).toContain("見積書を送る");
+    // ワークスペースの中へは書き出さない。
+    const inside = await tm(["snapshot", "extract", id, "t1", "--to", path.join(workspace, "x")]);
+    expect(inside.code).toBe(EXIT.USAGE);
+    expect(fs.existsSync(path.join(workspace, "x"))).toBe(false);
+
+    expect((await tm(["snapshot", "show", "20200101T000000000Z", "t1"])).code).toBe(EXIT.NOT_FOUND);
+    expect((await tm(["snapshot", "show", "bad", "t1"])).code).toBe(EXIT.USAGE);
+    expect((await tm(["snapshot", "frobnicate"])).code).toBe(EXIT.USAGE);
+  });
+
+  it("書く前のスナップショットが取れなければ書かない", async () => {
+    vi.spyOn(workspaceGraph, "snapshotWorkspace").mockRejectedValue(new Error("disk full"));
+    const result = await tm(["done", "t1"]);
+    expect(result.code).toBe(EXIT.ERROR);
+    expect(result.error().message).toContain("スナップショットを取れなかった");
+    expect(reload().nodes.t1.status).toBe("Open");
+    expect(fs.existsSync(path.join(workspace, ".task-manage", "cli.lock"))).toBe(false);
+  });
+
+  it("アプリが起動していれば、取る・戻すをアプリに頼む", async () => {
+    const snapshot = vi.fn(async () => ({
+      ...SNAPSHOT_RESULT,
+      snapshot: { ...SNAPSHOT_RESULT.snapshot, kind: "manual" },
+    }));
+    const restore = vi.fn(async () => ({
+      graph: { revision: 9 },
+      before: { id: "20261212T000000001Z", kind: "restore" },
+      restored: { written: 2, removed: 1 },
+    }));
+    const bridge = await startCliBridge({
+      dataDirectory: env.TASK_MANAGE_DATA_DIR,
+      application: { execute: vi.fn(), snapshot, restore },
+    });
+    try {
+      const created = (
+        await tm(["snapshot", "create", "--label", "前", "--actor", "Claude"])
+      ).json();
+      expect(created).toMatchObject({ mode: "app", created: true });
+      expect(snapshot).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        kind: "manual",
+        label: "前",
+        source: { actor: "Claude", reason: undefined },
+      });
+      const restored = (await tm(["snapshot", "restore", "20261212T000000000Z"])).json();
+      expect(restored).toMatchObject({
+        mode: "app",
+        restored: "20261212T000000000Z",
+        revision: 9,
+        files: { written: 2, removed: 1 },
+      });
+      expect(restore).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        id: "20261212T000000000Z",
+        source: { actor: "CLI", reason: undefined },
+      });
+      // アプリが無いスナップショットだと断れば、見つからない。
+      restore.mockRejectedValueOnce(Object.assign(new Error("ありません"), { code: "NOT_FOUND" }));
+      expect((await tm(["snapshot", "restore", "20261212T000000000Z"])).code).toBe(EXIT.NOT_FOUND);
     } finally {
       bridge.close();
     }

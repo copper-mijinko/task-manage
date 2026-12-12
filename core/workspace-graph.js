@@ -37,6 +37,7 @@ const {
 } = require("./store/writer");
 const { migrateGraphJson, GRAPH_JSON } = require("./store/migrate-graph-json");
 const { extensionFromMimeType, safeFileName, uniqueFileName } = require("./store/files");
+const snapshots = require("./store/snapshot");
 
 const queues = new Map();
 /** 読み込み済みのワークスペース（プロセスの間は持ち続ける）。 */
@@ -110,11 +111,12 @@ function makeDelta(state, before, changedIds, fieldKeys) {
   };
 }
 
-const STORE_GITIGNORE = `# アプリの作業用（元に戻す履歴・削除したノードのごみ箱・変換前の退避）。
+const STORE_GITIGNORE = `# アプリの作業用（元に戻す履歴・削除したノードのごみ箱・変換前の退避・スナップショット）。
 # ワークスペースを git で管理するときは、これらを入れない。
 history/
 trash/
 backup/
+snapshots/
 migration.json
 `;
 
@@ -125,7 +127,22 @@ async function ensureStoreGitignore(workspacePath) {
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await fs.promises.writeFile(file, STORE_GITIGNORE, { flag: "wx" });
   } catch {
-    // すでにある、または書けない。どちらでもそのまま進める。
+    // すでにある、または書けない。前の版が書いたものには、後から増えた行を足す
+    // （利用者が書き足した行はそのまま）。
+    try {
+      const current = await fs.promises.readFile(file, "utf8");
+      const lines = new Set(current.split(/\r?\n/).map((line) => line.trim()));
+      const missing = STORE_GITIGNORE.split("\n").filter(
+        (line) => line && !line.startsWith("#") && !lines.has(line)
+      );
+      if (missing.length)
+        await fs.promises.appendFile(
+          file,
+          `${current.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`
+        );
+    } catch {
+      // 書けない。なくても困らない。
+    }
   }
 }
 
@@ -598,6 +615,51 @@ async function nodeAssetFolder(workspacePath, nodeId, kind = "attachment") {
 }
 
 /** 書き込み待ちのグラフ操作があるか。 */
+/**
+ * スナップショットを取る（`core/store/snapshot.js`）。書き込みの列に並べるので、
+ * 複数のファイルにまたがる操作の途中の姿は取らない。
+ * @param {string} workspacePath
+ * @param {Parameters<typeof snapshots.createSnapshot>[1]} options
+ */
+async function snapshotWorkspace(workspacePath, options) {
+  return enqueue(workspacePath, () => snapshots.createSnapshot(workspacePath, options));
+}
+
+/**
+ * ワークスペースをスナップショットの時点に戻す。
+ *
+ * 1. 戻す前の姿をスナップショットに取る（戻したことを、それに戻せば取り消せる）
+ * 2. ファイルをその時点の姿にする
+ * 3. 元に戻す履歴とごみ箱を空にする（履歴の段は戻す前のファイルを前提にしているので、
+ *    戻したあとに当てると食い違う）
+ * 4. グラフをディスクから読み直す（リビジョンは進める）
+ *
+ * @param {string} workspacePath
+ * @param {string} id
+ * @param {{ actor?: string, reason?: string }} [source]
+ */
+async function restoreWorkspaceSnapshot(workspacePath, id, source = {}) {
+  return enqueue(workspacePath, async () => {
+    await snapshots.readManifest(workspacePath, id);
+    const before = await snapshots.createSnapshot(workspacePath, {
+      kind: "restore",
+      actor: source.actor,
+      reason: `${id} に戻す前${source.reason ? `（${source.reason}）` : ""}`,
+    });
+    const restored = await snapshots.restoreFiles(workspacePath, id);
+    for (const dir of ["history", "trash"])
+      await fs.promises.rm(path.join(workspacePath, STORE_DIR, dir), {
+        recursive: true,
+        force: true,
+      });
+    const key = workspaceQueueKey(workspacePath);
+    const previous = states.get(key);
+    const state = await openWorkspace(workspacePath, (previous?.graph.revision ?? 0) + 1);
+    states.set(key, state);
+    return { graph: withHistoryDepth(state), before: before.snapshot, restored };
+  });
+}
+
 function hasPendingWrites() {
   return queues.size > 0;
 }
@@ -637,4 +699,6 @@ module.exports = {
   hasPendingWrites,
   whenIdle,
   isWorkspaceFolder,
+  snapshotWorkspace,
+  restoreWorkspaceSnapshot,
 };

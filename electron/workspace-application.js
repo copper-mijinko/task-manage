@@ -71,6 +71,36 @@ function createWorkspaceApplication({
       publish(workspacePath, { graph }, requester);
       return graph;
     },
+    /**
+     * スナップショットを取る（`core/store/snapshot.js`）。書き込みの列に並ぶので、
+     * 書きかけの変更の途中を写さない。
+     */
+    async snapshot({ workspacePath, kind = "manual", label, source }) {
+      await prepare(workspacePath);
+      return repository.snapshotWorkspace(workspacePath, {
+        kind,
+        label,
+        actor: source?.actor,
+        reason: source?.reason,
+      });
+    },
+    /**
+     * スナップショットの時点へ戻す。戻す前の姿もスナップショットに取る。ファイルが
+     * 入れ替わるので、画面には差分ではなく全体を送る。
+     */
+    async restore({ workspacePath, id, requester, source }) {
+      await prepare(workspacePath);
+      const result = await repository.restoreWorkspaceSnapshot(workspacePath, id, source ?? {});
+      publish(
+        workspacePath,
+        {
+          graph: result.graph,
+          source: { origin: "cli", ...(source ?? {}), restore: { id, before: result.before.id } },
+        },
+        requester
+      );
+      return result;
+    },
     /** ノードの本文（読み込みでは本文を読まないので、詳細を開くときに読む）。 */
     async readBody({ workspacePath, nodeId }) {
       await prepare(workspacePath);

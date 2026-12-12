@@ -603,6 +603,10 @@ export const HELP_SECTIONS: HelpSection[] = [
           },
           { how: "tm apply", does: "いくつかの変更をまとめて行う（1 回の「元に戻す」で戻る）" },
           { how: "tm undo／tm redo", does: "CLI で行った変更を戻す・やり直す" },
+          {
+            how: "tm snapshot",
+            does: "ワークスペースのファイルの全部を、その時点の姿で取っておく・比べる・まるごと戻す・1 件だけ取り出す。CLI で変える前には自動で取る",
+          },
           { how: "tm stats", does: "ワークスペースの形を数える（名前は出さない）" },
         ],
       },

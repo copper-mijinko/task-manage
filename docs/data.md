@@ -10,7 +10,7 @@
   - `<workspace>/_workspace.md` … ワークスペース自身（ルートノード）
   - `<workspace>/<project>/_project.md`、`<workspace>/<project>/<node-id>/_index.md` … ノードの**正本**。1 ノード 1 ファイルの Markdown で、旧 Markdown 形式と同じ置き場所・同じ書き方（§ 3）
   - ノードのフォルダーの `assets/`・`attachments/` … 本文に貼った画像と添付ファイル（§ 4）
-  - `<workspace>/.task-manage/` … アプリの作業用。元に戻す履歴・削除したノードのごみ箱・グラフビューの座標（§ 3.5、§ 3.7）
+  - `<workspace>/.task-manage/` … アプリの作業用。元に戻す履歴・削除したノードのごみ箱・グラフビューの座標・スナップショット（§ 3.5、§ 3.7、§ 3.8）。中の `.gitignore` が、ワークスペースを git で管理するときに履歴・ごみ箱・スナップショットを外す
 - アプリのデータディレクトリ
   - `meta.json` … テーマ・表示設定・登録済みワークスペースなど、アプリの設定（§ 2）
   - `window-state.json` … メインウィンドウの大きさ・位置・最大化状態。起動時に BrowserWindow を作る前へ読むため `meta.json` から分離している
@@ -230,6 +230,23 @@ attachments:
 ### 3.7 グラフビューの座標
 
 `.task-manage/layout.json` に `{ "positions": { "<node-id>": { "x": 0, "y": 0 } } }` を書く。ノードのファイルには入れない。元に戻すの対象。
+
+### 3.8 スナップショット
+
+ワークスペースのファイルの全部を、その時点の姿で取っておく（`core/store/snapshot.js`。使い方は [cli.md](cli.md) § 3.1a、目的は [ai-cleanup.md](ai-cleanup.md)）。
+
+```
+.task-manage/snapshots/objects/ab/cdef…         ファイルの中身（中身の SHA-256 の名前で 1 回だけ置く）
+.task-manage/snapshots/manifests/<id>.json.gz   目録（gzip）: { version: 1, summary, files: { "<相対パス>": [sha256, size, mtimeMs] } }
+.task-manage/snapshots/manifests/<id>.meta.json 目録の要約（一覧に出すもの）: { id, at, kind, actor?, reason?, label?, files, bytes }
+```
+
+- `id` は取った時刻（UTC）の `YYYYMMDDTHHMMSSmmmZ`。同じミリ秒に取ったときは `-2`・`-3` を足す。目録を先に、要約を後に書く（要約があれば目録もある）
+- 対象は、直下の `.task-manage`・`.git`・`node_modules`、書きかけの一時ファイル（`.…tmp`）、シンボリックリンクを除く全部
+- `kind`: `manual`（手で）・`auto`（CLI の書く操作の前）・`restore`（戻す前）・`daily`（その日の最初。段階 20 で使う）。`manual` 以外は、いちばん新しいものと中身が同じなら新しく取らない
+- 取るのも戻すのも、ワークスペースの書き込みの列（§ 3.5）に並ぶ
+- 戻すときは、戻す前の姿を `restore` として取り、中身がそろっていることを確かめてから、違うファイルだけを書き（一時ファイルから置き換え）、スナップショットに無いファイルを消し、空になったフォルダーを片付ける。そのあと履歴（`history/`）とごみ箱（`trash/`）を消し、グラフを読み直して `revision` を進める
+- 間引き: 1 日以内は全部・7 日以内は 1 時間に 1 つ・90 日以内は 1 日に 1 つ（いずれもその範囲で最も新しいもの）。`manual` と、いちばん新しいものは残す。消したら、どの目録からも使われなくなった中身を消す
 
 ## 4. 画像と添付
 

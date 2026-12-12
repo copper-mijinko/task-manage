@@ -15,7 +15,8 @@ const { appDataDirectory } = require("../core/paths");
 const { loadWorkspace } = require("../core/store/loader");
 const { readBody, absoluteDir } = require("../core/store/body");
 const query = require("../core/query");
-const { applyOps, changeHistory, WriteError } = require("./write");
+const { applyOps, changeHistory, takeSnapshot, restoreSnapshot, WriteError } = require("./write");
+const snapshots = require("../core/store/snapshot");
 const { cp932Available, decodeInput, encodeOutput, resolveEncoding } = require("./encoding");
 const { readRecentSteps } = require("../core/store/history");
 
@@ -52,6 +53,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
      tm tree --depth 2 / tm tags          置き場所とタグの候補
      → move（置き場所へ）・link（ほかの親やナレッジにも）・tag・set・done・archive（不要なもの）
   C. 全体を整理する（重複・置き場所の誤り・終わったものの片付け）
+     tm snapshot create --label "整理の前" まず、いまの姿を取っておく
      tm tree --depth all --with tags,due,parents,body --body-max 200
                                           全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
      tm find --status active --due-before today    期限切れ など、条件で拾う
@@ -137,6 +139,27 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
                             何も書かない（- は標準入力。'[...]' のように JSON をそのまま渡してもよい）
   完全な削除・複製は CLI ではできない（人がアプリで行う）
+  書く操作（undo・redo も）の前には、いまの姿を自動でスナップショットに取る。結果の
+  snapshot.id を restore すれば、その操作の前の姿へまるごと戻せる
+
+■ スナップショット（ワークスペースのファイルの全部を、その時点の姿で取っておく）
+  snapshot [list] [--limit <n>]  一覧（新しい順。既定 20 件）。kind は manual（手で）・
+                            auto（書く操作の前）・restore（戻す前）・daily（その日の最初）
+  snapshot create [--label <名前>] [--reason <理由>]
+                            いまの姿を取る（大きな整理の前に。手で取ったものは間引かない）
+  snapshot diff <id> [<id2> | current]
+                            2 つの時点の違い（既定はいまと比べる）。ノードごとに増えた・消えた・
+                            変わった欄（name・status・tags・parents・body…）と、画像・添付のファイル
+  snapshot show <id> <ノード> [--body]
+                            その時点のノード（いまは無いノードは id で指す）
+  snapshot extract <id> <ノード> --to <フォルダー>
+                            その時点のノードのファイル（Markdown・画像・添付）を、ワークスペースの
+                            外のフォルダーへ書き出す（一部だけ取り戻すとき）
+  snapshot restore <id> [--dry-run]
+                            その時点の姿へまるごと戻す（--dry-run は変わるものだけを返す）。
+                            戻す前の姿も取る（結果の before）。元に戻す履歴は消える
+  <id> には latest（いちばん新しいもの）も使える。
+  古いものは自動で間引く（1 日以内は全部・7 日以内は 1 時間に 1 つ・90 日以内は 1 日に 1 つ）
 
 ■ apply の JSON
   { "actor": "Claude", "reason": "Inbox を整理", "ops": [ {op}, ... ] }   （配列だけでも可）
@@ -247,6 +270,7 @@ const COMMAND_FLAGS = {
   find: ["body"],
   children: ["body"],
   attach: ["image", "append"],
+  snapshot: ["body"],
 };
 const list = (value) =>
   value === undefined
@@ -458,6 +482,28 @@ function historyCommand(ctx, direction, options) {
     reason: options.reason === undefined ? undefined : String(options.reason),
     dataDirectory: ctx.workspace.dataDirectory,
   });
+}
+
+/** スナップショットの指定。`latest` はいちばん新しいもの。 */
+async function snapshotId(workspacePath, text) {
+  if (text === "current") return "current";
+  if (text !== "latest") return text;
+  const [latest] = await snapshots.listSnapshots(workspacePath);
+  if (!latest) throw new CliError("NOT_FOUND", "スナップショットがまだありません");
+  return latest.id;
+}
+
+/**
+ * スナップショットの中のノードの指定。いまもあるノードは名前や経路でも指せる。
+ * いまは無い（消えた・統合した）ノードは id で指す。
+ */
+function snapshotNodeRef(ctx, text) {
+  try {
+    return ctx.ref(text);
+  } catch (error) {
+    if (error instanceof CliError && error.code === "NOT_FOUND") return text;
+    throw error;
+  }
 }
 
 /** `--body` なら本文を添える。`--body-max <文字数>` で長い本文を切る。 */
@@ -675,6 +721,65 @@ const commands = {
     }));
   },
 
+  /**
+   * スナップショット（ワークスペースのファイルの全部を、その時点の姿で取っておく）。
+   * `tm snapshot [list | create | diff | show | extract | restore]`。
+   */
+  async snapshot(args, options, ctx) {
+    const [action = "list", ...rest] = args;
+    const ws = ctx.workspace.path;
+    const actor = options.actor ?? ctx.env.TM_ACTOR;
+    const who = {
+      actor: actor === undefined ? undefined : String(actor),
+      reason: options.reason === undefined ? undefined : String(options.reason),
+      dataDirectory: ctx.workspace.dataDirectory,
+    };
+    try {
+      if (action === "list") {
+        const limit = integer(options.limit, "limit") ?? 20;
+        return (await snapshots.listSnapshots(ws)).slice(0, limit);
+      }
+      if (action === "create")
+        return await takeSnapshot(ctx, {
+          ...who,
+          label: options.label === undefined ? undefined : String(options.label),
+        });
+      if (action === "diff") {
+        const from = await snapshotId(ws, required(rest, "スナップショット"));
+        const to = rest[1] === undefined ? "current" : await snapshotId(ws, rest[1]);
+        return await snapshots.diffSnapshots(ws, from, to);
+      }
+      if (action === "show" || action === "extract") {
+        const id = await snapshotId(ws, required(rest, "スナップショット"));
+        const nodeId = snapshotNodeRef(ctx, required(rest.slice(1), "ノード"));
+        const to = action === "extract" ? single(options.to, "to") : undefined;
+        const found = await snapshots.readSnapshotNode(ws, id, nodeId, { to });
+        const { body, ...node } = found.node;
+        const item = { snapshot: found.snapshot, file: found.path, node, files: found.files };
+        if (action === "extract") return { ...item, written: found.written };
+        return options.body ? { ...item, body: bodyText(body) } : item;
+      }
+      if (action === "restore") {
+        const id = await snapshotId(ws, required(rest, "スナップショット"));
+        if (options["dry-run"])
+          return {
+            mode: "dry-run",
+            restore: id,
+            ...(await snapshots.diffSnapshots(ws, "current", id)),
+          };
+        return await restoreSnapshot(ctx, id, who);
+      }
+    } catch (error) {
+      if (error instanceof snapshots.SnapshotError)
+        throw new CliError(error.code === "BROKEN" ? "ERROR" : error.code, error.message);
+      throw error;
+    }
+    throw new CliError(
+      "USAGE",
+      `知らない使い方です: snapshot ${action}（list・create・diff・show・extract・restore）`
+    );
+  },
+
   add(args, options, ctx) {
     const name = args.join(" ");
     if (!name.trim()) throw new CliError("USAGE", "名前を指定してください");
@@ -826,6 +931,39 @@ function pretty(value) {
     const step = value.step;
     return `${head}\n  ${step.seq} 番  ${[step.at, step.actor, step.reason, `${step.nodes} 件`].filter(Boolean).join("  ")}`;
   }
+  if (value && value.counts && Array.isArray(value.nodes)) {
+    const mark = { added: "+", removed: "-", changed: "~" };
+    const head = value.restore
+      ? `${value.restore} に戻すと変わるもの（--dry-run。まだ戻していません）`
+      : `${value.from} → ${value.to}`;
+    const { added, removed, changed, files } = value.counts;
+    return [
+      head,
+      `  増える ${added} / 消える ${removed} / 変わる ${changed} / ほかのファイル ${files}`,
+      ...value.nodes.map(
+        (node) =>
+          `  ${mark[node.change]} ${node.name}  ${node.id}` +
+          (node.fields.length ? `  （${node.fields.join("・")}）` : "") +
+          (node.moved ? "  （場所が変わった）" : "") +
+          (node.files.length ? `  ファイル ${node.files.length}` : "")
+      ),
+      ...value.files.map((file) => `  ${mark[file.change]} ${file.path}`),
+    ].join("\n");
+  }
+  if (value && typeof value.mode === "string" && value.restored) {
+    const head = value.mode === "app" ? "アプリで戻しました" : "ワークスペースを戻しました";
+    return [
+      `${head}: ${value.restored}`,
+      `  書いたファイル ${value.files.written} / 消したファイル ${value.files.removed}`,
+      `  戻す前の姿: ${value.before.id}（tm snapshot restore ${value.before.id} で戻す前に戻る）`,
+    ].join("\n");
+  }
+  if (value && typeof value.mode === "string" && value.snapshot && "created" in value) {
+    const snap = value.snapshot;
+    return value.created
+      ? `スナップショットを取りました: ${snap.id}（${snap.files} ファイル）`
+      : `前のスナップショットから変わっていません: ${snap.id}`;
+  }
   if (value && typeof value.mode === "string" && Array.isArray(value.results)) {
     const head = {
       "dry-run": "書かずに確かめました（--dry-run）",
@@ -837,7 +975,10 @@ function pretty(value) {
       `  ${item.op}  ${item.name ?? ""}  ${item.id}`,
       ...(item.markdown ?? []).map((text) => `    ${text}`),
     ]);
-    return [head, ...lines, ...(value.undo ? [value.undo] : [])].join("\n");
+    const snapshot = value.snapshot
+      ? [`書く前の姿: スナップショット ${value.snapshot.id}（tm snapshot restore で戻せる）`]
+      : [];
+    return [head, ...lines, ...(value.undo ? [value.undo] : []), ...snapshot].join("\n");
   }
   if (value && Array.isArray(value.children) && "id" in value && !("path" in value)) {
     const lines = [];
@@ -873,6 +1014,18 @@ function pretty(value) {
 
 function prettyLine(item) {
   if (!item || typeof item !== "object") return String(item);
+  if ("kind" in item && "bytes" in item)
+    return [
+      item.id,
+      { manual: "手で", auto: "書く前", restore: "戻す前", daily: "その日の最初" }[item.kind] ??
+        item.kind,
+      item.label,
+      item.actor,
+      item.reason,
+      `${item.files} ファイル`,
+    ]
+      .filter(Boolean)
+      .join("  ");
   if ("seq" in item)
     return [
       `${item.seq} 番`,

@@ -16,6 +16,7 @@
 | [ui-review-checklist.md](ui-review-checklist.md) | 画面の見直しの決まり（A〜H）と、ボタン・閉じ方などの決まった作り |
 | [how-to-contribute.md](how-to-contribute.md) | 開発フロー・CI/リリース手順・認証認可・ドキュメント記載方針 |
 | [agent-ui-development.md](agent-ui-development.md) | Codex / Claude から実 Electron GUI を操作する開発モード |
+| [ai-cleanup.md](ai-cleanup.md) | 生成 AI による整理: 目的・方針・段階ごとの受け入れ条件（スナップショット・`tm` の操作・計画ファイル・欠落の検査） |
 | [node-graph-design.md](node-graph-design.md) | 共通ノード・循環・ルート・4ビュー・コピー3種・操作履歴の設計と受け入れ条件 |
 
 ## 読み方のガイド

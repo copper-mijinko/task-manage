@@ -59,6 +59,37 @@ async function startCliBridge({ dataDirectory, application }) {
             step: result.step ?? null,
           };
         }
+        if (request?.type === "snapshot" || request?.type === "restore") {
+          if (typeof request.workspacePath !== "string")
+            throw Object.assign(new Error("ワークスペースがありません"), { code: "USAGE" });
+          const source = {
+            actor: text(request.source?.actor),
+            reason: text(request.source?.reason),
+          };
+          if (request.type === "snapshot") {
+            // CLI から取れるのは、手で取るものと、書く操作の前に自動で取るものだけ。
+            const kind = request.kind === "auto" ? "auto" : "manual";
+            return application.snapshot({
+              workspacePath: request.workspacePath,
+              kind,
+              label: text(request.label),
+              source,
+            });
+          }
+          if (typeof request.id !== "string")
+            throw Object.assign(new Error("スナップショットがありません"), { code: "USAGE" });
+          const result = await application.restore({
+            workspacePath: request.workspacePath,
+            id: request.id,
+            source,
+          });
+          log.info(`CLI restored snapshot ${request.id}`);
+          return {
+            revision: result.graph?.revision ?? null,
+            before: result.before,
+            restored: result.restored,
+          };
+        }
         if (request?.type !== "apply")
           throw Object.assign(new Error("知らない依頼です"), { code: "USAGE" });
         if (typeof request.workspacePath !== "string")

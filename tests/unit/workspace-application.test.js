@@ -259,4 +259,47 @@ describe("Canonical workspace application", () => {
     expect(result.graph.revision).toBe(4);
     expect(result.graph.nodes.a.parents.map((p) => p.id)).toEqual(["root", "b"]);
   });
+
+  it("スナップショットへ戻すと、全体を送り、誰が・どこへ戻したかを添える", async () => {
+    const graph = fixture();
+    const restoreWorkspaceSnapshot = vi.fn(async () => ({
+      graph,
+      before: { id: "20261212T000000001Z" },
+      restored: { written: 1, removed: 0 },
+    }));
+    const snapshotWorkspace = vi.fn(async () => ({ snapshot: { id: "s" }, created: true }));
+    const publish = vi.fn();
+    const authorize = vi.fn();
+    const app = applicationModule.createWorkspaceApplication({
+      authorize,
+      initialize: async () => {},
+      repository: { restoreWorkspaceSnapshot, snapshotWorkspace },
+      publish,
+    });
+    await app.snapshot({ workspacePath: "w", kind: "auto", source: { actor: "Claude" } });
+    expect(snapshotWorkspace).toHaveBeenCalledWith("w", {
+      kind: "auto",
+      label: undefined,
+      actor: "Claude",
+      reason: undefined,
+    });
+    await app.restore({
+      workspacePath: "w",
+      id: "20261212T000000000Z",
+      source: { actor: "Claude" },
+    });
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledWith(
+      "w",
+      {
+        graph,
+        source: {
+          origin: "cli",
+          actor: "Claude",
+          restore: { id: "20261212T000000000Z", before: "20261212T000000001Z" },
+        },
+      },
+      undefined
+    );
+  });
 });

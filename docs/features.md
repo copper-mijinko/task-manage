@@ -263,3 +263,4 @@ Mac の Finder のカラム表示に寄せた見方（見た目ではなく動�
 | CLI-02 | 足す・移す・親を足す・タグ・完了 | `tm add`／`move`／`link`／`tag`／`done` | unit |
 | CLI-03 | まとめて変更・元に戻す | `tm apply`／`undo`／`redo` | unit |
 | CLI-04 | 形を数える | `tm stats` | unit |
+| CLI-05 | スナップショット（取る・比べる・戻す・1 件取り出す。書く前に自動で取る） | `tm snapshot` | unit |

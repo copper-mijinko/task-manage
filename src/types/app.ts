@@ -17,7 +17,14 @@ export interface WorkspaceGraphUpdate {
   delta?: WorkspaceGraphDelta;
   graph?: WorkspaceGraph;
   /** 画面の外（CLI）からの変更のとき、誰が・なぜ。 */
-  source?: { origin: string; actor?: string; reason?: string; history?: "undo" | "redo" };
+  source?: {
+    origin: string;
+    actor?: string;
+    reason?: string;
+    history?: "undo" | "redo";
+    /** スナップショットへ戻したとき（戻した先と、戻す前に取ったもの）。 */
+    restore?: { id: string; before: string };
+  };
 }
 
 export type ThemeName = "dark" | "light";

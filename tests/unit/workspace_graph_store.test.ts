@@ -656,6 +656,28 @@ describe("changes from the CLI", () => {
     expect(get(notice)?.actionLabel).toBeUndefined();
   });
 
+  it("replaces the graph and drops read bodies when the CLI restores a snapshot", async () => {
+    mocks.readGraph.mockResolvedValue(graph("cli5", 1));
+    await workspace_graph_store.load("cli5");
+    node_bodies.set({ a: "古い本文" });
+    const restored = { ...graph("cli5", 5) };
+    mocks.graphUpdated?.({
+      workspacePath: "cli5",
+      graph: restored,
+      source: {
+        origin: "cli",
+        actor: "Claude",
+        restore: { id: "20261212T031500000Z", before: "20261212T040000000Z" },
+      },
+    });
+    expect(get(workspace_graph)?.revision).toBe(5);
+    expect(get(node_bodies)).toEqual({});
+    const message = get(notice)?.message ?? "";
+    expect(message).toMatch(/^Claude がワークスペースを .+ の姿に戻しました。/);
+    expect(message).toContain("戻す前の姿もスナップショットに取ってあります");
+    expect(get(notice)?.actionLabel).toBeUndefined();
+  });
+
   it("does not announce ordinary updates from other windows", async () => {
     mocks.readGraph.mockResolvedValue(graph("cli3", 1));
     await workspace_graph_store.load("cli3");

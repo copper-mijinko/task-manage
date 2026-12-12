@@ -25,6 +25,7 @@ core/                            # 共通コア（Electron に依存しない。
 │   ├── writer.js                # グラフの変化 → 変わったファイルだけの書き込み（競合検出・巻き戻し）
 │   ├── history.js / trash.js    # 元に戻す履歴（1 段 1 ファイル）・削除したノードのごみ箱
 │   ├── layout.js                # グラフビューの座標（.task-manage/layout.json）
+│   ├── snapshot.js              # スナップショット（ファイルの全部を取る・比べる・戻す。data.md § 3.8）
 │   ├── files.js                 # 画像・添付のファイル名と安全なパス
 │   ├── convert-legacy.js        # 旧形式のワークスペースの変換
 │   └── migrate-graph-json.js    # 旧 graph-v1.json から Markdown への一度きりの変換
