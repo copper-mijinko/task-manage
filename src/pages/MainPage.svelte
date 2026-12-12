@@ -794,6 +794,8 @@
             </nav>
             {#if $list_view === "map" && !$daily_view.open}
               <HelpMark label="マップの操作" section="map" />
+            {:else if $list_view === "columns" && !$daily_view.open}
+              <HelpMark label="カラムの操作" section="columns" />
             {/if}
             <!-- 一覧（ツリー）・俯瞰マップ・カラム・日ごと。範囲（パンくず）はどれも同じ。 -->
             <div class="ViewSwitch ui-segmented" role="radiogroup" aria-label="一覧の出し方">
