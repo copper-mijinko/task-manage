@@ -1,0 +1,733 @@
+<script>
+  import { getContext, tick } from "svelte";
+  import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
+  import { buildColumns, parentPathOf, resolvePath } from "@features/overview/utils/columns";
+  import {
+    column_widths,
+    COLUMN_WIDTH_MIN,
+    COLUMN_WIDTH_MAX,
+  } from "@features/overview/stores/column_widths";
+  import { table_selected_id } from "@stores";
+  import {
+    active_row_path,
+    pending_rename_id,
+    selected_ids,
+    selectOnly,
+    selectRange,
+    selectAll,
+    toggleSelection,
+    selection_anchor_id,
+  } from "@stores/ui";
+  import { navigation_history } from "@stores/navigation_history";
+  import { inbox_count } from "@features/inbox/stores/inbox";
+  import { statusLabel } from "@lib/utils/status_labels";
+  import { showNotice } from "@stores/notice";
+
+  /**
+   * カラム表示。Mac の Finder のカラム表示と同じ動きに寄せる。
+   *
+   * - 1 本目の列に範囲の根の子を並べ、選んだノードが子を持てば、その中身を次の列に出す
+   * - 選択は一覧・マップと同じもの（`active_row_path`・`selected_ids`）。いま操作している列の
+   *   選択は強く、手前の列の「通ってきた項目」は弱く塗る。ペインから離れると全部弱くする
+   * - ↑↓ で列の中、→ で中身の列へ（先頭を選ぶ）、← で親へ。Alt+↑↓・Home・End で端へ
+   * - 列の何もない所を押すと、その列の親を選ぶ（列の中の選択を外す）
+   * - 列の境目をドラッグして幅を変える。Alt を押しながらだと全部の列。ダブルクリックで中身に
+   *   合わせる（Alt を押しながらだと全部の列）
+   * - 下の帯に、選んでいるノードまでの道と、列の項目の数を出す
+   */
+  const application = getContext(TREEGRID_APPLICATION);
+  const filtered = application.filtered;
+  const filter_states = application.filter_states;
+  const records = application.records;
+
+  column_widths.load();
+
+  let viewport = $state();
+  /** 名前を変えている項目の経路。 */
+  let renaming = $state(null);
+  let renameText = $state("");
+  let renameInput = $state();
+
+  let root = $derived($filtered ?? null);
+  let resolved = $derived(resolvePath(root, $active_row_path));
+  /** いま選んでいる項目の経路（木でたどれるところまで）。 */
+  let current = $derived(resolved.path);
+  let columns = $derived(buildColumns(root, current));
+  // 選んでいた項目が消えたら（足したのを元に戻した・ほかの窓で消した・絞り込みで外れた）、
+  // 残っているいちばん近い祖先に居る（根まで飛ぶと、どこにいたのか分からなくなる）。
+  // 一覧はそのとき根の行へ戻すので、その直前に居た経路を覚えておいて縮める。
+  let lastPath = "";
+  $effect.pre(() => {
+    const path = $active_row_path ?? "";
+    if (!root) return;
+    const before = lastPath;
+    lastPath = path;
+    if (!before || before === path) return;
+    const landedOnRoot = !path || path === root.id;
+    const was = resolvePath(root, before);
+    if (landedOnRoot && was.path !== before && was.nodes.length > 1) {
+      lastPath = was.path;
+      active_row_path.set(was.path);
+    }
+  });
+  /** いま操作している列（選んだ項目がある列。根を選んでいれば 1 本目）。 */
+  let activeColumn = $derived(Math.max(0, resolved.nodes.length - 2));
+  let currentColumn = $derived(columns[activeColumn]);
+  /** 複数選んでいるか（いま操作している列の中で）。 */
+  let multi = $derived($selected_ids.size > 1);
+
+  const nameOf = (node) => node?.data?.name || "（名前なし）";
+  const parentCount = (id) => $records?.[id]?.parents?.length ?? 0;
+  /** 「薄くする」で絞っているときの当たり方（"match" | "path" | "none"）。絞っていなければ空。 */
+  const dimState = (id) => ($filter_states ? ($filter_states.get(id) ?? "none") : "");
+
+  /** 一覧に戻ったとき、その行まで開いておく（一覧の閉じた枝の中だと見えない）。 */
+  function openInList(path) {
+    const parts = path.split("/");
+    for (let end = 1; end < parts.length; end += 1)
+      application.closed.delete(parts.slice(0, end).join("/"));
+  }
+
+  /**
+   * 項目を選ぶ。Shift は列の中で範囲、Ctrl（Mac は ⌘）は 1 つずつ足し引き。
+   * 選んだ項目へフォーカスを移す（キーで続けて動けるように）。
+   */
+  async function choose(columnIndex, item, { shift = false, ctrl = false, focus = true } = {}) {
+    if (!item) return;
+    const column = columns[columnIndex];
+    if (shift && $selection_anchor_id && column) {
+      selectRange(
+        item.node.id,
+        column.items.map((entry) => entry.node.id),
+        column.items.map((entry) => ({ id: entry.node.id, path: entry.path })),
+        item.path
+      );
+    } else if (ctrl) {
+      toggleSelection(item.node.id);
+    } else {
+      selectOnly(item.node.id, item.path);
+    }
+    active_row_path.set(item.path);
+    openInList(item.path);
+    navigation_history.pushSelection();
+    if (focus) await focusPath(item.path);
+  }
+
+  /** 経路の項目（根なら 1 本目の列）を選ぶ。 */
+  async function chooseByPath(path) {
+    if (!root) return;
+    if (path === root.id) {
+      selectOnly(root.id, root.id);
+      active_row_path.set(root.id);
+      navigation_history.pushSelection();
+      await focusPath(columns[0]?.items[0]?.path);
+      return;
+    }
+    for (const [index, column] of columns.entries()) {
+      const item = column.items.find((entry) => entry.path === path);
+      if (item) return choose(index, item);
+    }
+  }
+
+  async function focusPath(path) {
+    if (!path) return;
+    await tick();
+    const element = viewport?.querySelector(`[data-path="${CSS.escape(path)}"]`);
+    element?.focus({ preventScroll: true });
+    // 縦だけ寄せる（横は列ごとに下で送る。scrollIntoView だと横も動いて、送りと取り合う）。
+    const list = element?.closest(".List");
+    if (element && list) {
+      const top = element.offsetTop - list.offsetTop;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (top + element.offsetHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = top + element.offsetHeight - list.clientHeight;
+    }
+  }
+
+  function onItemClick(event, columnIndex, item) {
+    if (renaming === item.path) return;
+    if (item.node.cycleReference) {
+      // 循環で打ち切った項目: 実際に置いてある所へ移る（中身はそこで見る）。
+      void application.navigateToNode(item.node.id).then((outcome) => {
+        if (outcome?.error) showNotice(outcome.error);
+      });
+      return;
+    }
+    void choose(columnIndex, item, {
+      shift: event.shiftKey,
+      ctrl: event.ctrlKey || event.metaKey,
+    });
+  }
+
+  /** 列の何もない所を押したら、その列の親を選ぶ（Finder と同じ）。 */
+  function onColumnBackground(event, columnIndex) {
+    if (event.target !== event.currentTarget) return;
+    const column = columns[columnIndex];
+    if (!column) return;
+    void chooseByPath(column.parentPath).then(() => {
+      // 親の項目（手前の列）へフォーカスを置く。根なら列そのもの。
+      const target = columnIndex > 0 ? column.parentPath : null;
+      if (target) void focusPath(target);
+      else event.currentTarget?.focus?.();
+    });
+  }
+
+  function onItemKeydown(event, columnIndex, index, item) {
+    if (renaming) return;
+    const column = columns[columnIndex];
+    const items = column.items;
+    const ctrl = event.ctrlKey || event.metaKey;
+    const move = (target) => {
+      event.preventDefault();
+      void choose(columnIndex, target, { shift: event.shiftKey });
+    };
+    switch (event.key) {
+      case "ArrowDown":
+        if (event.altKey) return move(items.at(-1));
+        return move(items[index + 1]);
+      case "ArrowUp":
+        if (event.altKey) return move(items[0]);
+        return move(items[index - 1]);
+      case "Home":
+        return move(items[0]);
+      case "End":
+        return move(items.at(-1));
+      case "ArrowRight": {
+        event.preventDefault();
+        if (!item.opens) return;
+        const next = columns[columnIndex + 1];
+        const first = next?.items[0] ?? {
+          node: item.node.children[0],
+          path: `${item.path}/${item.node.children[0].id}`,
+        };
+        void choose(columnIndex + 1, first);
+        return;
+      }
+      case "ArrowLeft": {
+        event.preventDefault();
+        if (columnIndex === 0) return;
+        const parentPath = parentPathOf(item.path);
+        const parent = columns[columnIndex - 1]?.items.find((entry) => entry.path === parentPath);
+        if (parent) void choose(columnIndex - 1, parent);
+        return;
+      }
+      case "Enter":
+      case "F2":
+        if (ctrl || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        startRename(item);
+        return;
+      case "a":
+      case "A":
+        if (!ctrl) return;
+        event.preventDefault();
+        selectAll(items.map((entry) => entry.node.id));
+        return;
+    }
+  }
+
+  // ── 名前の変更（Enter・F2。足したノードはそのまま名前を入れる） ──
+  function startRename(item) {
+    if (!item || item.node.cycleReference || application.isProtected?.(item.node.id)) return;
+    renaming = item.path;
+    renameText = $records?.[item.node.id]?.name ?? item.node.data.name ?? "";
+    void tick().then(() => {
+      renameInput?.focus();
+      renameInput?.select();
+    });
+  }
+  async function finishRename(commit) {
+    const path = renaming;
+    if (!path) return;
+    const id = path.split("/").at(-1);
+    renaming = null;
+    const value = renameText.trim();
+    if (!commit || !value) {
+      // 足したばかりで名前を入れずにやめたら、足したことも取り消す。
+      if (application.isFreshNode?.(id)) await application.cancelCreation(id);
+    } else if (value !== ($records?.[id]?.name ?? "")) {
+      await application.updateMany({ name: value }, [id]);
+    }
+    await focusPath(path);
+  }
+  function onRenameKeydown(event) {
+    event.stopPropagation();
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void finishRename(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      void finishRename(false);
+    }
+  }
+  // 足したノードの名前入力を、カラム表示に出ていればここで受ける（一覧は隠れている）。
+  $effect(() => {
+    const id = $pending_rename_id;
+    if (!id || !current.endsWith(`/${id}`)) return;
+    const item = currentColumn?.items.find((entry) => entry.path === current);
+    if (!item) return;
+    queueMicrotask(() => {
+      pending_rename_id.set(undefined);
+      startRename(item);
+    });
+  });
+
+  // 選んだ項目と、開いた列が見えるように横へ送る（Finder と同じく右端を見せる）。
+  $effect(() => {
+    void columns.length;
+    void current;
+    void tick().then(() => {
+      if (!viewport) return;
+      const shown = viewport.querySelectorAll(".Column");
+      const last = shown[Math.min(shown.length - 1, activeColumn + 1)];
+      if (!last) return;
+      const right = last.offsetLeft + last.offsetWidth;
+      if (right > viewport.scrollLeft + viewport.clientWidth)
+        viewport.scrollTo({ left: right - viewport.clientWidth, behavior: "smooth" });
+      const active = shown[activeColumn];
+      if (active && active.offsetLeft < viewport.scrollLeft)
+        viewport.scrollTo({ left: active.offsetLeft, behavior: "smooth" });
+    });
+  });
+
+  // ── 列の幅 ──
+  let resizing = null;
+  function startResize(event, index) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const all = event.altKey;
+    const start = column_widths.widthOf($column_widths, index);
+    resizing = { index, all, x: event.clientX, start };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  function moveResize(event) {
+    if (!resizing) return;
+    const width = resizing.start + event.clientX - resizing.x;
+    if (resizing.all) column_widths.setAll(width, false);
+    else column_widths.setOne(resizing.index, width, false);
+  }
+  function endResize() {
+    if (!resizing) return;
+    resizing = null;
+    column_widths.save();
+  }
+  /** 列の中身（いちばん長い名前）に合う幅。 */
+  function fittedWidth(index) {
+    const column = viewport?.querySelectorAll(".Column")[index];
+    if (!column) return null;
+    let widest = 0;
+    for (const item of column.querySelectorAll(".Item")) {
+      const name = item.querySelector(".Name");
+      const extra = item.scrollWidth - (name?.clientWidth ?? 0);
+      widest = Math.max(widest, (name?.scrollWidth ?? 0) + extra);
+    }
+    return Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, Math.ceil(widest) + 12));
+  }
+  function fitColumns(event, index) {
+    event.preventDefault();
+    if (event.altKey) {
+      /** @type {Record<number, number>} */
+      const widths = {};
+      columns.forEach((_, i) => {
+        const width = fittedWidth(i);
+        if (width) widths[i] = width;
+      });
+      column_widths.setMany(widths);
+      return;
+    }
+    const width = fittedWidth(index);
+    if (width) column_widths.setOne(index, width);
+  }
+  function onResizeKey(event, index) {
+    const step = event.shiftKey ? 40 : 10;
+    const width = column_widths.widthOf($column_widths, index);
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const next = width + (event.key === "ArrowRight" ? step : -step);
+      if (event.altKey) column_widths.setAll(next);
+      else column_widths.setOne(index, next);
+    }
+  }
+
+  // ── 下の帯: 選んでいるノードまでの道と、項目の数 ──
+  let trail = $derived(
+    resolved.nodes.map((node, index) => ({
+      node,
+      path: resolved.nodes
+        .slice(0, index + 1)
+        .map((item) => item.id)
+        .join("/"),
+    }))
+  );
+  let countLabel = $derived.by(() => {
+    const total = currentColumn?.items.length ?? 0;
+    if (multi) return `${total} 項目中 ${$selected_ids.size} 項目を選択`;
+    return `${total} 項目`;
+  });
+</script>
+
+<section class="ColumnView" aria-label="カラム表示">
+  {#if !root}
+    <p class="Empty">表示できるノードがありません</p>
+  {:else}
+    <div class="Columns" bind:this={viewport}>
+      {#each columns as column, columnIndex (column.parentPath)}
+        {@const width = column_widths.widthOf($column_widths, columnIndex)}
+        <div class="Column" style:width={`${width}px`}>
+          <div
+            class="List"
+            role="listbox"
+            tabindex="-1"
+            aria-label={`${nameOf(column.parent)} の中身`}
+            aria-multiselectable="true"
+            onclick={(event) => onColumnBackground(event, columnIndex)}
+            onkeydown={() => {}}
+          >
+            {#if column.items.length === 0}
+              <p class="ColumnEmpty">空です</p>
+            {/if}
+            {#each column.items as item, index (item.path)}
+              {@const isCurrent =
+                columnIndex === activeColumn &&
+                (item.path === current || (multi && $selected_ids.has(item.node.id)))}
+              {@const isTrail = !isCurrent && item.path === column.trailPath}
+              {@const dim = dimState(item.node.id)}
+              <div
+                class="Item"
+                class:Current={isCurrent}
+                class:Trail={isTrail}
+                class:Cycle={item.node.cycleReference}
+                class:Archived={item.node.archived}
+                class:DimPath={dim === "path"}
+                class:DimNone={dim === "none"}
+                role="option"
+                aria-selected={isCurrent || isTrail}
+                tabindex={item.path === current ||
+                (current === root.id && columnIndex === 0 && index === 0)
+                  ? 0
+                  : -1}
+                data-path={item.path}
+                data-node-id={item.node.id}
+                data-status={item.node.data.status ?? ""}
+                title={[
+                  nameOf(item.node),
+                  item.node.data.status ? statusLabel(item.node.data.status) : "",
+                  item.node.cycleReference ? "循環: 押すと置いてある所へ移る" : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n")}
+                onclick={(event) => onItemClick(event, columnIndex, item)}
+                onkeydown={(event) => onItemKeydown(event, columnIndex, index, item)}
+                onmousedown={(event) => {
+                  // 中ボタンの自動スクロールに入らないようにする。
+                  if (event.button === 1) event.preventDefault();
+                }}
+                onauxclick={(event) => {
+                  // ホイール（中ボタン）を押すと別のウィンドウで開く（一覧の行と同じ）。
+                  if (event.button !== 1) return;
+                  event.preventDefault();
+                  application.openDetail(item.node.id, nameOf(item.node), item.path);
+                }}
+              >
+                <span class="StatusDot" aria-hidden="true"></span>
+                {#if renaming === item.path}
+                  <input
+                    class="Rename"
+                    aria-label="ノード名"
+                    bind:this={renameInput}
+                    bind:value={renameText}
+                    onkeydown={onRenameKeydown}
+                    onclick={(event) => event.stopPropagation()}
+                    onblur={() => finishRename(true)}
+                  />
+                {:else}
+                  <span class="Name">{nameOf(item.node)}</span>
+                {/if}
+                {#if item.node.cycleReference}
+                  <span class="Badge">循環</span>
+                {:else if parentCount(item.node.id) > 1}
+                  <span class="Badge" title={`親が ${parentCount(item.node.id)} つあります`}
+                    >親 {parentCount(item.node.id)}</span
+                  >
+                {/if}
+                {#if application.isInbox?.(item.node.id) && $inbox_count}
+                  <span class="Badge Count">{$inbox_count}</span>
+                {/if}
+                {#if item.opens}
+                  <svg class="Chevron" viewBox="0 0 16 16" aria-hidden="true"
+                    ><path d="M6 3.5 10.5 8 6 12.5" /></svg
+                  >
+                {/if}
+              </div>
+            {/each}
+          </div>
+          <!-- 列の境目: ドラッグで幅、ダブルクリックで中身に合わせる（Alt で全部の列）。
+               キーでも ← → で幅を変えられる。 -->
+          <button
+            type="button"
+            class="Resizer"
+            aria-label={`「${nameOf(column.parent)}」の列の幅（${width}px）`}
+            title="ドラッグで幅を変える・ダブルクリックで中身に合わせる（Alt で全部の列）"
+            onpointerdown={(event) => startResize(event, columnIndex)}
+            onpointermove={moveResize}
+            onpointerup={endResize}
+            onpointercancel={endResize}
+            ondblclick={(event) => fitColumns(event, columnIndex)}
+            onkeydown={(event) => onResizeKey(event, columnIndex)}
+          >
+            <span class="Grip" aria-hidden="true"></span>
+          </button>
+        </div>
+      {/each}
+    </div>
+    <footer class="PathBar">
+      <nav class="PathTrail" aria-label="選んでいるノードまでの道">
+        {#each trail as step, index (step.path)}
+          {#if index > 0}<span class="PathSep" aria-hidden="true">›</span>{/if}
+          <button
+            type="button"
+            class="PathStep"
+            aria-current={index === trail.length - 1 ? "location" : undefined}
+            onclick={() => chooseByPath(step.path)}>{nameOf(step.node)}</button
+          >
+        {/each}
+      </nav>
+      <span class="Count" role="status">{countLabel}</span>
+    </footer>
+  {/if}
+</section>
+
+<style>
+  .ColumnView {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+  .Empty {
+    margin: var(--sp4);
+    color: var(--fg-muted);
+  }
+  .Columns {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto hidden;
+  }
+  .Column {
+    position: relative;
+    display: flex;
+    flex: none;
+    min-height: 0;
+    border-right: 1px solid var(--border-subtle, var(--theme-color-Main-dark));
+  }
+  .List {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: var(--sp1);
+    overflow: hidden auto;
+    outline: none;
+  }
+  .ColumnEmpty {
+    margin: var(--sp2);
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
+  .Item {
+    display: flex;
+    align-items: center;
+    gap: var(--sp2);
+    min-height: var(--tap-min);
+    padding: 0 var(--sp1) 0 var(--sp2);
+    border-radius: var(--shape-sm);
+    color: var(--fg-default);
+    font-size: var(--font-body-md);
+    cursor: default;
+    user-select: none;
+    outline: none;
+  }
+  .Item:hover {
+    background-color: var(--hover-bg);
+  }
+  .Item:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  /* 通ってきた項目（手前の列）と、ペインから離れたときの選択は弱く塗る。 */
+  .Item.Trail,
+  .Item.Current {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 16%, transparent);
+  }
+  /* いま操作している列の選択は、ペインにフォーカスがあるときだけ強く塗る（Finder と同じ）。 */
+  .ColumnView:focus-within .Item.Current {
+    background-color: var(--accent-emphasis);
+    color: var(--accent-on-emphasis);
+  }
+  .Name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .Rename {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 1.375rem;
+    padding: 0 var(--sp1);
+    border: 1px solid var(--theme-color-Primary-main);
+    border-radius: var(--shape-xs);
+    background: var(--theme-color-Main-light);
+    color: var(--theme-color-Sub-main);
+    font: inherit;
+  }
+  .Cycle .Name {
+    font-style: italic;
+    color: var(--fg-muted);
+  }
+  .Archived .Name {
+    color: var(--fg-muted);
+    text-decoration: line-through;
+  }
+  /* 「薄くする」で絞っているとき: 合う項目への道は少し、合わない項目はもっと薄く。 */
+  .Item.DimPath > :not(.Rename) {
+    opacity: 0.6;
+  }
+  .Item.DimNone > :not(.Rename) {
+    opacity: 0.35;
+  }
+  .Item.DimPath:hover > *,
+  .Item.DimNone:hover > *,
+  .ColumnView:focus-within .Item.Current > * {
+    opacity: 1;
+  }
+  .Badge {
+    flex: none;
+    color: inherit;
+    opacity: 0.75;
+    font-size: var(--font-label-sm);
+  }
+  .Badge.Count {
+    min-width: 1.25rem;
+    padding: 0 var(--sp1);
+    border-radius: var(--shape-pill);
+    background-color: color-mix(in srgb, currentcolor 16%, transparent);
+    text-align: center;
+  }
+  .Chevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.7;
+  }
+  .StatusDot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--border-default);
+  }
+  .Item[data-status="Open"] .StatusDot {
+    background-color: var(--theme-color-Primary-main);
+  }
+  .Item[data-status="In Progress"] .StatusDot {
+    background-color: var(--theme-color-Info-main);
+  }
+  .Item[data-status="Pending"] .StatusDot {
+    background-color: var(--theme-color-Warning-main);
+  }
+  .Item[data-status="Completed"] .StatusDot,
+  .Item[data-status="Canceled"] .StatusDot {
+    background-color: var(--theme-color-Success-main);
+  }
+  /* 選んで塗った項目の上でも点が見えるように縁を付ける。 */
+  .ColumnView:focus-within .Item.Current .StatusDot {
+    box-shadow: 0 0 0 1px var(--accent-on-emphasis);
+  }
+  /* 列の境目。線そのものは列の右の罫線で、ここは掴む場所（下につまみを出す。Finder と同じ）。 */
+  .Resizer {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    z-index: 1;
+    width: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .Resizer:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+  .Grip {
+    position: absolute;
+    bottom: var(--sp1);
+    left: 1px;
+    width: 6px;
+    height: 14px;
+    border-right: 1px solid var(--fg-muted);
+    border-left: 1px solid var(--fg-muted);
+    opacity: 0.5;
+  }
+  .Resizer:hover .Grip {
+    opacity: 1;
+  }
+  .PathBar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp2);
+    min-height: var(--tap-min);
+    padding: 0 var(--sp2);
+    border-top: 1px solid var(--border-subtle, var(--theme-color-Main-dark));
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
+  .PathTrail {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .PathStep {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 12rem;
+    padding: 0 var(--sp1);
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--shape-xs);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .PathStep:hover {
+    background-color: var(--hover-bg);
+    color: var(--fg-default);
+  }
+  .PathStep[aria-current="location"] {
+    color: var(--fg-default);
+  }
+  .PathSep {
+    flex: none;
+  }
+  .Count {
+    flex: none;
+    white-space: nowrap;
+  }
+</style>

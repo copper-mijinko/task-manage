@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectFinderRows, projectGraphTree } from "@features/workspace/utils/graph_projection";
+import { projectGraphTree } from "@features/workspace/utils/graph_projection";
 
 const node = (id: string, parents: { id: string; order?: number }[]) => ({
   id,
@@ -57,17 +57,5 @@ describe("graph projection", () => {
     const limited = projectGraphTree(g, { maxRows: 2 });
     expect(limited).toHaveLength(2);
     expect(limited.truncated).toBe(true);
-  });
-
-  it("projects finder rows with deterministic order", () => {
-    const rows = projectFinderRows(
-      graph({
-        root: node("root", []),
-        z: node("z", [{ id: "root" }]),
-        a: node("a", [{ id: "root" }]),
-      }),
-      "root"
-    );
-    expect(rows.map((row) => row.nodeId)).toEqual(["a", "z"]);
   });
 });

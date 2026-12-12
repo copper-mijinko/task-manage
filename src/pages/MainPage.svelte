@@ -38,6 +38,7 @@
   import DailyView from "@features/daily/components/DailyView.svelte";
   import OverviewMap from "@features/overview/components/OverviewMap.svelte";
   import { list_view } from "@features/overview/stores/list_view";
+  import ColumnView from "@features/overview/components/ColumnView.svelte";
   import { closeDailyView, daily_view, openDailyView } from "@features/daily/stores/daily";
   import {
     convertMemoContent,
@@ -739,14 +740,15 @@
   /** @type {{ value: import("@features/overview/stores/list_view").ListView, label: string, title: string }[]} */
   // 一覧のペインの見方。日ごとも一覧・マップと同じ「見方」なので、ここに並べる
   // （以前はヘッダーの「探す」「Inbox」と並ぶボタンだった）。
-  /** @type {{ value: "tree" | "map" | "daily"; label: string; title: string }[]} */
+  /** @type {{ value: "tree" | "map" | "columns" | "daily"; label: string; title: string }[]} */
   const LIST_VIEWS = [
     { value: "tree", label: "一覧", title: "一覧" },
     { value: "map", label: "マップ", title: "マップ" },
+    { value: "columns", label: "カラム", title: "カラム（Finder のように列でたどる）" },
     { value: "daily", label: "日ごと", title: "日ごと（今日・これからの予定・これまでの記録）" },
   ];
   let currentListView = $derived($daily_view.open ? "daily" : $list_view);
-  /** @param {"tree" | "map" | "daily"} value */
+  /** @param {"tree" | "map" | "columns" | "daily"} value */
   function chooseListView(value) {
     if (value === "daily") {
       openDailyView();
@@ -793,7 +795,7 @@
             {#if $list_view === "map" && !$daily_view.open}
               <HelpMark label="マップの操作" section="map" />
             {/if}
-            <!-- 一覧（ツリー）・俯瞰マップ・日ごと。範囲（パンくず）はどれも同じ。 -->
+            <!-- 一覧（ツリー）・俯瞰マップ・カラム・日ごと。範囲（パンくず）はどれも同じ。 -->
             <div class="ViewSwitch ui-segmented" role="radiogroup" aria-label="一覧の出し方">
               {#each LIST_VIEWS as option (option.value)}
                 <button
@@ -1017,7 +1019,11 @@
               </div>
             </div>
             <ActiveFilterBar />
-            <div class="TreeAndGantt">
+            {#if $list_view === "columns"}
+              <ColumnView />
+            {/if}
+            <!-- カラム表示のあいだもツリーは残しておく（ツールバーの操作が選択を共有する）。 -->
+            <div class="TreeAndGantt" class:TreeHidden={$list_view === "columns"}>
               {#if $ganttVisible}
                 <SplitPanes
                   defaultRatio={[3, 2]}
@@ -1356,6 +1362,9 @@
     container: list-body / inline-size;
   }
   .ListBodyHidden {
+    display: none;
+  }
+  .TreeHidden {
     display: none;
   }
   .TreeAndGantt {

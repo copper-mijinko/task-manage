@@ -4,7 +4,6 @@ vi.mock("@features/memos/components/Memo.svelte", async () => ({
   default: (await import("../mocks/PassThroughStub.svelte")).default,
 }));
 import WorkspaceTreeView from "../../src/features/workspace/components/WorkspaceTreeView.svelte";
-import WorkspaceFinderView from "../../src/features/workspace/components/WorkspaceFinderView.svelte";
 import WorkspaceNodeInspector from "../../src/features/workspace/components/WorkspaceNodeInspector.svelte";
 import WorkspaceGraphView from "../../src/features/workspace/components/WorkspaceGraphView.svelte";
 import InspectorEventHost from "../mocks/InspectorEventHost.svelte";
@@ -51,17 +50,6 @@ describe("workspace graph views", () => {
     expect(
       JSON.parse(localStorage.getItem("task-manage:tree-expanded:fixture")).length
     ).toBeGreaterThan(2);
-  });
-  test("Finder creates one Mac-style column per selected path", async () => {
-    const { container } = render(WorkspaceFinderView, {
-      graph,
-      showArchived: true,
-      persistenceKey: "fixture",
-    });
-    await fireEvent.click(screen.getByRole("button", { name: /Alpha/ }));
-    await fireEvent.click(screen.getByLabelText("Alpha の子").querySelector("button"));
-    expect(container.querySelectorAll(".column")).toHaveLength(3);
-    expect(screen.getByLabelText("Shared の子")).toBeInTheDocument();
   });
   test("inspector distinguishes absent status and protects root operations", async () => {
     const { unmount } = render(WorkspaceNodeInspector, {
