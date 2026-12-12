@@ -474,11 +474,9 @@
   }
   // 運んでいる途中で列が開き直す（ばねで開く）と、掴んだ項目が描き直されて消え、その
   // 項目に dragend が届かない。運び終えるとマウスの移動がまた届くので、そこで片付ける
-  // （運んでいるあいだはマウスの移動は来ない）。ただし描き直しのあと、ブラウザーが押した
-  // ままのボタンを添えた合成の移動を送ってくることがあるので、ボタンが離れた移動だけを見る
-  // （それで片付けると、落としても何も起きない）。
-  function onWindowMouseMove(event) {
-    if (dragging && (event.buttons & 1) === 0) onDragEnd();
+  // （運んでいるあいだはマウスの移動は来ない）。
+  function onWindowMouseMove() {
+    if (dragging) onDragEnd();
   }
   /** 運んでいるもの（とその中）へは落とせない。 */
   function dropAllowed(path) {
