@@ -31,6 +31,8 @@
   import { userErrorMessage } from "@lib/utils/error_messages";
   import TaskMenu from "@features/tasks/components/TaskMenu.svelte";
   import { nodeMenu } from "@features/tasks/utils/node_menu";
+  import { listNodeMenu } from "@features/tasks/utils/list_node_menu";
+  import PlaceMark from "@features/tasks/components/PlaceMark.svelte";
   import { MENU_ICON } from "@features/tasks/utils/menu_icons";
   import { getTopLevelSelection } from "@features/tasks/utils/tree_control";
 
@@ -103,7 +105,19 @@
   let multi = $derived($selected_ids.size > 1);
 
   const nameOf = (node) => node?.data?.name || "（名前なし）";
-  const parentCount = (id) => $records?.[id]?.parents?.length ?? 0;
+  /** 置き場所の印（一覧の行と同じ決め方）。 */
+  /** @returns {{ kind: "shared" | "inbox" | "knowledge" | "none", places?: string[] }} */
+  function placeMarkOf(id) {
+    const parents = $records?.[id]?.parents ?? [];
+    if (parents.length > 1)
+      return {
+        kind: "shared",
+        places: parents.map((parent) => $records?.[parent.id]?.name || "（名前なし）"),
+      };
+    if (application.isInbox?.(id)) return { kind: "inbox" };
+    if ($knowledgeStore && $knowledgeStore === id) return { kind: "knowledge" };
+    return { kind: "none" };
+  }
   /** 「薄くする」で絞っているときの当たり方（"match" | "path" | "none"）。絞っていなければ空。 */
   const dimState = (id) => ($filter_states ? ($filter_states.get(id) ?? "none") : "");
 
@@ -316,138 +330,17 @@
   function menuItemsFor(item) {
     const id = item.node.id;
     const record = $records?.[id];
-    const archived = Boolean(item.node.archived || record?.archived);
-    const protectedNode = Boolean(application.isProtected?.(id));
-    const isMulti = $selected_ids.size > 1 && $selected_ids.has(id);
-    const count = isMulti ? `${$selected_ids.size}件 ` : "";
-    const isToday = Boolean(record?.today);
     const knowledgeId = $knowledgeStore ?? null;
-    const inKnowledge = Boolean(record?.parents?.some((parent) => parent.id === knowledgeId));
-    const knowledgeReason = !knowledgeId
-      ? "ナレッジの置き場所がありません"
-      : id === knowledgeId
-        ? "このノードがナレッジの置き場所です"
-        : inKnowledge
-          ? "すでにナレッジにあります"
-          : isMulti
-            ? "1 行ずつ行います"
-            : "";
-    return nodeMenu({
-      name: [
-        {
-          title: "名前を変更",
-          action: "rename",
-          shortcut: "Enter",
-          disabled: isMulti || archived || protectedNode,
-          icon: MENU_ICON.rename,
-        },
-      ],
-      add: [
-        {
-          title: "下にノードを追加",
-          action: "addBelow",
-          shortcut: "Ctrl+Shift+N",
-          disabled: isMulti || archived,
-          icon: MENU_ICON.addBelow,
-        },
-        {
-          title: "子ノードを追加",
-          action: "addChild",
-          shortcut: "Ctrl+Enter",
-          disabled: isMulti || archived,
-          icon: MENU_ICON.addChild,
-        },
-      ],
-      clipboard: [
-        {
-          title: `${count}切り取り`,
-          action: "cutTask",
-          shortcut: "Ctrl+X",
-          disabled: archived || protectedNode,
-          icon: MENU_ICON.cut,
-        },
-        { title: `${count}コピー`, action: "copyTask", shortcut: "Ctrl+C", icon: MENU_ICON.copy },
-        {
-          title: "子ノードとして貼り付け",
-          action: "pasteTask",
-          shortcut: "Ctrl+V",
-          disabled: archived || $copied.length === 0,
-          icon: MENU_ICON.paste,
-        },
-      ],
-      place: [
-        ...(protectedNode
-          ? []
-          : [
-              {
-                title: `${count}移動…`,
-                action: "moveTo",
-                disabled: archived,
-                icon: MENU_ICON.moveTo,
-              },
-            ]),
-        ...(!isMulti && !protectedNode && (record?.parents?.length ?? 0) > 1
-          ? [{ title: "この親から外す", action: "detach", icon: MENU_ICON.detach }]
-          : []),
-      ],
-      mark: protectedNode
-        ? []
-        : [
-            {
-              title: isToday ? "今日から外す" : "今日に入れる",
-              action: isToday ? "unsetToday" : "setToday",
-              icon: MENU_ICON.today,
-            },
-            {
-              title: "ナレッジにも置く",
-              action: "addToKnowledge",
-              disabled: Boolean(knowledgeReason),
-              disabledReason: knowledgeReason,
-              icon: MENU_ICON.knowledge,
-            },
-          ],
-      open: [
-        {
-          title: "別のウィンドウで開く",
-          action: "openWindow",
-          shortcut: "中クリック",
-          disabled: isMulti,
-          icon: MENU_ICON.openWindow,
-        },
-        {
-          title: "添付のフォルダを開く",
-          action: "openAttachmentsFolder",
-          disabled: isMulti,
-          icon: MENU_ICON.attachmentsFolder,
-        },
-      ],
-      remove: protectedNode
-        ? []
-        : archived
-          ? [
-              { title: `${count}復元`, action: "restoreTask", icon: MENU_ICON.restore },
-              {
-                title: `${count}完全に削除`,
-                action: "permanentDeleteTask",
-                icon: MENU_ICON.trash,
-                danger: true,
-              },
-            ]
-          : [
-              {
-                title: `${count}アーカイブ`,
-                action: "deleteTask",
-                shortcut: "Delete",
-                icon: MENU_ICON.archive,
-                caution: true,
-              },
-              {
-                title: `${count}完全に削除`,
-                action: "permanentDeleteTask",
-                icon: MENU_ICON.trash,
-                danger: true,
-              },
-            ],
+    return listNodeMenu({
+      id,
+      archived: Boolean(item.node.archived || record?.archived),
+      protectedNode: Boolean(application.isProtected?.(id)),
+      selectedIds: $selected_ids,
+      isToday: Boolean(record?.today),
+      knowledgeId,
+      inKnowledge: Boolean(record?.parents?.some((parent) => parent.id === knowledgeId)),
+      parentCount: record?.parents?.length ?? 0,
+      hasClipboard: $copied.length > 0,
     });
   }
   /** 根（1 本目の列の何もない所）のメニュー: 足す・貼り付けるだけ。 */
@@ -977,6 +870,10 @@
                   }}
                 >
                   <span class="StatusDot" aria-hidden="true"></span>
+                  <!-- 置き場所の印（多親・Inbox・ナレッジ）は一覧の行と同じ部品・同じ位置。 -->
+                  {#if !item.node.cycleReference}
+                    <PlaceMark {...placeMarkOf(item.node.id)} />
+                  {/if}
                   {#if renaming === item.path}
                     <input
                       class="Rename"
@@ -992,13 +889,11 @@
                   {/if}
                   {#if item.node.cycleReference}
                     <span class="Badge">循環</span>
-                  {:else if parentCount(item.node.id) > 1}
-                    <span class="Badge" title={`親が ${parentCount(item.node.id)} つあります`}
-                      >親 {parentCount(item.node.id)}</span
-                    >
                   {/if}
                   {#if application.isInbox?.(item.node.id) && $inbox_count}
-                    <span class="Badge Count">{$inbox_count}</span>
+                    <span class="Badge Count" title={`未仕分け ${$inbox_count} 件`}
+                      >{$inbox_count}</span
+                    >
                   {/if}
                   {#if item.opens}
                     <svg class="Chevron" viewBox="0 0 16 16" aria-hidden="true"

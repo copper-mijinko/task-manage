@@ -8,6 +8,13 @@
   import { statusLabel } from "@lib/utils/status_labels";
   import { showNotice } from "@stores/notice";
   import HelpMark from "@features/help/components/HelpMark.svelte";
+  import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
+  import { filter } from "@features/search/stores/search";
+  import { list_filter_mode } from "@features/search/stores/filter_mode";
+  import { filterMatchStates, hasActiveFilter } from "@features/tasks/utils/tree_control";
+  import { projectTreeGrid } from "@features/workspace/application/tree_projection";
+  import { node_bodies, workspace_graph } from "@features/workspace/stores/graph";
+  import { table_selected_id } from "@stores";
 
   /**
    * 「日ごと」の一覧。一覧のペインで、ツリーの代わりにノードを日付ごとに出す。
@@ -38,7 +45,23 @@
 
   let rootId = $derived(Object.values($records ?? {}).find((r) => !r.parents?.length)?.id);
   let inboxId = $derived(Object.keys($records ?? {}).find((id) => application.isInbox(id)));
-  let days = $derived(buildDaily($records ?? {}, today, { past, rootId, inboxId }));
+  let allDays = $derived(buildDaily($records ?? {}, today, { past, rootId, inboxId }));
+
+  // 絞り込みは一覧・マップ・カラムと同じもの・同じ当たり方（名前で合ったノードの子孫も合う）。
+  // 日ごとはワークスペース全体を見るので、全体の木で当たり方を調べる。「隠す」なら合わない
+  // ものを出さず、「薄くする」なら薄く出す。
+  let filtering = $derived(hasActiveFilter($filter));
+  let matchStates = $derived.by(() => {
+    if (!filtering || !$workspace_graph) return null;
+    const whole = projectTreeGrid($workspace_graph, $workspace_graph.rootId, $node_bodies);
+    return filterMatchStates(whole?.data, $filter);
+  });
+  const matches = (id) => !matchStates || matchStates.get(id) === "match";
+  let days = $derived(
+    matchStates && $list_filter_mode !== "dim"
+      ? allDays.map((day) => ({ ...day, entries: day.entries.filter((e) => matches(e.id)) }))
+      : allDays
+  );
 
   const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
   function dayLabel(date) {
@@ -74,7 +97,8 @@
   }
 
   async function open(entry) {
-    const outcome = await application.navigateToNode(entry.id, { clearFilters: true });
+    // 合う項目は絞り込んだまま開ける（一覧にも出ている）。一覧で見えないときだけ外す。
+    const outcome = await application.navigateToNode(entry.id, { clearFilters: "ifHidden" });
     if (outcome?.error) showNotice(outcome.error);
   }
 </script>
@@ -89,6 +113,9 @@
           type="button"
           class="Entry"
           class:Done={entry.kinds.includes("completed") && dayItem.relation !== "future"}
+          class:Current={$table_selected_id === entry.id}
+          class:Unmatched={!matches(entry.id)}
+          aria-current={$table_selected_id === entry.id ? "true" : undefined}
           data-status={entry.status ?? ""}
           onclick={() => open(entry)}
         >
@@ -132,6 +159,7 @@
     </div>
     <!-- 一覧へは、「一覧の出し方」の「一覧」で戻る（同じことをするボタンを 2 つ置かない）。 -->
   </div>
+  <ActiveFilterBar />
   <div class="Days">
     {#each days as dayItem (dayItem.date)}
       <section
@@ -145,7 +173,11 @@
           <span class="DayRelation">{RELATION[dayItem.relation]}</span>
         </h3>
         {#if dayItem.entries.length === 0}
-          <p class="Empty">今日やるものはありません。行のメニューの「今日に入れる」で足せます</p>
+          <p class="Empty">
+            {filtering
+              ? "絞り込みに合うものはありません"
+              : "今日やるものはありません。行のメニューの「今日に入れる」で足せます"}
+          </p>
         {/if}
         {#if $daily_grouping === "project"}
           {#each groupByTop(dayItem.entries, $records ?? {}) as group (group.id)}
@@ -337,6 +369,14 @@
     min-width: 0;
     overflow-wrap: anywhere;
     font-size: var(--font-body-md);
+  }
+  /* 詳細に出しているもの（一覧・マップ・カラムの選択と同じ）。 */
+  .Entry.Current {
+    background-color: color-mix(in srgb, var(--theme-color-Sub-main) 16%, transparent);
+  }
+  /* 「薄くする」で絞っているときの、合わないもの（一覧と同じ薄さ）。 */
+  .Entry.Unmatched > * {
+    opacity: 0.35;
   }
   .Entry.Done .EntryName {
     color: var(--fg-muted);
