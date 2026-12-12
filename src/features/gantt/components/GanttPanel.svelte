@@ -73,8 +73,14 @@
     return "future";
   }
 
+  // 日付の書き方の規則は、組み立てが重い（見出しの日付の数だけ作ると、表示の切り替えで
+  // 目に見えて待つ）。言語と書き方ごとに 1 つ作って使い回す。
+  const dateFormats = new Map();
   function formatLocalDate(date, options) {
-    return new Intl.DateTimeFormat(locale, options).format(date);
+    const key = `${locale}|${JSON.stringify(options)}`;
+    let format = dateFormats.get(key);
+    if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(locale, options)));
+    return format.format(date);
   }
 
   let timelineStart = $state(new Date());

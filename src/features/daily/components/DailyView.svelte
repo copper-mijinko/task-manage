@@ -322,6 +322,12 @@
     padding: 0;
     list-style: none;
   }
+  /* 期限切れが何百件もある日でも、見えていない項目の配置の計算は飛ばす（開いたときの
+     「今日」への移動が、全項目の配置を待たない）。大きさは 1 行ぶんの見込みで取っておく。 */
+  .Entries > li {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 42px;
+  }
   /* 項目: [印] [名前 ……… 種類] / [空き] [状態・場所・期限]。 */
   .Entry {
     display: grid;

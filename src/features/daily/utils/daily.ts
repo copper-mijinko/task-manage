@@ -46,6 +46,9 @@ export interface DailyDay {
 }
 
 const SETTLED = new Set(["Completed", "Canceled"]);
+// 並べ替えのたびに言語の規則を組み立て直さないよう、1 つを使い回す（localeCompare に
+// 言語を渡すと、比べるたびに作り直して、数千件では目に見えて遅い）。
+const byName = new Intl.Collator("ja").compare;
 const KIND_ORDER: DailyKind[] = ["overdue", "today", "due", "start", "completed", "created"];
 
 /** 最初の親をたどって、ワークスペースの直下のノード（そのノード自身が直下ならそれ）。 */
@@ -154,22 +157,25 @@ export function buildDaily(
     add(day(record.createdAt), record, "created", time(record.createdAt));
   }
 
-  const rank = (entry: DailyEntry) =>
-    Math.min(...entry.kinds.map((kind) => KIND_ORDER.indexOf(kind)));
+  const kindRank = (kind: DailyKind) => KIND_ORDER.indexOf(kind);
   const days: DailyDay[] = [];
   for (let offset = future; offset >= -past; offset -= 1) {
     const date = addDays(today, offset);
     const entries = [...(byDay.get(date)?.values() ?? [])];
     const relation = offset > 0 ? "future" : offset === 0 ? "today" : "past";
     if (!entries.length && relation !== "today") continue;
-    for (const entry of entries)
-      entry.kinds.sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
+    // 並べる前に、項目ごとの順位を 1 回だけ求めておく。
+    const rank = new Map<DailyEntry, number>();
+    for (const entry of entries) {
+      entry.kinds.sort((a, b) => kindRank(a) - kindRank(b));
+      rank.set(entry, kindRank(entry.kinds[0]));
+    }
     entries.sort(
       (a, b) =>
-        rank(a) - rank(b) ||
+        rank.get(a)! - rank.get(b)! ||
         // 記録は新しい時刻を上に。予定は名前順。
         (b.time ?? "").localeCompare(a.time ?? "") ||
-        a.name.localeCompare(b.name, "ja")
+        byName(a.name, b.name)
     );
     days.push({ date, relation, entries });
   }
