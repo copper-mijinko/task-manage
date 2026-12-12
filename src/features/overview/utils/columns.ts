@@ -102,3 +102,27 @@ export function parentPathOf(path: string): string | null {
   const parts = path.split("/");
   return parts.length > 1 ? parts.slice(0, -1).join("/") : null;
 }
+
+/**
+ * 横に送る位置。いま操作している列と、その次の列（開いた中身）が見えるようにする。
+ * 送る位置は列の始まりにそろえる（左の列が途中で切れて、閉じた列のように見えないように）。
+ * 両方が収まらなければ、いま操作している列を左端に置く。送らなくてよければ null。
+ */
+export function columnScrollLeft(
+  columns: { start: number; end: number }[],
+  active: number,
+  scrollLeft: number,
+  width: number
+): number | null {
+  const current = columns[active];
+  if (!current) return null;
+  const last = columns[Math.min(columns.length - 1, active + 1)];
+  const aligned = columns.some((column) => column.start === scrollLeft);
+  if (aligned && current.start >= scrollLeft && last.end <= scrollLeft + width) return null;
+  // 右端の列が収まる、いちばん左の境目。いま操作している列より右には行かない。
+  const fits = columns.find(
+    (column) => column.start >= last.end - width && column.start <= current.start
+  );
+  const left = fits ? fits.start : current.start;
+  return left === scrollLeft ? null : left;
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildColumns,
+  columnScrollLeft,
   parentPathOf,
   resolvePath,
   type ColumnTreeNode,
@@ -75,5 +76,32 @@ describe("parentPathOf", () => {
   it("drops the last id", () => {
     expect(parentPathOf("root/a/a1")).toBe("root/a");
     expect(parentPathOf("root")).toBeNull();
+  });
+});
+
+describe("columnScrollLeft", () => {
+  // 幅 220 の列が 4 本、見える幅は 500（2 本と少し）。
+  const columns = [0, 220, 440, 660].map((start) => ({ start, end: start + 220 }));
+
+  it("scrolls to a column start so no column is cut in half", () => {
+    // 3 本目を操作中で、4 本目に中身が開いた: 3 本目の始まりへ（880 - 500 = 380 は途中なので 440）。
+    expect(columnScrollLeft(columns, 2, 0, 500)).toBe(440);
+  });
+
+  it("keeps the active column and the next one both visible when they fit", () => {
+    expect(columnScrollLeft(columns, 1, 0, 500)).toBe(220);
+    expect(columnScrollLeft(columns.slice(0, 2), 0, 0, 500)).toBeNull();
+  });
+
+  it("does not move when the columns already show from a column start", () => {
+    expect(columnScrollLeft(columns, 2, 440, 500)).toBeNull();
+  });
+
+  it("realigns a scroll that stopped in the middle of a column", () => {
+    expect(columnScrollLeft(columns, 2, 455, 500)).toBe(440);
+  });
+
+  it("goes back left when the active column is left of the view", () => {
+    expect(columnScrollLeft(columns, 0, 440, 500)).toBe(0);
   });
 });

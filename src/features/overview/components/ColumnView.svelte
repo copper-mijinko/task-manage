@@ -1,7 +1,12 @@
 <script>
   import { getContext, tick } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
-  import { buildColumns, parentPathOf, resolvePath } from "@features/overview/utils/columns";
+  import {
+    buildColumns,
+    columnScrollLeft,
+    parentPathOf,
+    resolvePath,
+  } from "@features/overview/utils/columns";
   import {
     column_widths,
     COLUMN_WIDTH_MIN,
@@ -43,6 +48,7 @@
   column_widths.load();
 
   let viewport = $state();
+  let viewportWidth = $state(0);
   /** 名前を変えている項目の経路。 */
   let renaming = $state(null);
   let renameText = $state("");
@@ -273,21 +279,31 @@
     });
   });
 
+  /** 右の余白の幅: 最後の列の始まりまで送れるだけ（列が全部収まっていれば要らない）。 */
+  let filler = $derived.by(() => {
+    const widths = columns.map((_, index) => column_widths.widthOf($column_widths, index));
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    if (total <= viewportWidth) return 0;
+    return Math.max(0, viewportWidth - (widths.at(-1) ?? 0));
+  });
   // 選んだ項目と、開いた列が見えるように横へ送る（Finder と同じく右端を見せる）。
+  // 送る位置は列の境目にそろえる。途中で止めると、左の列が名前の切れた細い帯で残り、
+  // 閉じた列のように見える。
   $effect(() => {
     void columns.length;
     void current;
     void tick().then(() => {
       if (!viewport) return;
-      const shown = viewport.querySelectorAll(".Column");
-      const last = shown[Math.min(shown.length - 1, activeColumn + 1)];
-      if (!last) return;
-      const right = last.offsetLeft + last.offsetWidth;
-      if (right > viewport.scrollLeft + viewport.clientWidth)
-        viewport.scrollTo({ left: right - viewport.clientWidth, behavior: "smooth" });
-      const active = shown[activeColumn];
-      if (active && active.offsetLeft < viewport.scrollLeft)
-        viewport.scrollTo({ left: active.offsetLeft, behavior: "smooth" });
+      const left = columnScrollLeft(
+        [...viewport.querySelectorAll(".Column")].map((column) => ({
+          start: column.offsetLeft,
+          end: column.offsetLeft + column.offsetWidth,
+        })),
+        activeColumn,
+        viewport.scrollLeft,
+        viewport.clientWidth
+      );
+      if (left !== null) viewport.scrollTo({ left, behavior: "smooth" });
     });
   });
 
@@ -371,7 +387,7 @@
   {#if !root}
     <p class="Empty">表示できるノードがありません</p>
   {:else}
-    <div class="Columns" bind:this={viewport}>
+    <div class="Columns" bind:this={viewport} bind:clientWidth={viewportWidth}>
       {#each columns as column, columnIndex (column.parentPath)}
         {@const width = column_widths.widthOf($column_widths, columnIndex)}
         <div class="Column" style:width={`${width}px`}>
@@ -480,6 +496,9 @@
           </button>
         </div>
       {/each}
+      <!-- 右の余白: どの列の始まりにも送れるようにする（いちばん右まで送ったところで
+           止まると、左の列が途中で切れて残る）。 -->
+      <div class="Filler" aria-hidden="true" style:width={`${filler}px`}></div>
     </div>
     <footer class="PathBar">
       <nav class="PathTrail" aria-label="選んでいるノードまでの道">
@@ -511,10 +530,15 @@
     color: var(--fg-muted);
   }
   .Columns {
+    /* 列の位置（offsetLeft）を、この並びの左端から測る。 */
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto hidden;
+  }
+  .Filler {
+    flex: none;
   }
   .Column {
     position: relative;
