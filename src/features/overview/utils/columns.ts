@@ -137,7 +137,12 @@ export const SHOWN_COLUMN_MIN = 120;
 export interface ColumnLayout {
   /** 開いて見せる最初の列。これより左は畳む。 */
   firstShown: number;
-  /** 列ごとの見せる幅（畳んだ列は帯の幅）。 */
+  /**
+   * 帯が並びきらないとき、まとめて 1 本の「…」の帯にする左の列の数（0 ならまとめない）。
+   * 「…」の帯は `merged - 1` 本目の位置に置き、それより左の列は描かない。
+   */
+  merged: number;
+  /** 列ごとの見せる幅（畳んだ列は帯の幅、描かない列は 0）。 */
   widths: number[];
 }
 
@@ -146,8 +151,9 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 /**
  * 列の並べ方。開いて見せるのは、いま操作している列とその中身の列を含む右から
  * `shown` 本（中身の列がなければ、いま操作している列を右端にした `shown` 本）。
- * それより左の列は、親があるとわかる細い帯に畳む。開いた列がペインに収まらなければ、
- * 同じ割合で `min` まで縮める（それでも収まらないほど狭いときは横に送る）。
+ * それより左の列は、親があるとわかる細い帯に畳む。帯は、開いた列を `min` の幅で
+ * 残せるだけ並べ、並びきらない古い方は 1 本の「…」の帯にまとめる。開いた列が
+ * ペインに収まらなければ、同じ割合で `min` まで縮める。
  */
 export function columnLayout(
   widths: number[],
@@ -158,7 +164,12 @@ export function columnLayout(
   const last = Math.min(widths.length - 1, active + 1);
   const firstShown = Math.max(0, last - (shown - 1));
   const open = widths.slice(firstShown);
-  const room = available - firstShown * collapsed;
+  const maxStrips = available
+    ? Math.max(1, Math.floor((available - open.length * min) / collapsed))
+    : Infinity;
+  const merged = firstShown > maxStrips ? firstShown - maxStrips + 1 : 0;
+  const strips = Math.min(firstShown, maxStrips);
+  const room = available - strips * collapsed;
   const total = sum(open);
   const fitted =
     !available || total <= room
@@ -168,6 +179,12 @@ export function columnLayout(
         );
   return {
     firstShown,
-    widths: [...Array.from({ length: firstShown }, () => collapsed), ...fitted],
+    merged,
+    widths: [
+      ...Array.from({ length: firstShown }, (_, index) =>
+        merged && index < merged - 1 ? 0 : collapsed
+      ),
+      ...fitted,
+    ],
   };
 }

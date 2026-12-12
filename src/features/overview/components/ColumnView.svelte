@@ -309,10 +309,11 @@
     void tick().then(() => {
       if (!viewport) return;
       const left = columnScrollLeft(
-        [...viewport.querySelectorAll(".Column")].map((column) => ({
-          start: column.offsetLeft,
-          end: column.offsetLeft + column.offsetWidth,
-        })),
+        columns.map((_, index) => {
+          const column = columnElement(index);
+          const start = column?.offsetLeft ?? 0;
+          return { start, end: start + (column?.offsetWidth ?? 0) };
+        }),
         activeColumn,
         viewport.scrollLeft,
         viewport.clientWidth
@@ -320,6 +321,33 @@
       if (left !== null) viewport.scrollTo({ left, behavior: "smooth" });
     });
   });
+
+  // 下の道が並びきらないとき、切れた左端をぼかす。
+  let trailElement = $state();
+  let trailWidth = $state(0);
+  let trailClipped = $state(false);
+  $effect(() => {
+    void trail;
+    void trailWidth;
+    void tick().then(() => {
+      // 右寄せで並べるので、はみ出しは左に出る（scrollWidth には出ない）。先頭の位置で見る。
+      const first = trailElement?.firstElementChild;
+      if (first)
+        trailClipped =
+          first.getBoundingClientRect().left < trailElement.getBoundingClientRect().left - 1;
+    });
+  });
+
+  /** 列の要素（「…」にまとめて描いていない列は null）。 */
+  const columnElement = (index) =>
+    viewport?.querySelector(`[data-column-index="${index}"]`) ?? null;
+  /** 「…」の帯にまとめた列で通ってきた項目（古い順）。 */
+  let mergedSteps = $derived(
+    columns
+      .slice(0, layout.merged)
+      .map((column) => column.items.find((item) => item.path === column.trailPath))
+      .filter(Boolean)
+  );
 
   // ── 列の幅 ──
   let resizing = null;
@@ -345,7 +373,7 @@
   }
   /** 列の中身（いちばん長い名前）に合う幅。 */
   function fittedWidth(index) {
-    const column = viewport?.querySelectorAll(".Column")[index];
+    const column = columnElement(index);
     if (!column) return null;
     let widest = 0;
     for (const item of column.querySelectorAll(".Item")) {
@@ -405,7 +433,24 @@
     <div class="Columns" bind:this={viewport} bind:clientWidth={viewportWidth}>
       {#each columns as column, columnIndex (column.parentPath)}
         {@const width = shownWidths[columnIndex]}
-        {#if columnIndex < layout.firstShown}
+        {#if layout.merged && columnIndex < layout.merged - 1}
+          <!-- 「…」の帯にまとめた列は描かない。 -->
+        {:else if layout.merged && columnIndex === layout.merged - 1}
+          {@const names = mergedSteps.map((step) => nameOf(step.node)).join(" › ")}
+          <!-- 並びきらない古い親の帯は 1 本にまとめる。押すと、まとめた中のいちばん近い親に戻る。 -->
+          <button
+            type="button"
+            class="Column Collapsed Merged"
+            style:width={`${width}px`}
+            title={`${names}（${mergedSteps.length} 階層）`}
+            aria-label={`まとめて畳んだ ${mergedSteps.length} 階層: ${names}。「${nameOf(mergedSteps.at(-1)?.node)}」に戻る`}
+            data-column-index={columnIndex}
+            onclick={() => mergedSteps.length && chooseByPath(mergedSteps.at(-1).path)}
+          >
+            <span class="CollapsedName" aria-hidden="true">…</span>
+            <span class="MergedCount" aria-hidden="true">{mergedSteps.length}</span>
+          </button>
+        {:else if columnIndex < layout.firstShown}
           {@const step = column.items.find((item) => item.path === column.trailPath)}
           <!-- 畳んだ親の列: 通ってきた項目の名前を縦に出す。押すとその列まで戻って開く。 -->
           <button
@@ -420,7 +465,7 @@
             <span class="CollapsedName">{nameOf(step?.node)}</span>
           </button>
         {:else}
-          <div class="Column" style:width={`${width}px`}>
+          <div class="Column" style:width={`${width}px`} data-column-index={columnIndex}>
             <div
               class="List"
               role="listbox"
@@ -532,7 +577,13 @@
       <div class="Filler" aria-hidden="true" style:width={`${filler}px`}></div>
     </div>
     <footer class="PathBar">
-      <nav class="PathTrail" aria-label="選んでいるノードまでの道">
+      <nav
+        class="PathTrail"
+        class:Clipped={trailClipped}
+        aria-label="選んでいるノードまでの道"
+        bind:this={trailElement}
+        bind:clientWidth={trailWidth}
+      >
         {#each trail as step, index (step.path)}
           {#if index > 0}<span class="PathSep" aria-hidden="true">›</span>{/if}
           <button
@@ -601,6 +652,16 @@
   .Column.Collapsed:focus-visible {
     outline: 2px solid var(--focus-ring-color);
     outline-offset: -2px;
+  }
+  .Column.Merged {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--sp1);
+  }
+  .MergedCount {
+    font-size: var(--font-label-sm, 11px);
+    font-variant-numeric: tabular-nums;
   }
   .CollapsedName {
     max-height: 100%;
@@ -784,17 +845,23 @@
     color: var(--fg-muted);
     font-size: var(--font-label-md);
   }
+  /* 深いと並びきらないので、いまいる側（右端）を見せて、根の側を左で切る。 */
   .PathTrail {
     display: flex;
     flex: 1 1 auto;
+    justify-content: flex-end;
     align-items: center;
     gap: 2px;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
   }
+  .PathTrail.Clipped {
+    /* マスクは不透明度だけを見るので、色は何でもよい（色の値の直書きを避けて currentColor）。 */
+    mask-image: linear-gradient(to right, transparent, currentColor 2rem);
+  }
   .PathStep {
-    flex: 0 1 auto;
+    flex: none;
     min-width: 0;
     max-width: 12rem;
     padding: 0 var(--sp1);

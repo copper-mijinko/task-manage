@@ -109,9 +109,14 @@ describe("columnScrollLeft", () => {
 
 describe("columnLayout", () => {
   it("opens every column while there are three or fewer", () => {
-    expect(columnLayout([220, 220], 1, 800)).toEqual({ firstShown: 0, widths: [220, 220] });
+    expect(columnLayout([220, 220], 1, 800)).toEqual({
+      firstShown: 0,
+      merged: 0,
+      widths: [220, 220],
+    });
     expect(columnLayout([220, 220, 220], 1, 800)).toEqual({
       firstShown: 0,
+      merged: 0,
       widths: [220, 220, 220],
     });
   });
@@ -120,6 +125,7 @@ describe("columnLayout", () => {
     // 5 本、操作中は 4 本目（中身は 5 本目）: 3〜5 本目を開き、1・2 本目を帯にする。
     expect(columnLayout([220, 220, 220, 220, 220], 3, 800)).toEqual({
       firstShown: 2,
+      merged: 0,
       widths: [28, 28, 220, 220, 220],
     });
   });
@@ -127,6 +133,7 @@ describe("columnLayout", () => {
   it("ends at the active column when it opened nothing", () => {
     expect(columnLayout([220, 220, 220, 220], 3, 800)).toEqual({
       firstShown: 1,
+      merged: 0,
       widths: [28, 220, 220, 220],
     });
   });
@@ -135,6 +142,15 @@ describe("columnLayout", () => {
     // 帯 28 を引いた 472 を 3 本で分ける。
     expect(columnLayout([220, 220, 220, 220], 2, 500).widths).toEqual([28, 157, 157, 157]);
     expect(columnLayout([220, 220, 220, 220], 2, 300).widths).toEqual([28, 120, 120, 120]);
+  });
+
+  it("merges the oldest strips into one when they do not all fit", () => {
+    // 12 本、操作中は 11 本目: 帯にするのは 9 本。ペイン 500 で開いた列を 120 残すと帯は 5 本まで
+    // → 古い 5 本を 1 本の「…」の帯にまとめ（4 本目の位置）、残り 4 本と並べる。
+    const layout = columnLayout(Array(12).fill(220), 10, 500);
+    expect(layout.firstShown).toBe(9);
+    expect(layout.merged).toBe(5);
+    expect(layout.widths).toEqual([0, 0, 0, 0, 28, 28, 28, 28, 28, 120, 120, 120]);
   });
 
   it("keeps widths as they are before the pane is measured", () => {
