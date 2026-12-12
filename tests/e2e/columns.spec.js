@@ -1,5 +1,5 @@
 // カラム表示（Finder のカラム表示に寄せた見方）。列でたどる・キーで動く・上の親を帯に
-// 畳む・選択を一覧と共有する・絞り込みの一致を並べる・一覧と同じメニュー／キー／ドラッグ。
+// 畳む・選択を一覧と共有する・一覧と同じ絞り込み・一覧と同じメニュー／キー／ドラッグ。
 import { test, expect } from "@playwright/test";
 import { childrenOf, createWorkspace, graphOf, node, projectNodes, row, run } from "./support.js";
 
@@ -61,27 +61,37 @@ test("columns follow the selection, keys move through them, upper parents fold i
   });
 });
 
-test("filtering in columns lists the matches with their place and opens the columns at one; hide or dim is one setting for every view", async () => {
+test("filtering in columns works like the list: hide keeps the matches and the way to them, dim keeps everything, and the setting is one for every view", async () => {
   await run(createWorkspace(deepNodes()), async (app) => {
     const page = app.window;
     await openColumns(page);
     await page.getByRole("textbox", { name: "ノード一覧を絞り込み" }).fill("Section");
 
-    // 合うノードを場所つきで並べる（深い所でも列を開かずに見つかる）。
-    const results = page.getByRole("listbox", { name: "絞り込みに合うノード" });
-    await expect(results.getByRole("option")).toHaveCount(1);
-    await expect(results.getByRole("option")).toContainText("Work › Spec › Outline › Chapter");
-    await expect(columnView(page).getByRole("status").first()).toContainText("1 件が一致");
+    // 「隠す」（既定）: 一覧と同じく、合うノードとそこへの道の親だけが列に残る。
+    await expect(item(page, "root/work")).toBeVisible();
+    await expect(item(page, "root/home")).toHaveCount(0);
+    await expect(item(page, "root/inbox")).toHaveCount(0);
+    await item(page, "root/work").click();
+    await expect(item(page, "root/work/spec")).toBeVisible();
+    await expect(item(page, "root/work/build")).toHaveCount(0);
 
-    // Enter でその場所まで列を開く。「一致を並べて見る」で戻れる。
-    await results.getByRole("option").click();
-    await page.keyboard.press("Enter");
+    // 「薄くする」: 何も消さず、道は薄く、合わないものはもっと薄く（一覧と同じ当たり方）。
+    const filters = page.getByRole("status").filter({ hasText: "絞り込み中" });
+    await filters.getByRole("radio", { name: "薄くする" }).click();
+    await expect(item(page, "root/home")).toHaveClass(/DimNone/);
+    await expect(item(page, "root/work")).toHaveClass(/DimPath/);
+    await expect(item(page, "root/work/build")).toHaveClass(/DimNone/);
+
+    // 列をたどると、合うノードまで入れる。
+    await filters.getByRole("radio", { name: "隠す" }).click();
+    await item(page, "root/work").click();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
     await expect(item(page, "root/work/spec/outline/chapter/section")).toBeFocused();
-    await columnView(page).getByRole("button", { name: "一致を並べて見る" }).click();
-    await expect(results).toBeVisible();
 
     // 「隠す／薄くする」は一覧・カラム・マップで 1 つ。
-    const filters = page.getByRole("status").filter({ hasText: "絞り込み中" });
     await filters.getByRole("radio", { name: "薄くする" }).click();
     await page.getByRole("radio", { name: "マップ" }).click();
     await expect(
