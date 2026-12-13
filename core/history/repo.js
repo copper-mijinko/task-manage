@@ -329,7 +329,9 @@ function parseTrailers(text) {
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {{ limit?: number, since?: string, until?: string, author?: string, grep?: string,
  *   pickaxe?: string, pickaxeRegex?: string, paths?: string[], range?: string,
- *   touches?: (commit: { hash: string, paths: string[] }) => boolean | Promise<boolean> }} [options]
+ *   ignoreCase?: boolean,
+ *   touches?: (commit: { hash: string, paths: string[], origin: string | null,
+ *     actor: string | null, message: string }) => boolean | Promise<boolean> }} [options]
  *   touches: これに当たる記録だけにする（ノードの配下で絞る）。paths は変わったファイル
  */
 async function log(repo, options = {}) {
@@ -342,6 +344,7 @@ async function log(repo, options = {}) {
   if (options.until) args.push(`--until=${options.until}`);
   if (options.author) args.push(`--author=${options.author}`, "--fixed-strings");
   if (options.grep) args.push(`--grep=${options.grep}`, "--fixed-strings");
+  if (options.ignoreCase) args.push("--regexp-ignore-case");
   if (options.pickaxe) args.push(`-S${options.pickaxe}`);
   if (options.pickaxeRegex) args.push(`-G${options.pickaxeRegex}`);
   args.push(options.range ?? BRANCH, "--");
@@ -386,7 +389,7 @@ async function log(repo, options = {}) {
     });
   const result = [];
   for (const { paths, ...commit } of commits) {
-    if (options.touches && !(await options.touches({ hash: commit.hash, paths }))) continue;
+    if (options.touches && !(await options.touches({ ...commit, paths }))) continue;
     result.push(commit);
     if (options.limit && result.length >= options.limit) break;
   }
@@ -395,9 +398,13 @@ async function log(repo, options = {}) {
 
 /**
  * 記録で、変わったノードの親（その記録の前と後）。親のつながりが変わったかを調べる。
- * @returns {Promise<Map<string, string[]>>} パス → 前後の親の id
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {string} commit
+ * @param {string[]} rels
+ * @param {{ split?: boolean }} [options] split: 前と後を分けて返す（{ before, after }）
+ * @returns {Promise<Map<string, any>>} パス → 前後の親の id
  */
-async function parentsAround(repo, commit, rels) {
+async function parentsAround(repo, commit, rels, { split = false } = {}) {
   const parent = await parentOf(repo, commit);
   const specs = [];
   for (const rel of rels) {
@@ -405,20 +412,22 @@ async function parentsAround(repo, commit, rels) {
     if (parent) specs.push(`${parent}:${rel}`);
   }
   const blobs = await readBlobs(repo, specs);
-  /** @type {Map<string, string[]>} */
+  const idsAt = (rev, rel) => {
+    const data = rev ? blobs.get(`${rev}:${rel}`) : null;
+    try {
+      const node = data ? parseNodeFile(data.toString("utf8"))?.node : null;
+      return (node?.parents ?? []).map((link) => link.id);
+    } catch {
+      // ノードとして読めないファイルは親を持たない。
+      return [];
+    }
+  };
+  /** @type {Map<string, any>} */
   const result = new Map();
   for (const rel of rels) {
-    const ids = [];
-    for (const rev of parent ? [commit, parent] : [commit]) {
-      const data = blobs.get(`${rev}:${rel}`);
-      try {
-        const node = data ? parseNodeFile(data.toString("utf8"))?.node : null;
-        for (const link of node?.parents ?? []) ids.push(link.id);
-      } catch {
-        // ノードとして読めないファイルは親を持たない。
-      }
-    }
-    result.set(rel, ids);
+    const after = idsAt(commit, rel);
+    const before = idsAt(parent, rel);
+    result.set(rel, split ? { before, after } : [...after, ...before]);
   }
   return result;
 }
@@ -465,6 +474,17 @@ async function addTag(repo, name, commit, { actor, message } = {}) {
     },
   });
   return { name, commit };
+}
+
+/** 時点の名前を外す（記録そのものは消えない）。 */
+async function removeTag(repo, name) {
+  const exists = await runGit(repo, ["rev-parse", "--verify", "--quiet", `refs/tags/${name}`], {
+    allowExit: [1],
+  });
+  if (!TAG_PATTERN.test(name) || exists.exitCode !== 0)
+    throw new HistoryError("NOT_FOUND", `その名前はありません: ${name}`);
+  await runGit(repo, ["tag", "-d", name]);
+  return { name };
 }
 
 // ── 中身を読む ──────────────────────────────────────────────────────────
@@ -588,7 +608,7 @@ function changedFields(before, after) {
  * 2 つの時点を、ノードごとに比べる。
  * @returns {Promise<{ nodes: any[], files: any[], counts: Record<string, number> }>}
  */
-async function diffNodes(repo, from, to) {
+async function diffNodes(repo, from, to, { withNodes = false } = {}) {
   const changes = await changedFiles(repo, from, to);
   const md = changes.filter(([, rel]) => isMarkdown(rel));
   const specs = [];
@@ -641,6 +661,7 @@ async function diffNodes(repo, from, to) {
       ...(change === "changed" && entry.beforeRel !== entry.afterRel
         ? { moved: { from: entry.beforeRel, to: entry.afterRel } }
         : {}),
+      ...(withNodes ? { before: entry.before ?? null, after: entry.after ?? null } : {}),
     });
   }
   const files = [];
@@ -939,6 +960,7 @@ module.exports = {
   parentsAround,
   listTags,
   addTag,
+  removeTag,
   readBlobs,
   listFiles,
   changedFiles,

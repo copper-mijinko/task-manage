@@ -123,6 +123,39 @@ function createWorkspaceApplication({
       const { graph: _graph, delta, ...rest } = result;
       return { ...rest, revision: delta?.revision ?? null };
     },
+    /** 変更の履歴（画面）。記録ごとに、ノードの何がどう変わったか。 */
+    async listHistory({ workspacePath, ...options }) {
+      await prepare(workspacePath);
+      return repository.listWorkspaceHistory(workspacePath, options);
+    },
+    /** 履歴の 1 件の、あるノードの本文の行の差分。 */
+    async historyBody({ workspacePath, from, to, nodeId }) {
+      await prepare(workspacePath);
+      return repository.readHistoryBody(workspacePath, { from, to, nodeId });
+    },
+    /** 履歴の 1 件に印を付ける・外す。 */
+    async markHistory({ workspacePath, commit, name, remove }) {
+      await prepare(workspacePath);
+      return repository.markWorkspaceHistory(workspacePath, { commit, name, remove });
+    },
+    /**
+     * 画面（変更の履歴）から戻す・取り消す。結果の差分は要求元が当てる。ほかの
+     * ウィンドウには差分だけ送る（通知は戻した画面だけに出る）。
+     */
+    async historyRevision({ workspacePath, action, rev, under, dryRun, reason, requester }) {
+      if (action !== "restore" && action !== "revert") throw new Error("Invalid revision action");
+      await prepare(workspacePath);
+      const method = action === "revert" ? "revertWorkspaceRevision" : "restoreWorkspaceRevision";
+      const result = await repository[method](
+        workspacePath,
+        { rev, scope: under, dryRun },
+        { origin: "gui", ...(typeof reason === "string" ? { reason } : {}) }
+      );
+      if (result.changed && result.delta)
+        publish(workspacePath, { delta: result.delta }, requester);
+      const { graph: _graph, ...rest } = result;
+      return rest;
+    },
     /** ノードの本文（読み込みでは本文を読まないので、詳細を開くときに読む）。 */
     async readBody({ workspacePath, nodeId }) {
       await prepare(workspacePath);

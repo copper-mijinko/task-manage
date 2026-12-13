@@ -221,6 +221,7 @@ delete (= archive) ではなく restore / permanently delete を出す。
           action: "openAttachmentsFolder",
           icon: MENU_ICON.attachmentsFolder,
         },
+        { title: "変更の履歴", action: "showHistory", icon: MENU_ICON.history },
       ],
       // 今日やるもの（期限を書かずに選ぶ）。日ごとの一覧の「今日」に出る。
       // ナレッジ。いまの置き場所はそのままに、ナレッジの置き場所にも置く（多親）。

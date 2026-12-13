@@ -1,5 +1,12 @@
 import type { WorkspaceInfo } from "./workspace";
 import type {
+  HistoryBodyChange,
+  HistoryPage,
+  HistoryQuery,
+  HistoryRevisionRequest,
+  HistoryRevisionResult,
+} from "./history";
+import type {
   GraphCommandOrigin,
   WorkspaceGraph,
   WorkspaceGraphCommand,
@@ -133,6 +140,27 @@ export interface ElectronAPI {
     kept?: number;
     error?: string;
   }>;
+  /** 変更の履歴（新しい順）。 */
+  wsHistoryList: (workspacePath: string, options: HistoryQuery) => Promise<HistoryPage>;
+  /** 履歴の 1 件の、あるノードの本文の行の差分。 */
+  wsHistoryBody: (
+    workspacePath: string,
+    from: string,
+    to: string,
+    nodeId: string
+  ) => Promise<HistoryBodyChange>;
+  /** 履歴の 1 件に印を付ける・外す。 */
+  wsHistoryMark: (
+    workspacePath: string,
+    commit: string | null,
+    name: string,
+    remove: boolean
+  ) => Promise<unknown>;
+  /** 履歴から戻す・取り消す（dryRun で、いまから何が変わるか）。 */
+  wsHistoryRevision: (
+    workspacePath: string,
+    request: HistoryRevisionRequest
+  ) => Promise<HistoryRevisionResult>;
   /** ノードの本文。読み込みでは本文を読まない（`bodyLoaded: false`）ので、開いたときに読む。 */
   wsReadNodeBody: (
     workspacePath: string,

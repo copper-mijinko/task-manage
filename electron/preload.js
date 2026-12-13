@@ -64,6 +64,14 @@ const electronAPI = {
   onWorkspaceGraphUpdated: listen("workspace-graph-updated"),
   wsReloadWorkspace: (workspacePath) =>
     ipcRenderer.invoke("ws:reload-workspace", { workspacePath }),
+  wsHistoryList: (workspacePath, options) =>
+    ipcRenderer.invoke("ws:history-list", { ...options, workspacePath }),
+  wsHistoryBody: (workspacePath, from, to, nodeId) =>
+    ipcRenderer.invoke("ws:history-body", { workspacePath, from, to, nodeId }),
+  wsHistoryMark: (workspacePath, commit, name, remove) =>
+    ipcRenderer.invoke("ws:history-mark", { workspacePath, commit, name, remove }),
+  wsHistoryRevision: (workspacePath, request) =>
+    ipcRenderer.invoke("ws:history-revision", { ...request, workspacePath }),
   wsReadNodeBody: (workspacePath, nodeId) =>
     ipcRenderer.invoke("ws:read-node-body", { workspacePath, nodeId }),
   wsReadAllNodeBodies: (workspacePath) =>

@@ -182,6 +182,12 @@ function registerWorkspaceIpc(ipc, { settings, workspaceAuthorizer, knownWorkspa
   ipc.handle("ws:reload-workspace", (event, { workspacePath }) =>
     application.reload({ workspacePath, requester: event.sender })
   );
+  ipc.handle("ws:history-list", (_event, request) => application.listHistory(request));
+  ipc.handle("ws:history-body", (_event, request) => application.historyBody(request));
+  ipc.handle("ws:history-mark", (_event, request) => application.markHistory(request));
+  ipc.handle("ws:history-revision", (event, request) =>
+    application.historyRevision({ ...request, requester: event.sender })
+  );
   ipc.handle("ws:read-node-body", (_event, { workspacePath, nodeId }) =>
     application.readBody({ workspacePath, nodeId })
   );

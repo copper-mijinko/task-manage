@@ -19,6 +19,7 @@
   import { inbox_count, INBOX_SELECTED_ID, resolveInboxNodeId } from "@features/inbox/stores/inbox";
   import { AGENDA_SELECTED_ID } from "@features/agenda/stores/agenda";
   import { closeDailyView } from "@features/daily/stores/daily";
+  import { openHistoryView } from "@features/history/stores/history";
   import {
     openSearchView,
     PAGE_SEARCH_PIN_LIMIT,
@@ -115,6 +116,13 @@
       if (!$workspaceNavigation) return;
       e.preventDefault();
       openSearchView($pageSearchQuery);
+      return;
+    }
+    // 変更の履歴（段階 20）。「探す」と同じく、どこからでも開く。
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "h" || e.key === "H")) {
+      if (!$workspaceNavigation) return;
+      e.preventDefault();
+      openHistoryView();
       return;
     }
     if (isInMarkdownEditor(e)) return;
@@ -425,6 +433,19 @@
         <span class="HeaderToolLabel">探す</span>
       </button>
       {@render inboxButton()}
+      <button
+        type="button"
+        class="HeaderTool"
+        aria-label="変更の履歴"
+        aria-keyshortcuts="Control+H"
+        title="変更の履歴 (Ctrl+H)"
+        onclick={() => openHistoryView()}
+      >
+        <svg class="HeaderToolIcon" viewBox="0 0 24 24" aria-hidden="true"
+          ><path d="M12 3a9 9 0 1 1-9 9" /><path d="M3 4v5h5" /><path d="M12 7v5l3 2" /></svg
+        >
+        <span class="HeaderToolLabel">履歴</span>
+      </button>
     </div>
   {/if}
 

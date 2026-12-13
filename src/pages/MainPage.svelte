@@ -34,6 +34,8 @@
   } from "@stores";
   import { workspaceNavigation } from "@features/workspace/application/workspace";
   import SearchPalette from "@features/search/components/SearchPalette.svelte";
+  import HistoryPanel from "@features/history/components/HistoryPanel.svelte";
+  import { history_view } from "@features/history/stores/history";
   import { search_view } from "@features/search/stores/search";
   import DailyView from "@features/daily/components/DailyView.svelte";
   import OverviewMap from "@features/overview/components/OverviewMap.svelte";
@@ -813,6 +815,9 @@
           </header>
           {#if $search_view.open}
             <SearchPalette />
+          {/if}
+          {#if $history_view.open}
+            <HistoryPanel />
           {/if}
           {#if $daily_view.open}
             <DailyView />

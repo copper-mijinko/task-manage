@@ -38,6 +38,8 @@
   import { buildLinkTargets, resolveLinkTarget } from "@features/memos/utils/memo_links";
   import { formatDateTimeValue, formatDateValue } from "@lib/utils/datetime_shortcuts";
   import Backlinks from "@features/memos/components/Backlinks.svelte";
+  import NodeHistory from "@features/history/components/NodeHistory.svelte";
+  import { openHistoryView } from "@features/history/stores/history";
   import { staleSince } from "@features/tasks/utils/stale";
   import { isoDate } from "@lib/utils/datetime_shortcuts";
   import { date_time_format } from "@stores/preferences";
@@ -155,6 +157,7 @@
     else if (item.action === "setToday") application.setToday([node.id], true);
     else if (item.action === "unsetToday") application.setToday([node.id], false);
     else if (item.action === "window") openTaskDetailInWindow();
+    else if (item.action === "history") openHistoryView(node.id);
     else if (item.action === "attachmentsFolder")
       void Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
         showNotice(userErrorMessage(error))
@@ -628,6 +631,10 @@
           action: "attachmentsFolder",
           icon: MENU_ICON.attachmentsFolder,
         },
+        // 変更の履歴はメインのウィンドウで開く（別のウィンドウの詳細には出さない）。
+        ...(showOpenWindowAction
+          ? [{ title: "変更の履歴", action: "history", icon: MENU_ICON.history }]
+          : []),
       ],
       format: [
         {
@@ -1136,6 +1143,12 @@
           <section class="inspector-section" aria-label="リンク元">
             <Backlinks nodeId={node.id} rootId={linkRootId} />
           </section>
+          <!-- このノードの最近の変更（段階 20）。メインのウィンドウだけ（履歴はそこで開く）。 -->
+          {#if showOpenWindowAction}
+            <section class="inspector-section" aria-label="履歴">
+              <NodeHistory nodeId={node.id} />
+            </section>
+          {/if}
         {/if}
       </aside>
     </div>

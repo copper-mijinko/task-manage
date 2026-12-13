@@ -1,6 +1,7 @@
 <script>
   import { MENU_ICON } from "@features/tasks/utils/menu_icons";
   import { listNodeMenu } from "@features/tasks/utils/list_node_menu";
+  import { openHistoryView } from "@features/history/stores/history";
   import PlaceMark from "@features/tasks/components/PlaceMark.svelte";
   import CloseButton from "@lib/primitives/CloseButton.svelte";
   import { getContext, onDestroy, onMount, tick, untrack } from "svelte";
@@ -844,6 +845,7 @@
     else if (action === "unsetToday") await application.setToday([node.id], false);
     else if (action === "addToKnowledge") await application.addToKnowledge([node.id]);
     else if (action === "openWindow") application.openDetail(node.id, node.name, target.path);
+    else if (action === "showHistory") openHistoryView(node.id);
     else if (action === "openAttachmentsFolder")
       await Promise.resolve(application.openAssetFolder(node.id)).catch((error) =>
         showNotice(userErrorMessage(error))

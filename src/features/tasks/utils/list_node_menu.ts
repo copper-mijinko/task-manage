@@ -135,6 +135,13 @@ export function listNodeMenu(context: ListNodeMenuContext): Item[] {
         disabled: isMulti,
         icon: MENU_ICON.attachmentsFolder,
       },
+      // このノードと配下の変更の履歴（段階 20）。
+      {
+        title: "変更の履歴",
+        action: "showHistory",
+        disabled: isMulti,
+        icon: MENU_ICON.history,
+      },
     ],
     remove: protectedNode
       ? []

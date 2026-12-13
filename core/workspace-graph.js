@@ -39,6 +39,7 @@ const { migrateGraphJson, GRAPH_JSON } = require("./store/migrate-graph-json");
 const { extensionFromMimeType, safeFileName, uniqueFileName } = require("./store/files");
 const recorder = require("./history/recorder");
 const historyRepo = require("./history/repo");
+const historyFeed = require("./history/feed");
 
 const queues = new Map();
 /** 読み込み済みのワークスペース（プロセスの間は持ち続ける）。 */
@@ -479,7 +480,7 @@ async function recordOperation(key, state, author, commit) {
   if (!recorder.enabled()) return null;
   return recordQuietly(`${state.workspacePath}: 変更を記録できませんでした`, () =>
     recorder.commitOperation(key, state, {
-      origin: "cli",
+      origin: author.origin,
       actor: author.actor,
       subject: commit.subject,
       trailers: commit.trailers,
@@ -1026,6 +1027,8 @@ function summaryOf(plan, computed) {
 
 async function changeToRevision(workspacePath, request, source) {
   const key = workspaceQueueKey(workspacePath);
+  // 画面（変更の履歴）から戻したときは「画面」の記録にする。
+  const fromGui = source.origin === "gui";
   if (!recorder.enabled())
     throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
   const refuseIfNeeded = (plan, computed) => {
@@ -1046,10 +1049,15 @@ async function changeToRevision(workspacePath, request, source) {
   if (request.dryRun) {
     return enqueue(workspacePath, async () => {
       const state = await getState(workspacePath);
-      await recordBefore(key, state, authorOf({ origin: "cli", actor: source.actor }), {
-        strict: true,
-        cut: true,
-      });
+      await recordBefore(
+        key,
+        state,
+        authorOf({ origin: fromGui ? "history" : "cli", actor: source.actor }),
+        {
+          strict: !fromGui,
+          cut: true,
+        }
+      );
       const plan = await planRevision(key, state, request);
       await hydrateBodies(state, plan.ids);
       const computed = computeRevision(state, plan, request.kind);
@@ -1068,7 +1076,7 @@ async function changeToRevision(workspacePath, request, source) {
       if (plan && computed) await restoreAssets(state, plan, computed.applied);
     },
   };
-  const meta = historyMeta("cli", source);
+  const meta = historyMeta(fromGui ? "history" : "cli", source);
   try {
     const result = await mutate(
       workspacePath,
@@ -1114,6 +1122,188 @@ async function changeToRevision(workspacePath, request, source) {
       return { changed: false, ...summaryOf(plan, computed) };
     throw error;
   }
+}
+
+// ── 変更の履歴（画面） ──────────────────────────────────────────────
+
+/** 空のツリー（最初の記録の「前」）。 */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const HISTORY_PAGE = 20;
+const HISTORY_CHANGES_LIMIT = 200;
+const OBJECT_ID = /^[0-9a-f]{40}$/;
+const SEARCH_NODE_LIMIT = 50;
+
+/**
+ * 変更の履歴（新しい順）。記録 1 件ごとに、ノードの何がどう変わったかを値で返す。
+ * まだ記録していない変更（記録を待っている変更）は、最初のページの先頭に出す。
+ *
+ * @param {string} workspacePath
+ * @param {{ cursor?: string, limit?: number, query?: string,
+ *   who?: { origin: "gui" | "cli" | "external", actor?: string },
+ *   nodeId?: string, descendants?: boolean }} [options]
+ *   cursor: この記録より前を読む（前のページの最後）。query: 件名・ノード名・本文の文字。
+ *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ
+ */
+async function listWorkspaceHistory(workspacePath, options = {}) {
+  const {
+    repo: target,
+    graph,
+    locations,
+    pending,
+  } = await historyFor(workspacePath, {
+    sync: true,
+  });
+  const limit = Math.min(Math.max(Number(options.limit) || HISTORY_PAGE, 1), 100);
+  const nameNow = (id) => graph.nodes[id]?.name ?? null;
+  const head = await historyRepo.headCommit(target);
+  if (!head) return { entries: [], more: false };
+  if (options.cursor !== undefined && !OBJECT_ID.test(String(options.cursor)))
+    throw coded("USAGE", "履歴の位置が正しくありません");
+  let range;
+  if (options.cursor) {
+    const parent = await historyRepo.parentOf(target, options.cursor);
+    if (!parent) return { entries: [], more: false };
+    range = parent;
+  }
+  const query = typeof options.query === "string" ? options.query.trim() : "";
+  const who = options.who && typeof options.who === "object" ? options.who : null;
+  const node =
+    options.nodeId && graph.nodes[options.nodeId]
+      ? historyFeed.nodeMatcher(target, graph, locations, options.nodeId, {
+          descendants: options.descendants !== false,
+        })
+      : null;
+  if (options.nodeId && !node) throw coded("NOT_FOUND", `ノードがありません: ${options.nodeId}`);
+  /** @type {Set<string> | null} */
+  let found = null;
+  /** @type {any} */
+  let named = null;
+  if (query) {
+    const [byMessage, byContent] = await Promise.all([
+      historyRepo.log(target, { grep: query, ignoreCase: true, range }),
+      // 本文などの中身（大文字・小文字を区別しない。文字をそのまま探すよう記号を逃がす）。
+      historyRepo.log(target, {
+        pickaxeRegex: query.replace(/[\\.[\]*^$]/g, "\\$&"),
+        ignoreCase: true,
+        range,
+      }),
+    ]);
+    found = new Set([...byMessage, ...byContent].map((commit) => commit.hash));
+    const lower = query.toLowerCase();
+    const ids = Object.values(graph.nodes)
+      .filter((item) =>
+        String(/** @type {any} */ (item).name ?? "")
+          .toLowerCase()
+          .includes(lower)
+      )
+      .slice(0, SEARCH_NODE_LIMIT)
+      .map((item) => /** @type {any} */ (item).id);
+    if (ids.length)
+      named = historyFeed.nodeMatcher(target, graph, locations, ids, { descendants: false });
+  }
+  const whoMatches = (origin, actor) =>
+    !who ||
+    (who.origin === "gui"
+      ? origin === "gui"
+      : who.origin === "external"
+        ? origin === "external"
+        : origin === "cli" && (!who.actor || actor === who.actor));
+  const commits = await historyRepo.log(target, {
+    limit: limit + 1,
+    range,
+    touches: async (commit) => {
+      if (!whoMatches(commit.origin, commit.actor)) return false;
+      // 「記録を始める」は中身を並べないので、文字やノードで絞るときは出さない。
+      if ((query || node) && commit.origin === "start") return false;
+      if (query && !found?.has(commit.hash) && !(named && (await named(commit)))) return false;
+      if (node && !(await node(commit))) return false;
+      return true;
+    },
+  });
+  const more = commits.length > limit;
+  /** @type {any[]} */
+  const entries = [];
+  if (!options.cursor && pending?.tree) {
+    const author = { origin: pending.origin, actor: pending.actor };
+    const described = await historyFeed.describeChanges(target, head, pending.tree, nameNow);
+    const subject = recorder.subjectOf(pending);
+    const text = (value) => String(value ?? "").toLowerCase();
+    const keep =
+      described.nodes.length > 0 &&
+      whoMatches(author.origin, author.actor) &&
+      (!query ||
+        text(subject).includes(query.toLowerCase()) ||
+        described.nodes.some((item) => text(item.name).includes(query.toLowerCase()))) &&
+      (!node || described.nodes.some((item) => node.ids.has(item.id)));
+    if (keep)
+      entries.push({
+        pending: true,
+        hash: null,
+        from: head,
+        to: pending.tree,
+        at: pending.last,
+        origin: author.origin,
+        actor: author.actor,
+        subject,
+        tags: [],
+        changes: described.nodes.slice(0, HISTORY_CHANGES_LIMIT),
+        total: described.nodes.length,
+      });
+  }
+  for (const commit of commits.slice(0, limit)) {
+    const parent = await historyRepo.parentOf(target, commit.hash);
+    const start = commit.origin === "start" || !parent;
+    const described = start
+      ? { nodes: [] }
+      : await historyFeed.describeChanges(target, parent, commit.hash, nameNow);
+    entries.push({
+      hash: commit.hash,
+      from: parent ?? EMPTY_TREE,
+      to: commit.hash,
+      at: commit.at,
+      origin: commit.origin ?? "cli",
+      actor: commit.actor,
+      subject: commit.message,
+      tags: commit.tags,
+      first: !parent,
+      ...(commit.restoreOf ? { restoreOf: commit.restoreOf } : {}),
+      ...(commit.revertOf ? { revertOf: commit.revertOf } : {}),
+      ...(commit.scope ? { scope: { id: commit.scope, name: nameNow(commit.scope) } } : {}),
+      changes: described.nodes.slice(0, HISTORY_CHANGES_LIMIT),
+      total: described.nodes.length,
+    });
+  }
+  return {
+    entries,
+    more,
+    ...(commits.length ? { cursor: commits[Math.min(commits.length, limit) - 1].hash } : {}),
+  };
+}
+
+/**
+ * 履歴の 1 件の、あるノードの本文の行の差分（「本文を見る」）。
+ * @param {string} workspacePath
+ * @param {{ from: string, to: string, nodeId: string }} request from・to は履歴の 1 件のもの
+ */
+async function readHistoryBody(workspacePath, { from, to, nodeId }) {
+  if (!OBJECT_ID.test(String(from)) || !OBJECT_ID.test(String(to)))
+    throw coded("USAGE", "履歴の位置が正しくありません");
+  const { repo: target } = await historyFor(workspacePath, { sync: false });
+  return historyFeed.bodyChange(target, from === EMPTY_TREE ? null : from, to, String(nodeId));
+}
+
+/**
+ * 履歴の 1 件に印（名前）を付ける・外す。記録そのものは変わらない。
+ * @param {string} workspacePath
+ * @param {{ commit: string, name: string, remove?: boolean }} request
+ */
+async function markWorkspaceHistory(workspacePath, { commit, name, remove = false }) {
+  const label = String(name ?? "").trim();
+  if (!label) throw coded("USAGE", "印の名前を入れてください");
+  const { repo: target } = await historyFor(workspacePath, { sync: false });
+  if (remove) return historyRepo.removeTag(target, label);
+  if (!OBJECT_ID.test(String(commit))) throw coded("USAGE", "履歴の位置が正しくありません");
+  return historyRepo.addTag(target, label, commit, { actor: "画面", message: label });
 }
 
 /** 書き込み待ちのグラフ操作（と、記録を待っている変更）があるか。 */
@@ -1163,6 +1353,9 @@ module.exports = {
   isWorkspaceFolder,
   setHistoryRoot,
   historyFor,
+  listWorkspaceHistory,
+  readHistoryBody,
+  markWorkspaceHistory,
   restoreWorkspaceRevision,
   revertWorkspaceRevision,
 };
