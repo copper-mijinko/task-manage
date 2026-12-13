@@ -11,6 +11,7 @@
 <script>
   import { getContext } from "svelte";
   import { showNotice } from "@stores/notice";
+  import { openHistoryView } from "@features/history/stores/history";
   import { userErrorMessage } from "@lib/utils/error_messages";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import PlaceMark from "@features/tasks/components/PlaceMark.svelte";
@@ -491,6 +492,7 @@
       setKnowledge: () => application.setKnowledge(id),
       unsetKnowledge: () => application.setKnowledge(null),
       openWindow: () => application.openDetail(id, data.name, path),
+      showHistory: () => openHistoryView(id),
       openAttachmentsFolder: () =>
         void Promise.resolve(application.openAssetFolder(id)).catch((error) =>
           showNotice(userErrorMessage(error))

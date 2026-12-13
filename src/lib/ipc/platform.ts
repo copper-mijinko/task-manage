@@ -8,6 +8,13 @@ import type {
   WindowState,
   WorkspaceGraphUpdate,
 } from "@app-types/app";
+import type {
+  HistoryBodyChange,
+  HistoryPage,
+  HistoryQuery,
+  HistoryRevisionRequest,
+  HistoryRevisionResult,
+} from "@app-types/history";
 import type { WorkspaceInfo } from "@app-types/workspace";
 import type {
   GraphCommandOrigin,
@@ -260,6 +267,43 @@ export function wsConvertLegacy() {
 }
 
 /** ノードの本文を読む（読み込みでは本文を読まないので、開いたときに読む）。 */
+export function wsHistoryList(workspacePath: string, options: HistoryQuery): Promise<HistoryPage> {
+  const fn = api()?.wsHistoryList;
+  if (!fn) return Promise.reject(new Error("Workspace history API unavailable"));
+  return fn(workspacePath, plain(options));
+}
+
+export function wsHistoryBody(
+  workspacePath: string,
+  from: string,
+  to: string,
+  nodeId: string
+): Promise<HistoryBodyChange> {
+  const fn = api()?.wsHistoryBody;
+  if (!fn) return Promise.reject(new Error("Workspace history API unavailable"));
+  return fn(workspacePath, from, to, nodeId);
+}
+
+export function wsHistoryMark(
+  workspacePath: string,
+  commit: string | null,
+  name: string,
+  remove = false
+): Promise<unknown> {
+  const fn = api()?.wsHistoryMark;
+  if (!fn) return Promise.reject(new Error("Workspace history API unavailable"));
+  return fn(workspacePath, commit, name, remove);
+}
+
+export function wsHistoryRevision(
+  workspacePath: string,
+  request: HistoryRevisionRequest
+): Promise<HistoryRevisionResult> {
+  const fn = api()?.wsHistoryRevision;
+  if (!fn) return Promise.reject(new Error("Workspace history API unavailable"));
+  return fn(workspacePath, plain(request));
+}
+
 export function wsReadNodeBody(
   workspacePath: string,
   nodeId: string

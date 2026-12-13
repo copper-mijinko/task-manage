@@ -1,6 +1,7 @@
 <script>
   import { getContext, tick } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
+  import { openHistoryView } from "@features/history/stores/history";
   import {
     buildColumns,
     columnLayout,
@@ -411,6 +412,7 @@
     else if (action === "addToKnowledge") await application.addToKnowledge([target.id]);
     else if (action === "detach") await application.detach(target.id, target.path);
     else if (action === "openWindow") application.openDetail(target.id, name, target.path);
+    else if (action === "showHistory") openHistoryView(target.id);
     else if (action === "openAttachmentsFolder")
       await Promise.resolve(application.openAssetFolder(target.id)).catch((error) =>
         showNotice(userErrorMessage(error))

@@ -12,6 +12,7 @@ import type {
   WorkspaceGraphDelta,
 } from "@app-types/workspace_graph";
 import type { WorkspaceGraphUpdate } from "@app-types/app";
+import type { HistoryRevisionRequest, HistoryRevisionResult } from "@app-types/history";
 
 interface GraphStoreState {
   graph: WorkspaceGraph | null;
@@ -424,6 +425,30 @@ export const workspace_graph_store = {
     clearNodeBodies();
     if (bodySearchOn()) void ensureAllBodies().catch(() => {});
     return graph;
+  },
+  /**
+   * 変更の履歴から戻す・取り消す（段階 20）。ふつうの操作と同じく 1 段の変更で、
+   * 「元に戻す」で戻せる。結果の差分をここで当てる（通知は呼んだ画面が出す）。
+   */
+  revise(request: HistoryRevisionRequest): Promise<HistoryRevisionResult> {
+    const callSnapshot = get(state);
+    const callGeneration = generation;
+    return run(async () => {
+      const workspacePath = callSnapshot.workspacePath;
+      if (!workspacePath) throw new Error("No workspace graph is loaded");
+      try {
+        const result = await platform.wsHistoryRevision(workspacePath, {
+          ...request,
+          dryRun: false,
+        });
+        if (result.changed && result.delta)
+          await applyResult(workspacePath, callGeneration, { delta: result.delta });
+        return result;
+      } catch (error) {
+        await handleGraphError(workspacePath, callGeneration, error);
+        throw error;
+      }
+    });
   },
   /** `quiet` は通知を出さない（作成の取り消しなど、利用者が戻したと思っていない段）。 */
   undo({ quiet = false }: { quiet?: boolean } = {}) {
