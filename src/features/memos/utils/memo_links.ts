@@ -5,8 +5,10 @@
  * ノードの子」だけで、ほかの場所のノードへはリンクを書けなかった。
  *
  * 同じ名前のノードが複数あるときは、`[[親の名前/名前]]` と書いて区別する。候補を
- * 選ぶと、名前が重なるものだけ自動でこの形になる。行き先を決めるときは、
- * 1. `親/名前` の形なら、その親の下にある同名のノード
+ * 選ぶと、名前が重なるものだけ自動でこの形になる。名前の中の `/` は `\/`、`\` は `\\`
+ * と書く（`[[営業/12\/10 定例]]`）。CLI の `core/query/names.js`・`links.js` と同じ決まり。
+ * 行き先を決めるときは、
+ * 1. `親/名前` の形なら、その親の下にある同名のノード（以前のエスケープしない書き方も読む）
  * 2. いまのノードの子
  * 3. 同じ名前のノードのうち、最初に見つかったもの（並び順）
  * の順に探す。
@@ -29,6 +31,38 @@ export interface LinkTarget {
 }
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase();
+
+/** 名前をリンクの経路に書く形にする（`/` → `\/`、`\` → `\\`）。 */
+export function escapeLinkName(name: string): string {
+  return String(name ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\//g, "\\/");
+}
+
+/** リンクの経路を名前の列にする（`\/`・`\\` は名前の中の文字）。 */
+export function splitLinkPath(text: string): string[] {
+  const names: string[] = [];
+  let current = "";
+  const value = String(text ?? "");
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    const next = value[index + 1];
+    if (char === "\\" && (next === "/" || next === "\\")) {
+      current += next;
+      index += 1;
+    } else if (char === "/") {
+      names.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  names.push(current.trim());
+  return names;
+}
+
+/** リンクの文字を表示用にする（エスケープを外す）。 */
+export function linkDisplayText(text: string): string {
+  return splitLinkPath(text).join("/");
+}
 
 function locationOf(records: Record<string, LinkRecord>, id: string, rootId?: string): string[] {
   const names: string[] = [];
@@ -115,7 +149,10 @@ export function buildLinkTargets(
     const item = {
       id: target.id,
       name: target.name,
-      apply: count > 1 && target.parentName ? `${target.parentName}/${target.name}` : target.name,
+      apply:
+        count > 1 && target.parentName
+          ? `${escapeLinkName(target.parentName)}/${escapeLinkName(target.name)}`
+          : target.name,
       path: target.path,
     };
     const isChild = Boolean(selfId) && Boolean(target.parents?.some((p) => p.id === selfId));
@@ -136,19 +173,26 @@ export function resolveLinkTarget(
   const nodes = Object.values(records ?? {}).filter(
     (record) => record.id !== selfId && record.id !== rootId && !record.archived && record.name
   );
+  const named = (key: string) => nodes.filter((record) => normalize(record.name ?? "") === key);
   // 1. 親/名前（名前そのものに / を含むノードもあるので、まず全体の一致を見る）。
-  const slash = wanted.lastIndexOf("/");
-  if (slash > 0 && !nodes.some((record) => normalize(record.name ?? "") === wanted)) {
+  if (wanted.includes("/") && !named(wanted).length) {
+    const path = splitLinkPath(text).map(normalize);
+    if (path.length > 1 && path.every(Boolean)) {
+      const hit = named(path[path.length - 1]).find((record) =>
+        underNames(records, record, path.slice(0, -1), new Set())
+      );
+      if (hit) return hit.id;
+    }
+    // 以前の書き方（エスケープせずに書いた、最後の / の前が親の名前）。
+    const slash = wanted.lastIndexOf("/");
     const parentName = wanted.slice(0, slash).trim();
-    const name = wanted.slice(slash + 1).trim();
-    const hit = nodes.find(
-      (record) =>
-        normalize(record.name ?? "") === name &&
-        record.parents?.some((parent) => normalize(records[parent.id]?.name ?? "") === parentName)
+    const legacy = named(wanted.slice(slash + 1).trim()).find((record) =>
+      record.parents?.some((parent) => normalize(records[parent.id]?.name ?? "") === parentName)
     );
-    if (hit) return hit.id;
+    if (slash > 0 && legacy) return legacy.id;
   }
-  const sameName = nodes.filter((record) => normalize(record.name ?? "") === wanted);
+  const path = splitLinkPath(text);
+  const sameName = named(path.length === 1 ? normalize(path[0]) : wanted);
   if (!sameName.length) return undefined;
   // 2. いまのノードの子。
   const child = sameName.find((record) => record.parents?.some((parent) => parent.id === selfId));
@@ -158,6 +202,28 @@ export function resolveLinkTarget(
     (a, b) =>
       (a.parents?.[0]?.order ?? 0) - (b.parents?.[0]?.order ?? 0) || a.id.localeCompare(b.id)
   )[0].id;
+}
+
+/** 親（どれか）が names の最後の名前で、その親がさらに前の名前の下にあるか。 */
+function underNames(
+  records: Record<string, LinkRecord>,
+  record: LinkRecord,
+  names: string[],
+  seen: Set<string>
+): boolean {
+  if (!names.length) return true;
+  if (seen.has(record.id)) return false;
+  seen.add(record.id);
+  return Boolean(
+    record.parents?.some((edge) => {
+      const parent = records[edge.id];
+      return (
+        parent &&
+        normalize(parent.name ?? "") === names[names.length - 1] &&
+        underNames(records, parent, names.slice(0, -1), seen)
+      );
+    })
+  );
 }
 
 export interface Backlink {

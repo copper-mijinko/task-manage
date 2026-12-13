@@ -5,7 +5,8 @@
  * の `resolveLinkTarget`・`buildLinkTargets`）。どちらかを変えるときは両方を変え、
  * `tests/unit/core-links.test.js` で同じ答えになることを確かめる。
  *
- * 1. `親/名前` の形なら、その親の下にある同名のノード
+ * 1. `親/名前` の形なら、その親の下にある同名のノード（名前の中の `/` は `\/`。
+ *    `core/query/names.js`）。以前のエスケープしない書き方も読む
  * 2. リンクを書いたノードの子
  * 3. 同じ名前のノードのうち、最初に見つかったもの（親の下の並び順、次に id）
  *
@@ -14,6 +15,8 @@
 
 /** `[[行き先|表示]]`。1: 行き先の文字、2: `|表示`（無ければ undefined）。 */
 const LINK = /\[\[([^\]|\n]+)(\|[^\]\n]*)?\]\]/g;
+
+const { joinPath, splitPath } = require("./names");
 
 const normalize = (value) =>
   String(value ?? "")
@@ -39,20 +42,24 @@ function resolveLinkTarget(graph, text, selfId, pool = candidates(graph)) {
   const wanted = normalize(text);
   if (!wanted) return undefined;
   const nodes = pool.filter((node) => node.id !== selfId);
-  const slash = wanted.lastIndexOf("/");
-  if (slash > 0 && !nodes.some((node) => normalize(node.name) === wanted)) {
+  const named = (key) => nodes.filter((node) => normalize(node.name) === key);
+  // 1. 親/名前（名前の中の / は \/。名前そのものに / を含むノードもあるので、まず全体の一致を見る）。
+  if (wanted.includes("/") && !named(wanted).length) {
+    const path = splitPath(text).map(normalize);
+    if (path.length > 1 && path.every(Boolean)) {
+      const hit = named(path.at(-1)).find((node) => underNames(graph, node, path.slice(0, -1)));
+      if (hit) return hit.id;
+    }
+    // 以前の書き方（エスケープせずに書いた、最後の / の前が親の名前）。
+    const slash = wanted.lastIndexOf("/");
     const parentName = wanted.slice(0, slash).trim();
-    const name = wanted.slice(slash + 1).trim();
-    const hit = nodes.find(
-      (node) =>
-        normalize(node.name) === name &&
-        (node.parents ?? []).some(
-          (parent) => normalize(graph.nodes[parent.id]?.name) === parentName
-        )
+    const legacy = named(wanted.slice(slash + 1).trim()).find((node) =>
+      (node.parents ?? []).some((parent) => normalize(graph.nodes[parent.id]?.name) === parentName)
     );
-    if (hit) return hit.id;
+    if (slash > 0 && legacy) return legacy.id;
   }
-  const sameName = nodes.filter((node) => normalize(node.name) === wanted);
+  const path = splitPath(text);
+  const sameName = named(path.length === 1 ? normalize(path[0]) : wanted);
   if (!sameName.length) return undefined;
   const child = sameName.find((node) =>
     (node.parents ?? []).some((parent) => parent.id === selfId)
@@ -62,6 +69,21 @@ function resolveLinkTarget(graph, text, selfId, pool = candidates(graph)) {
     (a, b) =>
       (a.parents?.[0]?.order ?? 0) - (b.parents?.[0]?.order ?? 0) || a.id.localeCompare(b.id)
   )[0].id;
+}
+
+/** ノードの親（どれか）が names の最後の名前で、その親がさらに前の名前の下にあるか。 */
+function underNames(graph, node, names, seen = new Set()) {
+  if (!names.length) return true;
+  if (seen.has(node.id)) return false;
+  seen.add(node.id);
+  return (node.parents ?? []).some((edge) => {
+    const parent = graph.nodes[edge.id];
+    return (
+      parent &&
+      normalize(parent.name) === names.at(-1) &&
+      underNames(graph, parent, names.slice(0, -1), seen)
+    );
+  });
 }
 
 /**
@@ -89,7 +111,7 @@ function linkTextFor(graph, targetId, selfId) {
   const parentId = target?.parents?.[0]?.id;
   const parentName =
     parentId && parentId !== graph.rootId ? graph.nodes[parentId]?.name : undefined;
-  return count > 1 && parentName ? `${parentName}/${name}` : name;
+  return count > 1 && parentName ? joinPath([parentName, name]) : name;
 }
 
 /**

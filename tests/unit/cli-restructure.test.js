@@ -250,6 +250,26 @@ describe("tm rename・merge・split・move-attachment・links（アプリが起�
     return path.join(workspace, locations.get(id).dir);
   };
 
+  it("名前の中の / は \\/ で指す。出力の path も同じ書き方。JSON では名前の列でも指せる", async () => {
+    await tm(["add", "12/10 定例", "--to", "営業"]);
+    const shown = (await tm(["show", "営業/12\\/10 定例"])).json();
+    expect(shown).toMatchObject({ name: "12/10 定例", path: "営業/12\\/10 定例" });
+    // 出力の path をそのまま指定に使える。
+    expect((await tm(["show", shown.path])).json().id).toBe(shown.id);
+    // エスケープせずに書くと当てず、書き方を候補で返す。
+    const missed = await tm(["show", "12/10 定例"]);
+    expect(missed.code).toBe(EXIT.NOT_FOUND);
+    expect(missed.error()).toMatchObject({
+      candidates: [{ id: shown.id, path: "営業/12\\/10 定例" }],
+    });
+    const applied = await tm([
+      "apply",
+      JSON.stringify([{ op: "tag", node: { path: ["12/10 定例"] }, add: ["会議"] }]),
+    ]);
+    expect(applied.code).toBe(EXIT.OK);
+    expect(reload().nodes[shown.id].tags).toEqual(["会議"]);
+  });
+
   it("links はこのノードから・このノードへのリンクと、行き先の無いリンクを返す", async () => {
     const links = (await tm(["links", "b"])).json();
     expect(links.out).toEqual([{ text: "認証", id: "c", name: "認証", line: 1 }]);

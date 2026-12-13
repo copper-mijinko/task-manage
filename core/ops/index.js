@@ -10,6 +10,7 @@
 const crypto = require("crypto");
 const { executeGraphCommand } = require("../workspace-graph-engine");
 const { QueryError, resolveRef, namePath, childrenOf } = require("../query");
+const { joinPath } = require("../query/names");
 const { localDate } = require("../time");
 const restructure = require("./restructure");
 
@@ -172,7 +173,7 @@ function onlyParent(current, id, label) {
   throw new QueryError("AMBIGUOUS", `親が複数あります。${label}で親を指定してください`, {
     candidates: parents.map((parentId) => ({
       id: parentId,
-      path: namePath(current, parentId).join("/"),
+      path: joinPath(namePath(current, parentId)),
     })),
   });
 }
@@ -247,7 +248,7 @@ function commandsOf(op, current, ref, aliases, newId, bodies) {
           {
             candidates: parents.map((parentId) => ({
               id: parentId,
-              path: namePath(current, parentId).join("/"),
+              path: joinPath(namePath(current, parentId)),
             })),
           }
         );
@@ -365,7 +366,7 @@ function commandsOf(op, current, ref, aliases, newId, bodies) {
               ? {
                   candidates: archivedEdges.map((parent) => ({
                     id: parent.id,
-                    path: namePath(current, parent.id).join("/"),
+                    path: joinPath(namePath(current, parent.id)),
                   })),
                 }
               : {}
@@ -451,6 +452,8 @@ function planOps(graph, ops, { newId = () => crypto.randomUUID(), bodies } = {})
       const ref = (value, label) => {
         if (value === undefined || value === null || value === "")
           throw new QueryError("USAGE", `${label}を指定してください`);
+        // { path: [名前…] } で指したもの（名前の中の / を気にしなくてよい）。
+        if (typeof value === "object") return resolveRef(current, value);
         const text = String(value);
         if (text.startsWith("$")) {
           const id = aliases.get(text.slice(1));

@@ -1,13 +1,19 @@
 // 本文の [[…]] リンク（core）。行き先の決め方が画面（memo_links.ts）と同じこと。
 import { describe, expect, test } from "vitest";
-import { buildLinkTargets, resolveLinkTarget as uiResolve } from "@features/memos/utils/memo_links";
+import {
+  buildLinkTargets,
+  linkDisplayText,
+  resolveLinkTarget as uiResolve,
+} from "@features/memos/utils/memo_links";
 import { resolveLinkTarget, linkTextFor, linksIn, rewriteLinks } from "../../core/query/links.js";
 
 /**
  * root ─┬ work ─┬ spec ── notes
  *       │       └ meeting
  *       ├ home ─┬ meeting        （work の meeting と同じ名前）
- *       │       └ a/b            （名前に / を含む）
+ *       │       └ a/b ── Child   （名前に / を含む）
+ *       ├ 12/10 定例（work の下にも、同じ名前のもう 1 つ）
+ *       ├ Spec の下にも Child（a/b の下の Child と同じ名前）
  *       └ old（アーカイブ済み）
  */
 const nodes = {
@@ -19,6 +25,10 @@ const nodes = {
   workMeeting: { id: "workMeeting", name: "Meeting", parents: [{ id: "work", order: 1 }] },
   homeMeeting: { id: "homeMeeting", name: "Meeting", parents: [{ id: "home", order: 0 }] },
   slash: { id: "slash", name: "a/b", parents: [{ id: "home", order: 1 }] },
+  childOfSlash: { id: "childOfSlash", name: "Child", parents: [{ id: "slash", order: 0 }] },
+  childOfSpec: { id: "childOfSpec", name: "Child", parents: [{ id: "spec", order: 1 }] },
+  dateTop: { id: "dateTop", name: "12/10 定例", parents: [{ id: "root", order: 3 }] },
+  dateWork: { id: "dateWork", name: "12/10 定例", parents: [{ id: "work", order: 2 }] },
   old: { id: "old", name: "Old", archived: true, parents: [{ id: "root", order: 2 }] },
 };
 const graph = { rootId: "root", nodes };
@@ -37,6 +47,15 @@ describe("core のリンクの決め方は画面と同じ", () => {
     "Workspace",
     "",
     "Missing",
+    "12/10 定例",
+    "12\\/10 定例",
+    "Work/12\\/10 定例",
+    "Work/12/10 定例",
+    "a\\/b/Child",
+    "a/b/Child",
+    "Home/a\\/b/Child",
+    "Work/Spec/Notes",
+    "Home/Spec/Notes",
   ];
   const selves = [undefined, "spec", "work", "home", "workMeeting", "homeMeeting", "notes"];
   test.each(selves.flatMap((self) => texts.map((text) => [self, text])))(
@@ -49,6 +68,27 @@ describe("core のリンクの決め方は画面と同じ", () => {
   test.each(selves.filter(Boolean))("書く文字（重なれば 親/名前）from %s", (self) => {
     for (const target of buildLinkTargets(nodes, self, "root"))
       expect(linkTextFor(graph, target.id, self)).toBe(target.apply);
+  });
+});
+
+describe("名前に / を含むノードへのリンク", () => {
+  test("エスケープした経路で当たり、以前の書き方も読む", () => {
+    expect(resolveLinkTarget(graph, "Work/12\\/10 定例", "home")).toBe("dateWork");
+    expect(resolveLinkTarget(graph, "12\\/10 定例", "work")).toBe("dateWork"); // 子が先
+    expect(resolveLinkTarget(graph, "a\\/b/Child", "work")).toBe("childOfSlash");
+    expect(resolveLinkTarget(graph, "Home/a\\/b/Child", "work")).toBe("childOfSlash");
+    expect(resolveLinkTarget(graph, "a/b/Child", "work")).toBe("childOfSlash"); // 以前の書き方
+    expect(resolveLinkTarget(graph, "Home/Spec/Notes", undefined)).toBeUndefined();
+  });
+
+  test("重なる名前の候補は、名前の中の / をエスケープして書く", () => {
+    const apply = Object.fromEntries(
+      buildLinkTargets(nodes, "home", "root").map((target) => [target.id, target.apply])
+    );
+    expect(apply.dateWork).toBe("Work/12\\/10 定例");
+    expect(apply.childOfSlash).toBe("a\\/b/Child");
+    expect(uiResolve(nodes, apply.childOfSlash, "home", "root")).toBe("childOfSlash");
+    expect(linkDisplayText("a\\/b/Child")).toBe("a/b/Child");
   });
 });
 
