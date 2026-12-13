@@ -228,6 +228,12 @@ platform.onWorkspaceGraphUpdated((event) => {
   if (current.workspacePath !== event.workspacePath) return;
   if (event.source?.origin === "cli") notifyExternalChange(event);
   const next = graphFromPayload(current.graph, event);
+  // 全体が届いた（スナップショットへ戻したなど）。ファイルが入れ替わったので、読んでいた
+  // 本文は古い。
+  if (event.graph && next) {
+    clearNodeBodies();
+    if (bodySearchOn()) void ensureAllBodies().catch(() => {});
+  }
   if (!next) {
     // 読み込み中なら、読み込みが最新を取ってくる。読み込み済みで抜けがあれば読み直す。
     if (current.graph) void resync(event.workspacePath, generation);
@@ -262,7 +268,19 @@ function notifyExternalChange(event: WorkspaceGraphUpdate) {
     );
     return;
   }
-  showNotice(`${who} が ${count} 件を整理しました${why}`, {
+  // 変更の記録（tm git）の時点へ戻した・ある記録を取り消したときも、ふつうの操作と同じく
+  // 1 段の変更なので、そのまま「元に戻す」で戻せる。
+  const restored = event.source?.restore;
+  const reverted = event.source?.revert;
+  const within = (restored ?? reverted)?.under
+    ? `「${(restored ?? reverted)?.under}」の配下の `
+    : "";
+  const message = restored
+    ? `${who} が ${within}${restored.count ?? count} 件を記録 ${restored.commit.slice(0, 7)} の時点に戻しました${why}`
+    : reverted
+      ? `${who} が記録 ${reverted.commit.slice(0, 7)} の変更を取り消しました（${within}${reverted.count ?? count} 件）${why}`
+      : `${who} が ${count} 件を整理しました${why}`;
+  showNotice(message, {
     actionLabel: "元に戻す",
     timeout: EXTERNAL_NOTICE_MS,
     action: () => {

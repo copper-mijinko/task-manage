@@ -10,7 +10,8 @@
   - `<workspace>/_workspace.md` … ワークスペース自身（ルートノード）
   - `<workspace>/<project>/_project.md`、`<workspace>/<project>/<node-id>/_index.md` … ノードの**正本**。1 ノード 1 ファイルの Markdown で、旧 Markdown 形式と同じ置き場所・同じ書き方（§ 3）
   - ノードのフォルダーの `assets/`・`attachments/` … 本文に貼った画像と添付ファイル（§ 4）
-  - `<workspace>/.task-manage/` … アプリの作業用。元に戻す履歴・削除したノードのごみ箱・グラフビューの座標（§ 3.5、§ 3.7）
+  - `<workspace>/.task-manage/` … アプリの作業用。元に戻す履歴・削除したノードのごみ箱・グラフビューの座標（§ 3.5、§ 3.7）。中の `.gitignore` が、ワークスペースを git で管理するときに履歴・ごみ箱を外す
+  - `<アプリのデータの置き場所>/history/<ワークスペースの id>.git` … 変更の記録（内部の git リポジトリ。§ 3.8）。ワークスペースのフォルダーには置かない
 - アプリのデータディレクトリ
   - `meta.json` … テーマ・表示設定・登録済みワークスペースなど、アプリの設定（§ 2）
   - `window-state.json` … メインウィンドウの大きさ・位置・最大化状態。起動時に BrowserWindow を作る前へ読むため `meta.json` から分離している
@@ -230,6 +231,16 @@ attachments:
 ### 3.7 グラフビューの座標
 
 `.task-manage/layout.json` に `{ "positions": { "<node-id>": { "x": 0, "y": 0 } } }` を書く。ノードのファイルには入れない。元に戻すの対象。
+
+### 3.8 変更の記録
+
+ワークスペースの変更を、内部の git リポジトリに記録します。対象は、画面の操作・CLI の操作・アプリの外での変更です。同じ人の続きの変更は 1 件にまとめ、切れ目（書く人が変わる・外の変更・5 分／30 分・`tm git commit` など）で記録します。
+
+- 置き場所は `<アプリのデータの置き場所>/history/<ワークスペースの id>.git` です。作業ツリーはワークスペースのフォルダーです。
+- `.task-manage/` は記録しません。
+- 記録を待っている変更は、リポジトリの中の `tm-pending.json` に置きます（CLI のプロセスをまたいで続けるため）。
+- 1 件の記録の形（見出しと trailer の `Origin`・`Actor`・`Ops`・`Undo-Seq`・`Restore-Source`・`Revert-Of`・`Scope`）、記録の切れ目、戻し方、git との切り離しは [history.md](history.md) にあります。
+- 使い方は [cli.md](cli.md) § 3.1a（`tm git`）です。
 
 ## 4. 画像と添付
 

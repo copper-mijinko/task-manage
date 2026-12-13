@@ -38,6 +38,8 @@ Node には本文、画像・添付ファイル、タグを保存できます。
 
 アプリの外でファイルを編集したときは、ワークスペース管理ダイアログの「ディスクから読み込み直す」で反映します。アプリが最後に読み書きした内容と違うファイルは、上書きせずにエラーにします。
 
+ワークスペースの変更（画面の操作・CLI の操作・アプリの外での変更）は、アプリのデータの置き場所の内部の git リポジトリに記録します（ワークスペースの `.git` には触れません）。同じ人の続きの変更は 1 件にまとまり、書く人が変わったとき・外の変更があったとき・5 分止まったとき・30 分たったときに記録されます。`tm git`（log・tree・show・diff・status・commit・tag・restore・revert）で、git と同じ書き方で読み、どの時点へも戻せます。戻すのも 1 件の記録として足すので、記録は消えません（[docs/history.md](docs/history.md)）。
+
 詳細は [node graph design](docs/node-graph-design.md) と [node graph verification](docs/node-graph-verification.md) を参照してください。
 
 ## Setup and scripts

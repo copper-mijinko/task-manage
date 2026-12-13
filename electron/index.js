@@ -13,6 +13,9 @@ const { startEarlyWorkspaceRead } = require("./early-read");
 // Electron が起動しきる（ready）のを待たずに、開いているワークスペースを読み始める。
 // 残りのモジュールの読み込み・ウィンドウの作成・画面の読み込みと並行して進む。
 workspaceGraph.setWarningHandler((message) => log.warn(message));
+// 変更の記録（内部の git リポジトリ。`docs/history.md`）は、アプリのデータの置き場所に置く。
+// ワークスペースのフォルダーには置かない（利用者の .git と混ざらないように）。
+workspaceGraph.setHistoryRoot(path.join(path.dirname(resolveAppDataPath("meta.json")), "history"));
 startEarlyWorkspaceRead({
   metaPath: resolveAppDataPath("meta.json"),
   read: (workspacePath) => workspaceGraph.readWorkspaceGraph(workspacePath),
@@ -199,7 +202,7 @@ app.on("ready", () => {
     event.preventDefault();
     quitting = true;
     workspaceGraph
-      .whenIdle()
+      .whenIdle({ record: true })
       .catch((err) => log.error("workspace graph flush error:", err.message))
       .finally(() => app.quit());
   });

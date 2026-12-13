@@ -55,6 +55,48 @@ function acquireLock(workspacePath) {
   throw new WriteError("CONFLICT", "書き込みの印を作れませんでした");
 }
 
+/** 記録の時点へ戻すときの待ち時間（その時点の姿を読むので、ふつうの操作より長い）。 */
+const HISTORY_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * アプリに頼む。起動していなければ `null`。応答しない・断られたら WriteError。
+ * @param {string} dataDirectory
+ * @param {Record<string, any>} request
+ * @param {{ timeout?: number, refused?: string }} [options]
+ */
+async function askApp(dataDirectory, request, { timeout, refused = "CONFLICT" } = {}) {
+  let response;
+  try {
+    response = await requestApp(dataDirectory, request, timeout ? { timeout } : undefined);
+  } catch (error) {
+    // アプリは動いているのに応答しない。直接書くと、アプリの持っている内容とずれる。
+    throw new WriteError(
+      "CONFLICT",
+      `${error.message}。アプリを閉じるか、応答するようになってからもう一度実行してください`
+    );
+  }
+  if (response && !response.ok)
+    throw new WriteError(
+      ["USAGE", "CONFLICT", "NOT_FOUND"].includes(response.error?.code)
+        ? response.error.code
+        : refused,
+      `アプリが断りました: ${response.error?.message ?? "理由が分かりません"}`,
+      response.error?.detail ?? {}
+    );
+  return response;
+}
+
+/**
+ * 直接書くときの、アプリと同じ保存の手順。変更の記録（`core/history/`）も、アプリと同じ
+ * 置き場所（アプリのデータの置き場所の history/）に残す。
+ * @param {string} dataDirectory
+ */
+function directGraph(dataDirectory) {
+  const workspaceGraph = require("../core/workspace-graph");
+  workspaceGraph.setHistoryRoot(path.join(dataDirectory, "history"));
+  return workspaceGraph;
+}
+
 /**
  * @param {object} ctx `openContext` の結果
  * @param {any[]} ops
@@ -199,40 +241,27 @@ async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDire
   // 画像を置いただけ（本文には足さない）なら、グラフは変えない。
   if (plan.command.commands.length === 0) return { mode: "files", ...base };
 
-  let response;
-  try {
-    response = await requestApp(dataDirectory, {
-      type: "apply",
-      workspacePath: ctx.workspace.path,
-      command: plan.command,
-      source,
-    });
-  } catch (error) {
-    // アプリは動いているのに応答しない。直接書くと、アプリの持っている内容とずれる。
-    throw new WriteError(
-      "CONFLICT",
-      `${error.message}。アプリを閉じるか、応答するようになってからもう一度実行してください`
-    );
-  }
-  if (response) {
-    if (!response.ok)
-      throw new WriteError(
-        response.error?.code === "USAGE" ? "USAGE" : "CONFLICT",
-        `アプリが断りました: ${response.error?.message ?? "理由が分かりません"}`
-      );
+  const response = await askApp(dataDirectory, {
+    type: "apply",
+    workspacePath: ctx.workspace.path,
+    command: plan.command,
+    source,
+  });
+  if (response)
     return {
       mode: "app",
       ...base,
       revision: response.result?.revision ?? null,
+      ...(response.result?.recorded ? { recorded: response.result.recorded } : {}),
       undo: "アプリの「元に戻す」（Ctrl+Z）で戻せます",
     };
-  }
 
-  // アプリは起動していない。アプリと同じ手順で書く（履歴にも残る）。
-  const workspaceGraph = require("../core/workspace-graph");
+  // アプリは起動していない。アプリと同じ手順で書く（履歴にも、変更の記録にも残る）。
+  const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
+  let result;
   try {
-    await workspaceGraph.executeWorkspaceGraphCommand(
+    result = await workspaceGraph.executeWorkspaceGraphCommand(
       ctx.workspace.path,
       plan.command,
       ORIGIN,
@@ -241,13 +270,18 @@ async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDire
     );
     await workspaceGraph.whenIdle();
   } catch (error) {
-    throw new WriteError("CONFLICT", `書けませんでした: ${error.message}`);
+    if (error instanceof WriteError) throw error;
+    throw new WriteError(
+      ["HISTORY", "GIT_MISSING"].includes(error.code) ? "ERROR" : "CONFLICT",
+      `書けませんでした: ${error.message}`
+    );
   } finally {
     release();
   }
   return {
     mode: "direct",
     ...base,
+    ...(result?.commit ? { recorded: result.commit } : {}),
     undo: "次にアプリで開いたとき、「元に戻す」（Ctrl+Z）で戻せます",
   };
 }
@@ -296,41 +330,35 @@ async function changeHistory(
   if (dryRun) return { mode: "dry-run", ...base };
   const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
 
-  let response;
-  try {
-    response = await requestApp(dataDirectory, {
+  const response = await askApp(
+    dataDirectory,
+    {
       type: "history",
       direction,
       workspacePath: ctx.workspace.path,
       expectSeq: next.seq,
       source,
-    });
-  } catch (error) {
-    throw new WriteError(
-      "CONFLICT",
-      `${error.message}。アプリを閉じるか、応答するようになってからもう一度実行してください`
-    );
-  }
-  if (response) {
-    if (!response.ok)
-      throw new WriteError(
-        response.error?.code === "CONFLICT" ? "CONFLICT" : "ERROR",
-        `アプリが断りました: ${response.error?.message ?? "理由が分かりません"}`,
-        response.error?.detail ?? {}
-      );
-    return { mode: "app", ...base, revision: response.result?.revision ?? null };
-  }
+    },
+    { refused: "ERROR" }
+  );
+  if (response)
+    return {
+      mode: "app",
+      ...base,
+      revision: response.result?.revision ?? null,
+      ...(response.result?.recorded ? { recorded: response.result.recorded } : {}),
+    };
 
-  const workspaceGraph = require("../core/workspace-graph");
+  const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
+  let result;
   try {
-    await workspaceGraph[direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"](
-      ctx.workspace.path,
-      undefined,
-      { cliOnly: true, expectSeq: next.seq }
-    );
+    result = await workspaceGraph[
+      direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"
+    ](ctx.workspace.path, undefined, { cliOnly: true, expectSeq: next.seq, source });
     await workspaceGraph.whenIdle();
   } catch (error) {
+    if (error instanceof WriteError) throw error;
     throw new WriteError(
       "CONFLICT",
       `${verb}ことができませんでした: ${error.message}`,
@@ -339,10 +367,105 @@ async function changeHistory(
   } finally {
     release();
   }
-  return { mode: "direct", ...base };
+  return { mode: "direct", ...base, ...(result?.commit ? { recorded: result.commit } : {}) };
+}
+
+/** アプリが返した誤りの code を、CLI の誤りにする。 */
+function historyFailure(error) {
+  if (error instanceof WriteError) return error;
+  const code = ["USAGE", "NOT_FOUND", "CONFLICT"].includes(error.code) ? error.code : "ERROR";
+  return new WriteError(code, error.message, error.detail ?? {});
+}
+
+/**
+ * 記録をいまのファイルにそろえる（`tm git` で読む前。外の変更・時間切れの待ちを記録する）。
+ * `cut` のとき、記録を待っている変更もいま記録する（tag・tm git commit。`subject` で見出し）。
+ * アプリが起動していればアプリに頼み、起動していなければ書き込みの印を取って直接行う。
+ * @param {any} ctx
+ * @param {{ dataDirectory: string, cut?: boolean, subject?: string }} options
+ * @returns {Promise<{ mode: string, recorded?: { hash: string, short: string } }>}
+ */
+async function syncHistory(ctx, { dataDirectory, cut = false, subject }) {
+  const response = await askApp(
+    dataDirectory,
+    {
+      type: "git",
+      action: "sync",
+      workspacePath: ctx.workspace.path,
+      ...(cut ? { cut: true } : {}),
+      ...(subject ? { subject } : {}),
+    },
+    { timeout: HISTORY_TIMEOUT_MS, refused: "ERROR" }
+  );
+  if (response)
+    return {
+      mode: "app",
+      ...(response.result?.recorded ? { recorded: response.result.recorded } : {}),
+    };
+  const workspaceGraph = directGraph(dataDirectory);
+  const release = acquireLock(ctx.workspace.path);
+  try {
+    const { recorded } = await workspaceGraph.historyFor(ctx.workspace.path, { cut, subject });
+    await workspaceGraph.whenIdle();
+    return { mode: "direct", ...(recorded ? { recorded } : {}) };
+  } catch (error) {
+    throw historyFailure(error);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * 記録の時点へ戻す（restore）・ある記録を取り消す（revert）。どちらもふつうの操作と同じく
+ * 書き込みの列に並び、元に戻す履歴の 1 段になり、変更の記録に 1 件として残る。
+ * @param {any} ctx
+ * @param {"restore" | "revert"} kind
+ * @param {{ rev: string, nodes?: string[], under?: string, dryRun?: boolean }} request
+ *   under: そのノードの配下だけにする
+ * @param {{ actor?: string, reason?: string, dataDirectory: string }} options
+ */
+async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory }) {
+  const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
+  const response = await askApp(
+    dataDirectory,
+    {
+      type: "git",
+      action: kind,
+      workspacePath: ctx.workspace.path,
+      rev: request.rev,
+      nodes: request.nodes ?? [],
+      ...(request.under ? { under: request.under } : {}),
+      dryRun: Boolean(request.dryRun),
+      source,
+    },
+    { timeout: HISTORY_TIMEOUT_MS, refused: "ERROR" }
+  );
+  if (response) return { mode: request.dryRun ? "dry-run" : "app", ...response.result };
+  const workspaceGraph = directGraph(dataDirectory);
+  const release = acquireLock(ctx.workspace.path);
+  try {
+    const method = kind === "revert" ? "revertWorkspaceRevision" : "restoreWorkspaceRevision";
+    const {
+      graph: _graph,
+      delta: _delta,
+      ...result
+    } = await workspaceGraph[method](
+      ctx.workspace.path,
+      { rev: request.rev, nodes: request.nodes, scope: request.under, dryRun: request.dryRun },
+      source
+    );
+    await workspaceGraph.whenIdle();
+    return { mode: request.dryRun ? "dry-run" : "direct", ...result };
+  } catch (error) {
+    throw historyFailure(error);
+  } finally {
+    release();
+  }
 }
 
 module.exports = {
+  syncHistory,
+  changeRevision,
   changeHistory,
   applyOps,
   WriteError,

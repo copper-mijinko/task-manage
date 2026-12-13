@@ -144,3 +144,6 @@ image.png
 # Local-only notes
 開発メモ.md
 仕様書.md
+
+# 配布版に同梱する MinGit（scripts/fetch-mingit.mjs が用意する）
+vendor/

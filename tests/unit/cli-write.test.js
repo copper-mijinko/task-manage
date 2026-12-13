@@ -661,14 +661,23 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
   });
 
   it("アプリが起動していれば、ファイルに書かずにアプリへ渡す", async () => {
-    const execute = vi.fn(async () => ({ delta: { revision: 7 }, selectedNodeIds: [] }));
+    const execute = vi.fn(async () => ({
+      delta: { revision: 7 },
+      selectedNodeIds: [],
+      recorded: { hash: "a".repeat(40), short: "aaaaaaa" },
+    }));
     const bridge = await startCliBridge({
       dataDirectory: env.TASK_MANAGE_DATA_DIR,
       application: { execute },
     });
     try {
       const result = await tm(["add", "請求書", "--actor", "Claude", "--reason", "拾った"]);
-      expect(result.json()).toMatchObject({ mode: "app", revision: 7 });
+      // 変更の記録はアプリが書く（記録のハッシュを返す）。
+      expect(result.json()).toMatchObject({
+        mode: "app",
+        revision: 7,
+        recorded: { short: "aaaaaaa" },
+      });
       expect(execute).toHaveBeenCalledWith({
         workspacePath: workspace,
         command: { type: "batch", commands: [expect.objectContaining({ type: "create-node" })] },
@@ -682,6 +691,468 @@ describe("tm の書くコマンド（アプリが起動していないとき）"
       expect(refused.code).toBe(EXIT.CONFLICT);
       expect(refused.error().message).toContain("Workspace graph changed");
       expect(reload().nodes.t1.status).toBe("Open");
+    } finally {
+      bridge.close();
+    }
+  });
+});
+
+describe("tm git（変更の記録）", () => {
+  let base;
+  let workspace;
+  let env;
+  const tm = async (argv, stdin = "") => {
+    let out = "";
+    let err = "";
+    const code = await run(argv, {
+      env,
+      stdout: (text) => (out += text),
+      stderr: (text) => (err += text),
+      readStdin: () => stdin,
+    });
+    return {
+      code,
+      out: () => out,
+      err: () => err,
+      json: () => JSON.parse(out),
+      error: () => JSON.parse(err).error,
+    };
+  };
+  const git = async (...argv) => tm(["git", ...argv]);
+  const gitJson = async (...argv) => (await tm(["git", "--json", ...argv])).json();
+  const reload = () => loadWorkspaceSync(workspace).graph;
+
+  beforeEach(() => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), "task-manage-cli-git-"));
+    workspace = path.join(base, "ws");
+    writeWorkspaceFiles(workspace, NODES.slice(0, 7), { inboxId: "inbox" });
+    fs.mkdirSync(path.join(base, "data"));
+    fs.writeFileSync(
+      path.join(base, "data", "meta.json"),
+      JSON.stringify({ workspaces: [{ path: workspace, label: "W" }], activeWorkspace: workspace })
+    );
+    env = { TASK_MANAGE_DATA_DIR: path.join(base, "data") };
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await workspaceGraph.whenIdle();
+    workspaceGraph.forgetWorkspace(workspace);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it("同じ --actor の続きの操作は 1 件にまとめ、書く人が変わるか tm git commit で記録する（ワークスペースの外に）", async () => {
+    const added = (
+      await tm(["add", "請求書", "--to", "営業", "--actor", "Claude", "--reason", "拾った"])
+    ).json();
+    expect(added.recorded).toBeUndefined();
+    await tm(["done", "t1", "--actor", "Claude", "--reason", "終えた"]);
+    // まだ切れ目が来ていない（記録を待っている）。
+    expect((await gitJson("status")).pending).toMatchObject({
+      origin: "cli",
+      actor: "Claude",
+      ops: 2,
+    });
+    expect((await git("status")).out()).toContain("記録を待っている変更: Claude（CLI） 2 回");
+    expect((await gitJson("log")).map((item) => item.origin)).toEqual(["start"]);
+    // 書く人が変わったので、Claude の 2 回を 1 件にする。
+    await tm(["done", "t2", "--actor", "Codex"]);
+    const log = await gitJson("log");
+    expect(log.map((item) => [item.origin, item.actor, item.message])).toEqual([
+      ["cli", "Claude", "拾った・終えた（2 回）"],
+      ["start", null, "記録を始める"],
+    ]);
+    expect(log[0]).toMatchObject({
+      hash: expect.stringMatching(/^[0-9a-f]{40}$/),
+      nodes: 2,
+      ops: 2,
+      seqs: "1-2",
+    });
+    // tm git commit: 作業の区切りに、待っている変更をいま記録する。
+    const committed = await git("commit", "-m", "認証を終える");
+    expect(committed.out()).toMatch(/^\[main [0-9a-f]{7}\] 認証を終える\n {2}1 ノード\n$/);
+    expect((await git("commit")).out()).toContain("記録を待っている変更はありません");
+    // 記録はアプリのデータの置き場所に。ワークスペースには .git を作らない。
+    expect(fs.existsSync(path.join(workspace, ".git"))).toBe(false);
+    expect(fs.readdirSync(path.join(base, "data", "history"))).toEqual(["root.git"]);
+    // 人が読む形（git log --oneline・tree）
+    const oneline = (await git("log", "--oneline", "-n", "1")).out();
+    expect(oneline).toMatch(/^[0-9a-f]{7} \(HEAD -> main\) 認証を終える\n$/);
+    const tree = (await git("tree")).out();
+    expect(tree).toContain("拾った・終えた（2 回）  — Claude · CLI");
+    expect(tree.split("\n")[0]).toMatch(/^\* [0-9a-f]{7} \(HEAD -> main\)/);
+  });
+
+  it("show・diff・grep・status・tag", async () => {
+    await tm(["set", "t1", "--name", "見積書を送った", "--body", "金額は 12 万円"]);
+    await git("commit");
+    await tm(["move", "t2", "--to", "営業"]);
+    await git("commit");
+    const shown = await gitJson("show", "HEAD~1");
+    expect(shown.nodes).toEqual([
+      expect.objectContaining({ id: "t1", change: "changed", fields: ["name", "body"] }),
+    ]);
+    expect((await git("show", "HEAD~1", "-p")).out()).toContain("+金額は 12 万円");
+    // その時点のノード（いまの名前で指せる）
+    const old = await gitJson("show", "HEAD~2:見積書を送った");
+    expect(old.node).toMatchObject({ id: "t1", name: "見積書を送る" });
+    expect((await git("show", "HEAD~2:t1")).out()).toContain("name: 見積書を送る");
+    expect((await git("show", "HEAD~9:t1")).code).toBe(EXIT.NOT_FOUND);
+
+    const diff = await gitJson("diff", "HEAD~2");
+    const byId = Object.fromEntries(diff.nodes.map((item) => [item.id, item]));
+    expect(byId.t1.fields).toEqual(["name", "body"]);
+    expect(byId.t2.fields).toEqual(["parents"]);
+    expect((await git("diff", "HEAD~2", "--nodes")).out()).toContain("~ 見積書を送った  t1");
+    expect((await git("diff", "HEAD~2", "--name-status", "--", "t2")).out()).toBe(
+      "M\tp2/t2/_index.md\n"
+    );
+    expect((await gitJson("grep", "12 万円"))[0]).toMatchObject({ path: "p1/t1/_index.md" });
+    expect(await gitJson("grep", "12 万円", "HEAD~2")).toEqual([]);
+
+    expect((await gitJson("status")).clean).toBe(true);
+    fs.appendFileSync(path.join(workspace, "p2", "_project.md"), "\n外で書いた\n");
+    const status = await gitJson("status");
+    expect(status.clean).toBe(false);
+    expect(status.nodes).toEqual([expect.objectContaining({ id: "p2", fields: ["body"] })]);
+    expect((await git("diff")).out()).toContain("+外で書いた");
+    // 読む前に、外の変更を記録する。
+    const [latest] = await gitJson("log", "-n", "1");
+    expect(latest).toMatchObject({ origin: "external", message: "アプリの外での変更を取り込み" });
+
+    expect((await git("tag", "整理の前", "HEAD~1")).code).toBe(EXIT.OK);
+    expect((await git("tag", "整理の前")).code).toBe(EXIT.CONFLICT);
+    expect((await git("tag", "--bad")).code).toBe(EXIT.USAGE);
+    expect((await gitJson("tag", "-l"))[0]).toMatchObject({ name: "整理の前" });
+    expect((await gitJson("log", "整理の前"))[0].tags).toEqual(["整理の前"]);
+  });
+
+  it("restore はその時点の姿を 1 件の変更として足し、元に戻す・前の記録へ戻すのどちらでも戻せる", async () => {
+    const before = (await gitJson("log", "-n", "1"))[0];
+    const added = (await tm(["add", "請求書", "--to", "営業"])).json();
+    await tm(["done", "t1"]);
+    await tm(["move", "t2", "--to", "営業"]);
+    const preview = await gitJson("restore", `--source=${before.short}`, "--dry-run");
+    expect(preview).toMatchObject({ mode: "dry-run", changed: true });
+    expect(preview.changes.map((item) => [item.id, item.change])).toEqual(
+      expect.arrayContaining([
+        [added.results[0].id, "removed"],
+        ["t1", "changed"],
+        ["t2", "changed"],
+      ])
+    );
+    expect(reload().nodes[added.results[0].id]).toBeDefined();
+
+    // 一部だけ戻す
+    const partial = await gitJson("restore", `--source=${before.short}`, "--", "t1");
+    expect(partial.changes.map((item) => item.id)).toEqual(["t1"]);
+    expect(reload().nodes.t1.status).toBe("Open");
+    expect(reload().nodes.t2.parents[0].id).toBe("p1");
+
+    const all = await tm([
+      "git",
+      "restore",
+      "--source",
+      before.short,
+      "--actor",
+      "Claude",
+      "--reason",
+      "整理をやり直す",
+    ]);
+    expect(all.code).toBe(EXIT.OK);
+    expect(all.out()).toContain("戻しました（ワークスペースで）: 2 件");
+    let graph = reload();
+    expect(graph.nodes[added.results[0].id]).toBeUndefined();
+    expect(graph.nodes.t2.parents[0].id).toBe("p2");
+    const [restoreCommit] = await gitJson("log", "-n", "1");
+    expect(restoreCommit).toMatchObject({
+      origin: "cli",
+      actor: "Claude",
+      message: "整理をやり直す",
+      restoreOf: before.hash,
+    });
+    expect((await git("tree", "-n", "1")).out()).toContain(`↩ ${before.short} 整理をやり直す`);
+    // 前の記録は消えない。戻す前の時点へもう一度戻せば、戻したことが戻る。
+    // 記録: 始める・3 回の CLI の操作（戻す前に記録）・一部だけ戻す・全部戻す
+    expect((await gitJson("log")).length).toBe(4);
+    await git("restore", "--source=HEAD~1");
+    graph = reload();
+    expect(graph.nodes[added.results[0].id]).toBeDefined();
+    expect(graph.nodes.t2.parents[0].id).toBe("p1");
+    // 戻すのも、元に戻す履歴の 1 段（tm undo で戻せる）。
+    expect((await tm(["undo"])).code).toBe(EXIT.OK);
+    expect(reload().nodes[added.results[0].id]).toBeUndefined();
+    // 変わらないなら何も足さない。
+    const again = await gitJson("restore", "--source=HEAD");
+    expect(again.changed).toBe(false);
+  });
+
+  it("restore で戻したノードの、消えた画像・添付をその時点から書き戻す", async () => {
+    const file = path.join(base, "見積.pdf");
+    fs.writeFileSync(file, "PDF");
+    await tm(["attach", "t1", file]);
+    await git("commit");
+    const [withFile] = await gitJson("log", "-n", "1");
+    await tm(["archive", "t1"]);
+    // 人がフォルダーごと消した。
+    fs.rmSync(path.join(workspace, "p1", "t1"), { recursive: true, force: true });
+    // 次の tm は新しいプロセス（読み込み済みの状態を持たない）。
+    await workspaceGraph.whenIdle();
+    workspaceGraph.forgetWorkspace(workspace);
+    expect(reload().nodes.t1).toBeUndefined();
+    const restoredRun = await git("--json", "restore", `--source=${withFile.short}`, "--", "t1");
+    if (restoredRun.code) throw new Error(restoredRun.err());
+    const restored = restoredRun.json();
+    expect(restored.changes).toEqual([expect.objectContaining({ id: "t1", change: "added" })]);
+    const graph = reload();
+    expect(graph.nodes.t1.attachments).toHaveLength(1);
+    const location = loadWorkspaceSync(workspace).locations.get("t1");
+    expect(
+      fs.readFileSync(path.join(workspace, location.dir, "attachments", "見積.pdf"), "utf8")
+    ).toBe("PDF");
+  });
+
+  it("一部だけ戻すとき、親子のつながりが切れるなら断る", async () => {
+    const [start] = await gitJson("log", "-n", "1");
+    const added = (await tm(["add", "親", "--to", "営業"])).json();
+    await tm(["add", "子", "--to", added.results[0].id]);
+    // 親だけを「無かった時点」へ戻すと、子の親が無くなる。
+    const refused = await git(
+      "--json",
+      "restore",
+      `--source=${start.short}`,
+      "--",
+      added.results[0].id
+    );
+    expect(refused.code).toBe(EXIT.CONFLICT);
+    expect(refused.error().message).toContain("子の「子」の親が無くなります");
+    expect(reload().nodes[added.results[0].id]).toBeDefined();
+    expect((await git("restore", `--source=${start.short}`, "--", "無いノード")).code).toBe(
+      EXIT.NOT_FOUND
+    );
+  });
+
+  it("revert はその記録の変更だけを取り消し、その後に変わったノードがあれば断る", async () => {
+    await tm(["set", "t1", "--name", "見積", "--reason", "名前を短く"]);
+    await git("commit");
+    await tm(["tag", "t2", "+重要"]);
+    const reverted = await gitJson("revert", "HEAD~1");
+    expect(reverted.changes).toEqual([
+      expect.objectContaining({ id: "t1", change: "changed", fields: ["name"] }),
+    ]);
+    expect(reload().nodes.t1.name).toBe("見積書を送る");
+    expect(reload().nodes.t2.tags).toEqual(["重要"]);
+    const [latest] = await gitJson("log", "-n", "1");
+    expect(latest.message).toBe("取り消し: 「名前を短く」");
+    expect(latest.revertOf).toBe(reverted.commit);
+
+    await tm(["set", "t2", "--name", "認証（新）"]);
+    await git("commit");
+    await tm(["set", "t2", "--name", "認証（改）"]);
+    const conflict = await git("revert", "HEAD~1", "--json");
+    expect(conflict.code).toBe(EXIT.CONFLICT);
+    expect(conflict.error().conflicts).toEqual([
+      expect.objectContaining({ id: "t2", fields: ["name"] }),
+    ]);
+    expect(reload().nodes.t2.name).toBe("認証（改）");
+    expect((await git("revert", "HEAD~99")).code).toBe(EXIT.NOT_FOUND);
+  });
+
+  it("決まったサブコマンド・オプション・時点の形だけを受け付ける", async () => {
+    for (const argv of [
+      ["commit", "--amend"],
+      ["commit", "-m", "x", "t1"],
+      ["reset", "--hard", "HEAD~1"],
+      ["checkout", "HEAD~1"],
+      ["config", "core.pager", "sh"],
+      ["log", "--exec=sh"],
+      ["log", "--output=/tmp/x"],
+      ["diff", "--ext-diff", "HEAD"],
+      ["log", "HEAD;rm -rf /"],
+      ["log", "--all"],
+      ["show", "../../etc/passwd:t1"],
+      ["log", "-c", "core.pager=sh"],
+      ["grep", "--open-files-in-pager=sh", "x"],
+    ]) {
+      const result = await git(...argv);
+      expect([argv, result.code]).toEqual([argv, EXIT.USAGE]);
+    }
+    expect((await git("log", "@{2001-01-01}")).code).toBe(EXIT.NOT_FOUND);
+    // パターンは -e で渡すので、- で始まる文字も探せる。
+    await tm(["set", "t1", "--body", "--open-files-in-pager=x"]);
+    await git("commit");
+    expect((await gitJson("grep", "-F", "-e", "--open-files-in-pager=x")).length).toBe(1);
+    expect((await git("help")).out()).toContain("tm git restore --source=<時点>");
+  });
+
+  it("利用者の git の設定・環境変数・ワークスペースの .git に左右されず、触れもしない", async () => {
+    const { execFileSync } = await import("child_process");
+    const gitEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: base };
+    const hooks = path.join(base, "hooks");
+    fs.mkdirSync(hooks);
+    fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const globalConfig = path.join(base, "gitconfig");
+    fs.writeFileSync(
+      globalConfig,
+      `[commit]\n\tgpgsign = true\n[core]\n\thooksPath = ${hooks}\n\tautocrlf = true\n[user]\n\tname = 利用者\n`
+    );
+    // ワークスペースそのものを、利用者が git で管理している。
+    execFileSync("git", ["init", "-q", workspace], { env: gitEnv });
+    execFileSync("git", ["-C", workspace, "add", "-A"], { env: gitEnv });
+    execFileSync(
+      "git",
+      [
+        "-C",
+        workspace,
+        "-c",
+        "user.email=u@x",
+        "-c",
+        "user.name=u",
+        "commit",
+        "-q",
+        "--no-verify",
+        "--no-gpg-sign",
+        "-m",
+        "利用者の記録",
+      ],
+      { env: gitEnv }
+    );
+    const userHead = execFileSync("git", ["-C", workspace, "rev-parse", "HEAD"], { env: gitEnv })
+      .toString()
+      .trim();
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      GIT_CONFIG_GLOBAL: globalConfig,
+      GIT_DIR: path.join(workspace, ".git"),
+      GIT_WORK_TREE: base,
+      GIT_INDEX_FILE: path.join(base, "index"),
+      GIT_AUTHOR_NAME: "環境",
+    });
+    try {
+      const result = await tm(["set", "t1", "--body", "一行目\n二行目", "--actor", "Claude"]);
+      expect(result.code).toBe(EXIT.OK);
+      expect((await git("commit")).code).toBe(EXIT.OK);
+      const [latest] = await gitJson("log", "-n", "1");
+      expect(latest).toMatchObject({ author: "Claude", origin: "cli" });
+      const shown = (await git("show", "HEAD:t1")).out();
+      expect(shown).toContain("一行目\n二行目");
+      expect(shown).not.toContain("\r");
+      // 記録に .git の中身は入らない。
+      const files = (await gitJson("show", "HEAD~1")).nodes;
+      expect(files.every((item) => !String(item.id).includes(".git"))).toBe(true);
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+    // 利用者のリポジトリには記録を足さない。
+    expect(
+      execFileSync("git", ["-C", workspace, "rev-parse", "HEAD"], { env: gitEnv }).toString().trim()
+    ).toBe(userHead);
+    const internal = path.join(base, "data", "history", "root.git");
+    const tracked = execFileSync(
+      "git",
+      ["--git-dir", internal, "ls-tree", "-r", "--name-only", "HEAD"],
+      {
+        env: { ...gitEnv, GIT_CONFIG_GLOBAL: "/dev/null" },
+      }
+    ).toString();
+    expect(tracked).not.toMatch(/(^|\n)\.git\//);
+    expect(tracked).not.toMatch(/\.task-manage\//);
+  });
+
+  it("--under でノードの配下に絞る（log・restore・revert。親子のつながりで決める）", async () => {
+    // Claude が t1 を「営業」から「開発」へ移し、「開発」の t2 の名前も変えた。
+    await tm(["move", "t1", "--to", "開発", "--actor", "Claude"]);
+    await tm(["set", "t2", "--name", "認証（新）", "--actor", "Claude"]);
+    await git("commit", "-m", "整理");
+    await tm(["set", "t2", "--name", "認証2", "--actor", "Codex"]);
+    await git("commit");
+    // 「営業」の配下に触れた記録だけ（t1 は「営業」のフォルダーで作ったので、移したあとも当たる）。
+    expect((await gitJson("log", "--under", "営業")).map((item) => item.message)).toEqual([
+      "整理",
+      "記録を始める",
+    ]);
+    expect((await gitJson("log", "--under=営業", "-n", "1"))[0].message).toBe("整理");
+    // 「営業」の配下だけを戻すと、t1 だけが戻り、「開発」から外れる。
+    const preview = await git("restore", "--source=HEAD~2", "--under", "営業", "--dry-run");
+    expect(preview.out()).toContain("「営業」の配下で 戻すと変わるもの");
+    expect(preview.out()).toContain("配下の外にも影響");
+    expect(preview.out()).toContain("> 見積書を送る  t1  「開発」から外れる");
+    const reverted = await gitJson("revert", "HEAD~1", "--under=営業");
+    expect(reverted.scope).toEqual({ id: "p1", name: "営業" });
+    expect(reverted.changes.map((item) => item.id)).toEqual(["t1"]);
+    expect(reload().nodes.t1.parents.map((link) => link.id)).toEqual(["p1"]);
+    expect(reload().nodes.t2.name).toBe("認証2");
+    expect((await gitJson("log", "-n", "1"))[0]).toMatchObject({
+      scope: "p1",
+      message: "取り消し: 「整理」（「営業」の配下 1 件）",
+    });
+    expect((await git("restore", "--source=HEAD", "--under", "無いノード")).code).toBe(
+      EXIT.NOT_FOUND
+    );
+    // 外で作って配下へ入れ、また外へ移したノード（Inbox から「営業」へ、「営業」から「開発」へ）も、
+    // 親のつながりで当たる。
+    await tm(["move", "t2", "--to", "営業"]);
+    await git("commit", "-m", "営業へ入れる");
+    await tm(["move", "t2", "--to", "開発"]);
+    await git("commit", "-m", "開発へ戻す");
+    expect(
+      (await gitJson("log", "--under", "営業", "-n", "2")).map((item) => item.message)
+    ).toEqual(["開発へ戻す", "営業へ入れる"]);
+  });
+
+  it("アプリが起動していれば、そろえる・戻すをアプリに頼む", async () => {
+    await tm(["done", "t1"]);
+    const syncHistory = vi.fn(async () => ({ synced: true }));
+    const revision = vi.fn(async () => ({
+      changed: true,
+      commit: "b".repeat(40),
+      source: "b".repeat(40),
+      changes: [{ id: "t1", name: "見積書を送る", change: "changed", fields: ["status"] }],
+      conflicts: [],
+      problems: [],
+      unchanged: [],
+      revision: 9,
+      recorded: { hash: "c".repeat(40), short: "ccccccc" },
+    }));
+    const bridge = await startCliBridge({
+      dataDirectory: env.TASK_MANAGE_DATA_DIR,
+      application: { execute: vi.fn(), syncHistory, revision },
+    });
+    try {
+      expect((await gitJson("log")).length).toBe(1);
+      expect(syncHistory).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        cut: false,
+        subject: undefined,
+      });
+      // tm git commit も、アプリに頼む（アプリが待っている変更を持っている）。
+      expect((await git("commit", "-m", "区切り")).code).toBe(EXIT.OK);
+      expect(syncHistory).toHaveBeenLastCalledWith({
+        workspacePath: workspace,
+        cut: true,
+        subject: "区切り",
+      });
+      const restored = await gitJson("restore", "--source=HEAD~1", "--actor", "Claude", "--", "t1");
+      expect(restored).toMatchObject({ mode: "app", changed: true, revision: 9 });
+      expect(revision).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        action: "restore",
+        rev: "HEAD~1",
+        nodes: ["t1"],
+        dryRun: false,
+        source: { actor: "Claude", reason: undefined },
+      });
+      // 書かずにアプリに任せる。
+      expect(reload().nodes.t1.status).toBe("Completed");
+      revision.mockRejectedValueOnce(
+        Object.assign(new Error("取り消せません"), { code: "CONFLICT" })
+      );
+      expect((await git("revert", "HEAD")).code).toBe(EXIT.CONFLICT);
+      // status はそろえない（アプリに頼まない）。
+      syncHistory.mockClear();
+      await git("status");
+      expect(syncHistory).not.toHaveBeenCalled();
     } finally {
       bridge.close();
     }

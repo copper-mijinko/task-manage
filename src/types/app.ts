@@ -17,7 +17,16 @@ export interface WorkspaceGraphUpdate {
   delta?: WorkspaceGraphDelta;
   graph?: WorkspaceGraph;
   /** 画面の外（CLI）からの変更のとき、誰が・なぜ。 */
-  source?: { origin: string; actor?: string; reason?: string; history?: "undo" | "redo" };
+  source?: {
+    origin: string;
+    actor?: string;
+    reason?: string;
+    history?: "undo" | "redo";
+    /** 変更の記録の時点へ戻したとき（戻した先の記録と、変わったノードの数）。 */
+    restore?: { commit: string; count: number; under?: string };
+    /** ある記録を取り消したとき。 */
+    revert?: { commit: string; count: number; under?: string };
+  };
 }
 
 export type ThemeName = "dark" | "light";

@@ -15,7 +15,9 @@ const { appDataDirectory } = require("../core/paths");
 const { loadWorkspace } = require("../core/store/loader");
 const { readBody, absoluteDir } = require("../core/store/body");
 const query = require("../core/query");
-const { applyOps, changeHistory, WriteError } = require("./write");
+const { applyOps, changeHistory, syncHistory, changeRevision, WriteError } = require("./write");
+const { createGitCommand, splitGlobalOptions, GitCliError, historyRootOf } = require("./git");
+const { openRepo } = require("../core/history/repo");
 const { cp932Available, decodeInput, encodeOutput, resolveEncoding } = require("./encoding");
 const { readRecentSteps } = require("../core/store/history");
 
@@ -52,11 +54,13 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
      tm tree --depth 2 / tm tags          置き場所とタグの候補
      → move（置き場所へ）・link（ほかの親やナレッジにも）・tag・set・done・archive（不要なもの）
   C. 全体を整理する（重複・置き場所の誤り・終わったものの片付け）
+     tm git tag 整理の前                    まず、いまの時点に名前を付けておく
      tm tree --depth all --with tags,due,parents,body --body-max 200
                                           全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
      tm find --status active --due-before today    期限切れ など、条件で拾う
      tm find --stale                      止まっているもの（進め方を決める・終える・片付ける）
      → move・link・unlink・order・set・tag・archive・restore
+     tm git commit -m "全体を整理"          終わったら、作業を 1 件の記録にする（区切り）
   添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
   ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
   間違えたら tm log でその変更の seq を確かめ、tm undo --seq <seq> で戻す
@@ -137,6 +141,30 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
                             何も書かない（- は標準入力。'[...]' のように JSON をそのまま渡してもよい）
   完全な削除・複製は CLI ではできない（人がアプリで行う）
+  書く操作（undo・redo も）は、変更の記録（tm git）に残る。同じ --actor の続きの操作は
+  1 件にまとまり、切れ目（書く人が変わる・5 分止まる・30 分たつ・tm git commit）で記録される
+
+■ 変更の記録（tm git。git と同じ書き方。くわしくは tm git help）
+  ワークスペースの変更は、画面の操作も CLI の操作も外での変更も、内部の git リポジトリに
+  記録される（利用者の .git には触れない。消さない）。同じ人の続きの変更は 1 件にまとまり、
+  書く人が変わる・外の変更・5 分止まる・30 分たつ・commit・tag・restore・revert で切れる
+  git tree [-n <数>] [--under=<ノード>]   記録の流れ（見出し・誰が・どこから・何ノード）
+  git log [--oneline] [-n <数>] [--since=…] [--author=…] [--grep=…] [-S<文字>]
+          [--under=<ノード>] [-- <ノード>]
+  git show <時点> [-p]       記録 1 件（変わったノード）。<時点>:<ノード> でその時点のファイル
+  git diff [<時点> [<時点>]] [--nodes | --stat | --name-status] [-- <ノード>]
+  git grep [-F] [-i] <文字> [<時点>]   その時点の中を探す
+  git status                 まだ記録していない変更（記録を待っている変更も）
+  git commit [-m <見出し>]   記録を待っている変更を、いま 1 件の記録にする（作業の区切りに）
+  git tag <名前> [<時点>]    時点に名前を付ける（大きな整理の前に）。git tag -l で一覧
+  git restore --source=<時点> [--under=<ノード>] [--dry-run] [-- <ノード>...]
+                            その時点の姿へ戻す（--under はそのノードの配下だけ、ノードを
+                            挙げればそれだけ）。1 件の記録として足すので前の記録は残り、
+                            アプリの「元に戻す」でも戻せる
+  git revert <時点> [--under=<ノード>] [--dry-run]
+                            その記録の変更だけを取り消す（その後に変わっていれば断る）
+  時点: ハッシュ・HEAD・HEAD~3・タグの名前・@{2026-12-01 09:00}・latest
+  出力は既定で git と同じ形の文字。--json で JSON
 
 ■ apply の JSON
   { "actor": "Claude", "reason": "Inbox を整理", "ops": [ {op}, ... ] }   （配列だけでも可）
@@ -837,7 +865,10 @@ function pretty(value) {
       `  ${item.op}  ${item.name ?? ""}  ${item.id}`,
       ...(item.markdown ?? []).map((text) => `    ${text}`),
     ]);
-    return [head, ...lines, ...(value.undo ? [value.undo] : [])].join("\n");
+    const recorded = value.recorded
+      ? [`記録: ${value.recorded.short}（tm git show ${value.recorded.short}）`]
+      : [];
+    return [head, ...lines, ...(value.undo ? [value.undo] : []), ...recorded].join("\n");
   }
   if (value && Array.isArray(value.children) && "id" in value && !("path" in value)) {
     const lines = [];
@@ -890,6 +921,57 @@ function prettyLine(item) {
 }
 
 /**
+ * `tm git …`。tm 全体のオプション（--ws・--json・--encoding・--actor・--reason）だけを
+ * 取り出し、残りは git の書き方として `cli/git.js` が読む。
+ * @returns {Promise<string>} 標準出力に書く文字
+ */
+async function runGit(argv, env, runtime, io, setEncoding) {
+  const { options, rest } = splitGlobalOptions(argv);
+  if (options.encoding !== undefined) {
+    const asked = resolveEncoding({ option: options.encoding, env });
+    if (!asked)
+      throw new CliError("USAGE", `--encoding は utf8 か cp932 です: ${options.encoding}`);
+    setEncoding(asked);
+  }
+  if (["help", "--help", "-h", undefined].includes(rest[0])) {
+    const { GIT_HELP } = require("./git");
+    return GIT_HELP;
+  }
+  const ctx = await openContext(options, env, runtime);
+  ctx.io = { readStdin: io.readStdin ?? (() => decodeInput(fs.readFileSync(0))) };
+  const dataDirectory = ctx.workspace.dataDirectory;
+  const actor = options.actor ?? env.TM_ACTOR;
+  const repoOptions = {
+    historyRoot: historyRootOf(dataDirectory),
+    workspacePath: ctx.workspace.path,
+    workspaceId: ctx.graph.workspaceId,
+    create: false,
+  };
+  const source = {
+    actor: actor === undefined ? undefined : String(actor),
+    reason: options.reason === undefined ? undefined : String(options.reason),
+  };
+  ctx.git = {
+    source,
+    /** 記録をいまのファイルにそろえてから読む。 */
+    readable: async () => {
+      await syncHistory(ctx, { dataDirectory });
+      return openRepo(repoOptions);
+    },
+    /**
+     * 記録を待っている変更を、いま記録する（tm git commit・tag）。
+     * @param {{ cut?: boolean, subject?: string }} [options]
+     */
+    record: ({ cut = true, subject } = {}) => syncHistory(ctx, { dataDirectory, cut, subject }),
+    /** そろえずに読む（status・時点を挙げない diff）。 */
+    current: () => openRepo(repoOptions),
+    change: (kind, request) => changeRevision(ctx, kind, request, { ...source, dataDirectory }),
+  };
+  const result = await createGitCommand(ctx)(rest);
+  return options.json ? JSON.stringify(result.json, null, 2) : result.text;
+}
+
+/**
  * CLI を実行する。テストからも呼べるよう、入出力と終了コードを返す。
  *
  * @param {string[]} argv コマンド名からの引数
@@ -910,6 +992,12 @@ async function run(argv, io = {}) {
   let format = "json";
   try {
     const [name, ...rest] = argv;
+    if (name === "git") {
+      format = rest.includes("--json") ? "json" : "pretty";
+      const result = await runGit(rest, env, runtime, io, (asked) => (encoding = asked));
+      stdout(result.endsWith("\n") || result === "" ? result : `${result}\n`);
+      return EXIT.OK;
+    }
     const { positional, options } = parseArgs(
       rest,
       new Set([...FLAGS, ...(COMMAND_FLAGS[name] ?? [])])
@@ -950,7 +1038,10 @@ async function run(argv, io = {}) {
     else stdout(`${JSON.stringify(result, null, 2)}\n`);
     return EXIT.OK;
   } catch (error) {
-    const code = error instanceof CliError || error instanceof WriteError ? error.code : "ERROR";
+    const code =
+      error instanceof CliError || error instanceof WriteError || error instanceof GitCliError
+        ? error.code
+        : "ERROR";
     const payload = { error: { code, message: error.message, ...(error.detail ?? {}) } };
     if (format === "pretty") {
       const candidates =

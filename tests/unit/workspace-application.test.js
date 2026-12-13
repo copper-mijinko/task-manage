@@ -177,7 +177,11 @@ describe("Canonical workspace application", () => {
       guard,
       source: { actor: "Claude" },
     });
-    expect(undoWorkspaceGraph).toHaveBeenCalledWith("w", undefined, guard);
+    // 誰が戻したかは、変更の記録にも残す（guard に添える）。
+    expect(undoWorkspaceGraph).toHaveBeenCalledWith("w", undefined, {
+      ...guard,
+      source: { actor: "Claude" },
+    });
     expect(result.step).toEqual({ seq: 9 });
     expect(publish).toHaveBeenLastCalledWith(
       "w",
@@ -258,5 +262,74 @@ describe("Canonical workspace application", () => {
     );
     expect(result.graph.revision).toBe(4);
     expect(result.graph.nodes.a.parents.map((p) => p.id)).toEqual(["root", "b"]);
+  });
+
+  it("記録の時点へ戻すと、差分を送り、誰が・どの記録へ戻したかを添える", async () => {
+    const delta = { baseRevision: 3, revision: 4, nodes: { a: null } };
+    const result = {
+      changed: true,
+      commit: "a".repeat(40),
+      changes: [{ id: "a", change: "removed" }],
+      conflicts: [],
+      graph: fixture(),
+      delta,
+      recorded: { hash: "b".repeat(40), short: "bbbbbbb" },
+    };
+    const restoreWorkspaceRevision = vi.fn(async () => result);
+    const revertWorkspaceRevision = vi.fn(async () => ({ ...result, changed: false }));
+    const historyFor = vi.fn(async () => ({}));
+    const publish = vi.fn();
+    const authorize = vi.fn();
+    const app = applicationModule.createWorkspaceApplication({
+      authorize,
+      initialize: async () => {},
+      repository: { restoreWorkspaceRevision, revertWorkspaceRevision, historyFor },
+      publish,
+    });
+    expect(await app.syncHistory({ workspacePath: "w" })).toEqual({ synced: true });
+    expect(historyFor).toHaveBeenCalledWith("w", { cut: false, subject: undefined });
+    historyFor.mockResolvedValueOnce({ recorded: { hash: "a".repeat(40), short: "aaaaaaa" } });
+    expect(await app.syncHistory({ workspacePath: "w", cut: true, subject: "区切り" })).toEqual({
+      synced: true,
+      recorded: { hash: "a".repeat(40), short: "aaaaaaa" },
+    });
+    expect(historyFor).toHaveBeenLastCalledWith("w", { cut: true, subject: "区切り" });
+    const restored = await app.revision({
+      workspacePath: "w",
+      action: "restore",
+      rev: "HEAD~2",
+      nodes: [],
+      under: "p1",
+      dryRun: false,
+      source: { actor: "Claude" },
+    });
+    expect(restoreWorkspaceRevision).toHaveBeenCalledWith(
+      "w",
+      { rev: "HEAD~2", nodes: [], scope: "p1", dryRun: false },
+      { actor: "Claude" }
+    );
+    // 画面へは全体ではなく差分（ふつうの操作と同じ。元に戻すで戻せる）。
+    expect(restored).toMatchObject({ changed: true, revision: 4 });
+    expect(restored.graph).toBeUndefined();
+    expect(publish).toHaveBeenCalledWith(
+      "w",
+      {
+        delta,
+        source: {
+          origin: "cli",
+          actor: "Claude",
+          restore: { commit: "a".repeat(40), count: 1 },
+        },
+      },
+      undefined
+    );
+    // 変わらなければ送らない。
+    publish.mockClear();
+    await app.revision({ workspacePath: "w", action: "revert", rev: "HEAD" });
+    expect(publish).not.toHaveBeenCalled();
+    await expect(
+      app.revision({ workspacePath: "w", action: "reset", rev: "HEAD" })
+    ).rejects.toThrow();
+    expect(authorize).toHaveBeenCalledTimes(4);
   });
 });

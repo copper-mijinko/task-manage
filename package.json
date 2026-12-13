@@ -26,6 +26,16 @@
         "to": "tm.cmd"
       }
     ],
+    "extraResources": [
+      {
+        "from": "vendor/mingit",
+        "to": "mingit",
+        "filter": [
+          "**/*",
+          "!.task-manage-mingit"
+        ]
+      }
+    ],
     "win": {
       "target": "nsis",
       "icon": "public/favicon.ico"
@@ -50,7 +60,7 @@
     "check:svelte": "svelte-check --tsconfig ./tsconfig.json",
     "check:js": "svelte-check --tsconfig ./tsconfig.js.json",
     "check:electron": "tsc -p tsconfig.electron.json",
-    "dist": "npm run build && electron-builder -w",
+    "dist": "npm run build && node scripts/fetch-mingit.mjs && electron-builder -w",
     "lint": "npm run lint:js && npm run lint:css",
     "lint:js": "eslint src tests core electron cli scripts tools",
     "lint:css": "stylelint \"src/**/*.{css,svelte}\" \"public/**/*.css\"",

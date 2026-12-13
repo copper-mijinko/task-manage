@@ -33,7 +33,8 @@ const text = (value) => (typeof value === "string" ? value : undefined);
  *
  * @param {object} deps
  * @param {string} deps.dataDirectory 設定の置き場所（CLI が通り道を見つける場所）
- * @param {{ execute: (request: any) => Promise<any>, history: (request: any) => Promise<any> }} deps.application
+ * @param {{ execute: (request: any) => Promise<any>, history: (request: any) => Promise<any>,
+ *   syncHistory: (request: any) => Promise<any>, revision: (request: any) => Promise<any> }} deps.application
  */
 async function startCliBridge({ dataDirectory, application }) {
   try {
@@ -57,7 +58,43 @@ async function startCliBridge({ dataDirectory, application }) {
             changed: result.changed,
             revision: result.delta?.revision ?? null,
             step: result.step ?? null,
+            ...(result.recorded ? { recorded: result.recorded } : {}),
           };
+        }
+        if (request?.type === "git") {
+          if (typeof request.workspacePath !== "string")
+            throw Object.assign(new Error("ワークスペースがありません"), { code: "USAGE" });
+          if (request.action === "sync")
+            return application.syncHistory({
+              workspacePath: request.workspacePath,
+              cut: request.cut === true,
+              subject: text(request.subject),
+            });
+          if (request.action !== "restore" && request.action !== "revert")
+            throw Object.assign(new Error("知らない依頼です"), { code: "USAGE" });
+          if (typeof request.rev !== "string")
+            throw Object.assign(new Error("時点がありません"), { code: "USAGE" });
+          const nodes = Array.isArray(request.nodes)
+            ? request.nodes.filter((item) => typeof item === "string")
+            : [];
+          const source = {
+            actor: text(request.source?.actor),
+            reason: text(request.source?.reason),
+          };
+          const result = await application.revision({
+            workspacePath: request.workspacePath,
+            action: request.action,
+            rev: request.rev,
+            nodes,
+            ...(typeof request.under === "string" ? { under: request.under } : {}),
+            dryRun: request.dryRun === true,
+            source,
+          });
+          if (result.changed && !request.dryRun)
+            log.info(
+              `CLI ${request.action} ${String(result.commit).slice(0, 7)} (${result.changes.length} node(s))`
+            );
+          return result;
         }
         if (request?.type !== "apply")
           throw Object.assign(new Error("知らない依頼です"), { code: "USAGE" });
@@ -81,6 +118,7 @@ async function startCliBridge({ dataDirectory, application }) {
         return {
           revision: result.delta?.revision ?? null,
           selectedNodeIds: result.selectedNodeIds,
+          ...(result.recorded ? { recorded: result.recorded } : {}),
         };
       },
     });

@@ -656,6 +656,49 @@ describe("changes from the CLI", () => {
     expect(get(notice)?.actionLabel).toBeUndefined();
   });
 
+  it("announces a restore or revert from the CLI and offers undo like any CLI change", async () => {
+    mocks.readGraph.mockResolvedValue(graph("cli5", 1));
+    await workspace_graph_store.load("cli5");
+    const delta = { baseRevision: 1, revision: 2, nodes: {}, fields: {} };
+    mocks.graphUpdated?.({
+      workspacePath: "cli5",
+      delta,
+      source: {
+        origin: "cli",
+        actor: "Claude",
+        reason: "整理をやり直す",
+        restore: { commit: "0123456789abcdef0123456789abcdef01234567", count: 3 },
+      },
+    });
+    expect(get(notice)?.message).toBe(
+      "Claude が 3 件を記録 0123456 の時点に戻しました（整理をやり直す）"
+    );
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+    mocks.graphUpdated?.({
+      workspacePath: "cli5",
+      delta: { ...delta, baseRevision: 2, revision: 3 },
+      source: {
+        origin: "cli",
+        actor: "Claude",
+        revert: { commit: "fedcba9876543210fedcba9876543210fedcba98", count: 1 },
+      },
+    });
+    expect(get(notice)?.message).toBe("Claude が記録 fedcba9 の変更を取り消しました（1 件）");
+    // ノードの配下に絞ったときは、その名前を添える。
+    mocks.graphUpdated?.({
+      workspacePath: "cli5",
+      delta: { ...delta, baseRevision: 3, revision: 4 },
+      source: {
+        origin: "cli",
+        actor: "Claude",
+        restore: { commit: "0123456789abcdef0123456789abcdef01234567", count: 1, under: "営業" },
+      },
+    });
+    expect(get(notice)?.message).toBe(
+      "Claude が 「営業」の配下の 1 件を記録 0123456 の時点に戻しました"
+    );
+  });
+
   it("does not announce ordinary updates from other windows", async () => {
     mocks.readGraph.mockResolvedValue(graph("cli3", 1));
     await workspace_graph_store.load("cli3");
