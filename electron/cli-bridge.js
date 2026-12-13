@@ -65,7 +65,11 @@ async function startCliBridge({ dataDirectory, application }) {
           if (typeof request.workspacePath !== "string")
             throw Object.assign(new Error("ワークスペースがありません"), { code: "USAGE" });
           if (request.action === "sync")
-            return application.syncHistory({ workspacePath: request.workspacePath });
+            return application.syncHistory({
+              workspacePath: request.workspacePath,
+              cut: request.cut === true,
+              subject: text(request.subject),
+            });
           if (request.action !== "restore" && request.action !== "revert")
             throw Object.assign(new Error("知らない依頼です"), { code: "USAGE" });
           if (typeof request.rev !== "string")
@@ -82,6 +86,7 @@ async function startCliBridge({ dataDirectory, application }) {
             action: request.action,
             rev: request.rev,
             nodes,
+            ...(typeof request.under === "string" ? { under: request.under } : {}),
             dryRun: request.dryRun === true,
             source,
           });

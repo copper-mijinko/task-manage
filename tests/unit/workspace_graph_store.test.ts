@@ -684,6 +684,19 @@ describe("changes from the CLI", () => {
       },
     });
     expect(get(notice)?.message).toBe("Claude が記録 fedcba9 の変更を取り消しました（1 件）");
+    // ノードの配下に絞ったときは、その名前を添える。
+    mocks.graphUpdated?.({
+      workspacePath: "cli5",
+      delta: { ...delta, baseRevision: 3, revision: 4 },
+      source: {
+        origin: "cli",
+        actor: "Claude",
+        restore: { commit: "0123456789abcdef0123456789abcdef01234567", count: 1, under: "営業" },
+      },
+    });
+    expect(get(notice)?.message).toBe(
+      "Claude が 「営業」の配下の 1 件を記録 0123456 の時点に戻しました"
+    );
   });
 
   it("does not announce ordinary updates from other windows", async () => {

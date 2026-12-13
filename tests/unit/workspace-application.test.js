@@ -287,18 +287,25 @@ describe("Canonical workspace application", () => {
       publish,
     });
     expect(await app.syncHistory({ workspacePath: "w" })).toEqual({ synced: true });
-    expect(historyFor).toHaveBeenCalledWith("w");
+    expect(historyFor).toHaveBeenCalledWith("w", { cut: false, subject: undefined });
+    historyFor.mockResolvedValueOnce({ recorded: { hash: "a".repeat(40), short: "aaaaaaa" } });
+    expect(await app.syncHistory({ workspacePath: "w", cut: true, subject: "区切り" })).toEqual({
+      synced: true,
+      recorded: { hash: "a".repeat(40), short: "aaaaaaa" },
+    });
+    expect(historyFor).toHaveBeenLastCalledWith("w", { cut: true, subject: "区切り" });
     const restored = await app.revision({
       workspacePath: "w",
       action: "restore",
       rev: "HEAD~2",
       nodes: [],
+      under: "p1",
       dryRun: false,
       source: { actor: "Claude" },
     });
     expect(restoreWorkspaceRevision).toHaveBeenCalledWith(
       "w",
-      { rev: "HEAD~2", nodes: [], dryRun: false },
+      { rev: "HEAD~2", nodes: [], scope: "p1", dryRun: false },
       { actor: "Claude" }
     );
     // 画面へは全体ではなく差分（ふつうの操作と同じ。元に戻すで戻せる）。
@@ -323,6 +330,6 @@ describe("Canonical workspace application", () => {
     await expect(
       app.revision({ workspacePath: "w", action: "reset", rev: "HEAD" })
     ).rejects.toThrow();
-    expect(authorize).toHaveBeenCalledTimes(3);
+    expect(authorize).toHaveBeenCalledTimes(4);
   });
 });

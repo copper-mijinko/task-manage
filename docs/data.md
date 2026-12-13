@@ -234,11 +234,12 @@ attachments:
 
 ### 3.8 変更の記録
 
-ワークスペースの変更を、内部の git リポジトリに 1 件ずつ記録します。対象は、画面の操作・CLI の操作・アプリの外での変更です。
+ワークスペースの変更を、内部の git リポジトリに記録します。対象は、画面の操作・CLI の操作・アプリの外での変更です。同じ人の続きの変更は 1 件にまとめ、切れ目（書く人が変わる・外の変更・5 分／30 分・`tm git commit` など）で記録します。
 
 - 置き場所は `<アプリのデータの置き場所>/history/<ワークスペースの id>.git` です。作業ツリーはワークスペースのフォルダーです。
 - `.task-manage/` は記録しません。
-- 1 件の記録の形（見出しと trailer の `Origin`・`Actor`・`Undo-Seq`・`Restore-Source`・`Revert-Of`）、記録の時機、戻し方、git との切り離しは [history.md](history.md) にあります。
+- 記録を待っている変更は、リポジトリの中の `tm-pending.json` に置きます（CLI のプロセスをまたいで続けるため）。
+- 1 件の記録の形（見出しと trailer の `Origin`・`Actor`・`Ops`・`Undo-Seq`・`Restore-Source`・`Revert-Of`・`Scope`）、記録の切れ目、戻し方、git との切り離しは [history.md](history.md) にあります。
 - 使い方は [cli.md](cli.md) § 3.1a（`tm git`）です。
 
 ## 4. 画像と添付

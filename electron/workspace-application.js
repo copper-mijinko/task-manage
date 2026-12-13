@@ -81,23 +81,28 @@ function createWorkspaceApplication({
       return graph;
     },
     /**
-     * 変更の記録（`core/history/`）を、いまのファイルにそろえる（まだ記録していない画面の
-     * 操作・外の変更を記録する）。CLI の `tm git` が読む前に呼ぶ。
+     * 変更の記録（`core/history/`）を、いまのファイルにそろえる（外の変更・時間切れの待ちを
+     * 記録する）。CLI の `tm git` が読む前に呼ぶ。`cut` のとき、記録を待っている変更も
+     * いま記録する（tag・tm git commit。`subject` でその見出し）。
      */
-    async syncHistory({ workspacePath }) {
+    async syncHistory({ workspacePath, cut = false, subject }) {
       await prepare(workspacePath);
-      await repository.historyFor(workspacePath);
-      return { synced: true };
+      const { recorded } = await repository.historyFor(workspacePath, { cut, subject });
+      return { synced: true, ...(recorded ? { recorded } : {}) };
     },
     /**
      * 記録の時点へ戻す（restore）・ある記録を取り消す（revert）。ふつうの操作と同じく
      * 差分を画面へ送り、画面は通知と「元に戻す」を出す。
      */
-    async revision({ workspacePath, action, rev, nodes, dryRun, requester, source }) {
+    async revision({ workspacePath, action, rev, nodes, under, dryRun, requester, source }) {
       if (action !== "restore" && action !== "revert") throw new Error("Invalid revision action");
       await prepare(workspacePath);
       const method = action === "revert" ? "revertWorkspaceRevision" : "restoreWorkspaceRevision";
-      const result = await repository[method](workspacePath, { rev, nodes, dryRun }, source ?? {});
+      const result = await repository[method](
+        workspacePath,
+        { rev, nodes, scope: under, dryRun },
+        source ?? {}
+      );
       if (result.changed && result.delta)
         publish(
           workspacePath,
@@ -106,7 +111,11 @@ function createWorkspaceApplication({
             source: {
               origin: "cli",
               ...(source ?? {}),
-              [action]: { commit: result.commit, count: result.changes.length },
+              [action]: {
+                commit: result.commit,
+                count: result.changes.length,
+                ...(result.scope ? { under: result.scope.name } : {}),
+              },
             },
           },
           requester

@@ -23,9 +23,9 @@ export interface WorkspaceGraphUpdate {
     reason?: string;
     history?: "undo" | "redo";
     /** 変更の記録の時点へ戻したとき（戻した先の記録と、変わったノードの数）。 */
-    restore?: { commit: string; count: number };
+    restore?: { commit: string; count: number; under?: string };
     /** ある記録を取り消したとき。 */
-    revert?: { commit: string; count: number };
+    revert?: { commit: string; count: number; under?: string };
   };
 }
 

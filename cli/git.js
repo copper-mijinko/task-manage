@@ -7,9 +7,10 @@
  * 形を確かめてからハッシュにし、ノードの指定はパスに直してから渡す。
  *
  * - 読む: log・tree・show・diff・grep・status・tag（一覧）
- * - 書く: tag（名前を付ける）・restore・revert
+ * - 書く: commit（待っている変更をいま記録する）・tag（名前を付ける）・restore・revert
  *
- * 読む前に、まだ記録していない変更を記録する（いまのファイルと記録をそろえる）。
+ * 読む前に、記録をいまのファイルにそろえる（外の変更・時間切れの待ちを記録する）。
+ * 記録を待っている変更（同じ人の続きの変更）は、切れ目が来るまで記録しない。
  * `status` と、時点を挙げない `diff` は、記録していない変更そのものを見るので、そろえない。
  */
 const path = require("path");
@@ -20,13 +21,19 @@ const VERSION_NOTE = "tm git は、git と同じ書き方の一部だけを受�
 
 const GIT_HELP = `tm git — 変更の記録を git と同じ書き方で読む・戻す
 
-ワークスペースの変更は、アプリのデータの置き場所の内部の git リポジトリに 1 件ずつ記録
-される（画面の操作は数秒ごとにまとめて、CLI の操作は 1 回ごとに、外での変更は開いたときに）。
+ワークスペースの変更は、アプリのデータの置き場所の内部の git リポジトリに記録される。
 利用者のワークスペースの .git には触れない。記録は消さない（戻すのも 1 件の記録として足す）。
 
+記録の切れ目: 同じ人（画面・CLI の --actor ごと）の続きの変更は 1 件にまとめ、次のときに記録する。
+  ・書いた人が変わった（画面 → CLI、Claude → Codex など）
+  ・アプリの外での変更が見つかった（外の変更は、それだけで 1 件）
+  ・最後の変更から 5 分たった・最初の変更から 30 分たった
+  ・tm git commit・tag・restore・revert の前、アプリを閉じる前
+
   tm git log [<時点>] [-n <数>] [--oneline] [--since=<日時>] [--until=<日時>]
-             [--author=<名前>] [--grep=<文字>] [-S<文字>] [-G<正規表現>] [-- <ノード>...]
-  tm git tree [-n <数>] [--since=…] [--author=…] [-- <ノード>...]
+             [--author=<名前>] [--grep=<文字>] [-S<文字>] [-G<正規表現>]
+             [--under=<ノード>] [-- <ノード>...]
+  tm git tree [-n <数>] [--since=…] [--author=…] [--under=<ノード>] [-- <ノード>...]
                          記録の流れを、見出し・誰が・どこから・何件で 1 行ずつ。
                          ↩ は戻した記録（どの時点へ）、⊘ は取り消した記録
   tm git show [<時点>] [--stat] [-p]      記録 1 件（変わったノードの一覧。-p で本文の差分）
@@ -36,22 +43,30 @@ const GIT_HELP = `tm git — 変更の記録を git と同じ書き方で読む�
                          時点を挙げなければ、まだ記録していない変更。1 つなら、その時点と
                          いま。--nodes はノードごと（増えた・消えた・変わった欄）
   tm git grep [-F] [-E] [-i] [-w] [-e] <文字> [<時点>]   その時点の Markdown の中を探す
-  tm git status                            まだ記録していない変更
+  tm git status                            まだ記録していない変更（記録を待っている変更も）
+  tm git commit [-m <見出し>]              記録を待っている変更を、いま 1 件の記録にする
+                                           （作業の区切りに。-m で見出しを決める）
   tm git tag [-l]                          名前を付けた時点の一覧
   tm git tag <名前> [<時点>] [-m <説明>]   時点に名前を付ける（大きな整理の前に）
-  tm git restore --source=<時点> [--dry-run] [-- <ノード>...]
-                         その時点の姿に戻す（ノードを挙げれば、そのノードだけ）。戻すのも
-                         1 件の記録になり、アプリの「元に戻す」（Ctrl+Z）の 1 段にもなる。
-                         戻したのを戻すには、戻す前の時点（tm git tree の 1 つ下）へ restore
-  tm git revert <時点> [--dry-run]
-                         その記録の変更だけを取り消す。その後に同じノードが変わっていれば断る
+  tm git restore --source=<時点> [--under=<ノード>] [--dry-run] [-- <ノード>...]
+                         その時点の姿に戻す。--under はそのノードの配下（子孫すべて）だけ、
+                         ノードを挙げればそのノードだけ。戻すのも 1 件の記録になり、アプリの
+                         「元に戻す」（Ctrl+Z）の 1 段にもなる。戻したのを戻すには、戻す前の
+                         時点（tm git tree の 1 つ下）へ restore
+  tm git revert <時点> [--under=<ノード>] [--dry-run]
+                         その記録の変更だけを取り消す（--under でそのノードの配下の分だけ）。
+                         その後に同じノードが変わっていれば断る
 
+配下: 親子のつながりで決める（ファイルの場所ではない）。log・tree は、配下のノードのファイルと、
+      配下へ入れた・配下から出したノードに触れた記録を出す。いま・その時点のどちらかで配下に
+      いたノードが対象。配下の外の親から外れる・外の親に入るノードは、結果の「配下の外にも
+      影響」に出る（--dry-run で先に確かめられる）
 時点: ハッシュ（4 桁以上）・HEAD・latest・タグの名前、後ろに ~<n>（n 件前）・^ を付けられる。
       @{<日時>}（その日時の時点。例 @{2026-12-01 09:00}・@{yesterday}）
 ノード: id・名前・経路（tm の指定と同じ）。いまは無いノードは id で指す
 出力: 既定は git と同じ形の文字。--json で JSON。--actor・--reason は書く操作の記録に残す
-使えないもの: commit・checkout・reset・branch・merge・rebase・stash・clean・config・gc・
-      push・pull など（記録は一本道で、消す操作はない）`;
+使えないもの: checkout・reset・branch・merge・rebase・stash・clean・config・gc・push・pull
+      など（記録は一本道で、消す操作はない）`;
 
 class GitCliError extends Error {
   constructor(code, message, detail = {}) {
@@ -231,6 +246,49 @@ function createGitCommand(ctx) {
     return [...new Set(specs)];
   }
 
+  /**
+   * 記録が、ノードの配下（いまの親子のつながりで、子孫すべて）に触れたか。
+   * - 配下のノードのファイル・配下のフォルダーの中のファイルが変わった
+   *   （ファイルは作ったあと動かないので、配下のフォルダーで作って外へ移したノードも当たる）
+   * - 変わったノードの親（その記録の前か後）が配下のノード（配下へ入れた・配下から出した）
+   */
+  function underMatcher(repo, text) {
+    const id = ctx.ref(text);
+    const graph = ctx.graph;
+    const children = new Map();
+    for (const node of Object.values(graph.nodes))
+      for (const link of /** @type {any} */ (node).parents ?? []) {
+        if (!children.has(link.id)) children.set(link.id, []);
+        children.get(link.id).push(/** @type {any} */ (node).id);
+      }
+    const ids = new Set();
+    const queue = [id];
+    while (queue.length) {
+      const next = queue.shift();
+      if (ids.has(next)) continue;
+      ids.add(next);
+      queue.push(...(children.get(next) ?? []));
+    }
+    const files = new Set();
+    const dirs = [];
+    const locations = ctx.loaded?.locations ?? new Map();
+    for (const nodeId of ids) {
+      const location = locations.get(nodeId);
+      if (!location) continue;
+      files.add([location.dir, location.file].filter(Boolean).join("/"));
+      if (!location.memo && location.dir) dirs.push(`${location.dir}/`);
+    }
+    const inside = (rel) => files.has(rel) || dirs.some((dir) => rel.startsWith(dir));
+    return async ({ hash, paths }) => {
+      if (paths.some(inside)) return true;
+      const markdown = paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+      if (!markdown.length) return false;
+      const parents = await history.parentsAround(repo, hash, markdown);
+      for (const list of parents.values()) if (list.some((parent) => ids.has(parent))) return true;
+      return false;
+    };
+  }
+
   /** @type {Record<string, "flag" | "value">} */
   const logSpec = {
     "-n": "value",
@@ -244,6 +302,7 @@ function createGitCommand(ctx) {
     "--oneline": "flag",
     "-S": "value",
     "-G": "value",
+    "--under": "value",
   };
 
   async function readLog(argv, { tree = false } = {}) {
@@ -262,6 +321,7 @@ function createGitCommand(ctx) {
       pickaxeRegex: options["-G"],
       range: start,
       paths: paths.length ? await pathspecsFor(repo, paths, start ? [start] : []) : [],
+      ...(options["--under"] ? { touches: underMatcher(repo, options["--under"]) } : {}),
     });
     return { repo, commits, oneline: Boolean(options["--oneline"]) };
   }
@@ -470,12 +530,43 @@ function createGitCommand(ctx) {
       const diff = head
         ? await history.diffNodes(repo, head, tree)
         : { nodes: [], files: [], counts: {} };
+      const pending = await history.readPending(repo);
       const clean = !diff.nodes.length && !diff.files.length;
+      const waiting = pending
+        ? [
+            `記録を待っている変更: ${pending.actor}（${ORIGIN_LABEL[pending.origin] ?? pending.origin}）` +
+              ` ${pending.ops} 回・${relativeTime(pending.first)}から・最後は${relativeTime(pending.last)}`,
+            "  （切れ目で 1 件の記録になる。いま記録するには tm git commit -m <見出し>）",
+          ]
+        : [];
       return {
-        json: { head, clean, ...diff },
+        json: { head, clean, pending, ...diff },
         text: clean
           ? `記録はいまのファイルと同じです（${head?.slice(0, 7) ?? "-"}）`
-          : ["まだ記録していない変更:", ...nodeLines(diff)].join("\n"),
+          : [...waiting, "まだ記録していない変更:", ...nodeLines(diff)].join("\n"),
+      };
+    },
+
+    async commit(argv) {
+      const { options, positional } = parseGitArgs(argv, {
+        "-m": "value",
+        "--message": "value",
+        "-a": "flag",
+        "--all": "flag",
+      });
+      if (positional.length) throw usage("tm git commit [-m <見出し>]（ファイルは挙げられません）");
+      const subject = options["-m"] ?? options["--message"] ?? git.source.reason;
+      const { recorded } = await git.record({ cut: true, subject });
+      if (!recorded)
+        return {
+          json: { recorded: null },
+          text: "記録を待っている変更はありません（いまのファイルは記録と同じです）",
+        };
+      const repo = await git.current();
+      const [info] = repo ? await history.log(repo, { limit: 1, range: recorded.hash }) : [];
+      return {
+        json: { recorded, ...(info ?? {}) },
+        text: `[main ${recorded.short}] ${info?.message ?? ""}\n  ${info?.nodes ?? 0} ノード`,
       };
     },
 
@@ -501,6 +592,8 @@ function createGitCommand(ctx) {
         };
       }
       if (positional.length > 2) throw usage("tag <名前> [<時点>]");
+      // 名前を付ける時点が、いまの姿になるよう、待っている変更を先に記録する。
+      if (positional[1] === undefined) await git.record({ cut: true });
       const repo = await git.readable();
       if (!repo) throw new GitCliError("NOT_FOUND", "まだ記録がありません");
       const commit = await rev(repo, positional[1] ?? "HEAD");
@@ -522,6 +615,7 @@ function createGitCommand(ctx) {
       const { options, positional, paths } = parseGitArgs(argv, {
         "--source": "value",
         "-s": "value",
+        "--under": "value",
         "--dry-run": "flag",
         "-n": "flag",
         "--worktree": "flag",
@@ -534,6 +628,7 @@ function createGitCommand(ctx) {
       return change("restore", {
         rev: source,
         nodes,
+        ...(options["--under"] ? { under: nodeId(options["--under"]) } : {}),
         dryRun: Boolean(options["--dry-run"] || options["-n"]),
       });
     },
@@ -543,10 +638,12 @@ function createGitCommand(ctx) {
         "--dry-run": "flag",
         "-n": "flag",
         "--no-edit": "flag",
+        "--under": "value",
       });
       if (positional.length !== 1) throw usage("取り消す記録を 1 つ挙げてください");
       return change("revert", {
         rev: positional[0],
+        ...(options["--under"] ? { under: nodeId(options["--under"]) } : {}),
         dryRun: Boolean(options["--dry-run"] || options["-n"]),
       });
     },
@@ -562,10 +659,11 @@ function createGitCommand(ctx) {
         `  ${{ added: "+", removed: "-", changed: "~" }[entry.change]} ${entry.name}  ${entry.id}` +
         (entry.fields?.length ? `  （${entry.fields.join("・")}）` : "")
     );
+    const within = result.scope ? `「${result.scope.name}」の配下で ` : "";
     const head = request.dryRun
-      ? `${verb}すと変わるもの（--dry-run。まだ${verb}していません）: ${changes.length} 件`
+      ? `${within}${verb}すと変わるもの（--dry-run。まだ${verb}していません）: ${changes.length} 件`
       : result.changed
-        ? `${verb}しました（${result.mode === "app" ? "アプリで" : "ワークスペースで"}）: ${changes.length} 件` +
+        ? `${within}${verb}しました（${result.mode === "app" ? "アプリで" : "ワークスペースで"}）: ${changes.length} 件` +
           (result.recorded ? `  記録 ${result.recorded.short}` : "")
         : `変わるノードはありません`;
     const notes = [];
@@ -573,6 +671,20 @@ function createGitCommand(ctx) {
       notes.push(
         "その後に変わっていて取り消せないノード:",
         ...result.conflicts.map((entry) => `  ! ${entry.name}  ${entry.id}`)
+      );
+    if (result.outside?.length)
+      notes.push(
+        "配下の外にも影響（親のつながりが変わる）:",
+        ...result.outside.map(
+          (entry) =>
+            `  > ${entry.name}  ${entry.id}` +
+            (entry.leaves.length
+              ? `  「${entry.leaves.map((item) => item.name).join("」「")}」から外れる`
+              : "") +
+            (entry.joins.length
+              ? `  「${entry.joins.map((item) => item.name).join("」「")}」に入る`
+              : "")
+        )
       );
     if (result.problems?.length) notes.push(...result.problems.map((text) => `  ! ${text}`));
     if (!request.dryRun && result.changed)
@@ -591,7 +703,7 @@ function createGitCommand(ctx) {
       return { json: { help: GIT_HELP }, text: GIT_HELP };
     if (!Object.hasOwn(commands, name))
       throw usage(
-        `使えないサブコマンドです: ${name}（log・tree・show・diff・grep・status・tag・restore・revert）`
+        `使えないサブコマンドです: ${name}（log・tree・show・diff・grep・status・commit・tag・restore・revert）`
       );
     return commands[name](rest);
   };

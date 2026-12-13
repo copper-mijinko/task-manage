@@ -202,7 +202,7 @@ app.on("ready", () => {
     event.preventDefault();
     quitting = true;
     workspaceGraph
-      .whenIdle()
+      .whenIdle({ record: true })
       .catch((err) => log.error("workspace graph flush error:", err.message))
       .finally(() => app.quit());
   });

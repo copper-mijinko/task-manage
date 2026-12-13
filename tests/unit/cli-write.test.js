@@ -741,34 +741,53 @@ describe("tm git（変更の記録）", () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 
-  it("書く操作を 1 件ずつ、誰が・なぜと一緒に記録する（ワークスペースの外に）", async () => {
+  it("同じ --actor の続きの操作は 1 件にまとめ、書く人が変わるか tm git commit で記録する（ワークスペースの外に）", async () => {
     const added = (
       await tm(["add", "請求書", "--to", "営業", "--actor", "Claude", "--reason", "拾った"])
     ).json();
-    expect(added.recorded.short).toMatch(/^[0-9a-f]{7}$/);
-    await tm(["done", "t1", "--actor", "Claude"]);
+    expect(added.recorded).toBeUndefined();
+    await tm(["done", "t1", "--actor", "Claude", "--reason", "終えた"]);
+    // まだ切れ目が来ていない（記録を待っている）。
+    expect((await gitJson("status")).pending).toMatchObject({
+      origin: "cli",
+      actor: "Claude",
+      ops: 2,
+    });
+    expect((await git("status")).out()).toContain("記録を待っている変更: Claude（CLI） 2 回");
+    expect((await gitJson("log")).map((item) => item.origin)).toEqual(["start"]);
+    // 書く人が変わったので、Claude の 2 回を 1 件にする。
+    await tm(["done", "t2", "--actor", "Codex"]);
     const log = await gitJson("log");
     expect(log.map((item) => [item.origin, item.actor, item.message])).toEqual([
-      ["cli", "Claude", "CLI での変更: 「見積書を送る」"],
-      ["cli", "Claude", "拾った"],
+      ["cli", "Claude", "拾った・終えた（2 回）"],
       ["start", null, "記録を始める"],
     ]);
-    expect(log[1]).toMatchObject({ hash: expect.stringMatching(/^[0-9a-f]{40}$/), nodes: 1 });
-    expect(log[0].seq).toBeGreaterThan(log[1].seq);
+    expect(log[0]).toMatchObject({
+      hash: expect.stringMatching(/^[0-9a-f]{40}$/),
+      nodes: 2,
+      ops: 2,
+      seqs: "1-2",
+    });
+    // tm git commit: 作業の区切りに、待っている変更をいま記録する。
+    const committed = await git("commit", "-m", "認証を終える");
+    expect(committed.out()).toMatch(/^\[main [0-9a-f]{7}\] 認証を終える\n {2}1 ノード\n$/);
+    expect((await git("commit")).out()).toContain("記録を待っている変更はありません");
     // 記録はアプリのデータの置き場所に。ワークスペースには .git を作らない。
     expect(fs.existsSync(path.join(workspace, ".git"))).toBe(false);
     expect(fs.readdirSync(path.join(base, "data", "history"))).toEqual(["root.git"]);
     // 人が読む形（git log --oneline・tree）
     const oneline = (await git("log", "--oneline", "-n", "1")).out();
-    expect(oneline).toMatch(/^[0-9a-f]{7} \(HEAD -> main\) CLI での変更: 「見積書を送る」\n$/);
+    expect(oneline).toMatch(/^[0-9a-f]{7} \(HEAD -> main\) 認証を終える\n$/);
     const tree = (await git("tree")).out();
-    expect(tree).toContain("拾った  — Claude · CLI");
+    expect(tree).toContain("拾った・終えた（2 回）  — Claude · CLI");
     expect(tree.split("\n")[0]).toMatch(/^\* [0-9a-f]{7} \(HEAD -> main\)/);
   });
 
   it("show・diff・grep・status・tag", async () => {
     await tm(["set", "t1", "--name", "見積書を送った", "--body", "金額は 12 万円"]);
+    await git("commit");
     await tm(["move", "t2", "--to", "営業"]);
+    await git("commit");
     const shown = await gitJson("show", "HEAD~1");
     expect(shown.nodes).toEqual([
       expect.objectContaining({ id: "t1", change: "changed", fields: ["name", "body"] }),
@@ -854,7 +873,8 @@ describe("tm git（変更の記録）", () => {
     });
     expect((await git("tree", "-n", "1")).out()).toContain(`↩ ${before.short} 整理をやり直す`);
     // 前の記録は消えない。戻す前の時点へもう一度戻せば、戻したことが戻る。
-    expect((await gitJson("log")).length).toBe(6);
+    // 記録: 始める・3 回の CLI の操作（戻す前に記録）・一部だけ戻す・全部戻す
+    expect((await gitJson("log")).length).toBe(4);
     await git("restore", "--source=HEAD~1");
     graph = reload();
     expect(graph.nodes[added.results[0].id]).toBeDefined();
@@ -871,6 +891,7 @@ describe("tm git（変更の記録）", () => {
     const file = path.join(base, "見積.pdf");
     fs.writeFileSync(file, "PDF");
     await tm(["attach", "t1", file]);
+    await git("commit");
     const [withFile] = await gitJson("log", "-n", "1");
     await tm(["archive", "t1"]);
     // 人がフォルダーごと消した。
@@ -913,6 +934,7 @@ describe("tm git（変更の記録）", () => {
 
   it("revert はその記録の変更だけを取り消し、その後に変わったノードがあれば断る", async () => {
     await tm(["set", "t1", "--name", "見積", "--reason", "名前を短く"]);
+    await git("commit");
     await tm(["tag", "t2", "+重要"]);
     const reverted = await gitJson("revert", "HEAD~1");
     expect(reverted.changes).toEqual([
@@ -925,6 +947,7 @@ describe("tm git（変更の記録）", () => {
     expect(latest.revertOf).toBe(reverted.commit);
 
     await tm(["set", "t2", "--name", "認証（新）"]);
+    await git("commit");
     await tm(["set", "t2", "--name", "認証（改）"]);
     const conflict = await git("revert", "HEAD~1", "--json");
     expect(conflict.code).toBe(EXIT.CONFLICT);
@@ -937,7 +960,8 @@ describe("tm git（変更の記録）", () => {
 
   it("決まったサブコマンド・オプション・時点の形だけを受け付ける", async () => {
     for (const argv of [
-      ["commit", "-m", "x"],
+      ["commit", "--amend"],
+      ["commit", "-m", "x", "t1"],
       ["reset", "--hard", "HEAD~1"],
       ["checkout", "HEAD~1"],
       ["config", "core.pager", "sh"],
@@ -956,6 +980,7 @@ describe("tm git（変更の記録）", () => {
     expect((await git("log", "@{2001-01-01}")).code).toBe(EXIT.NOT_FOUND);
     // パターンは -e で渡すので、- で始まる文字も探せる。
     await tm(["set", "t1", "--body", "--open-files-in-pager=x"]);
+    await git("commit");
     expect((await gitJson("grep", "-F", "-e", "--open-files-in-pager=x")).length).toBe(1);
     expect((await git("help")).out()).toContain("tm git restore --source=<時点>");
   });
@@ -1006,6 +1031,7 @@ describe("tm git（変更の記録）", () => {
     try {
       const result = await tm(["set", "t1", "--body", "一行目\n二行目", "--actor", "Claude"]);
       expect(result.code).toBe(EXIT.OK);
+      expect((await git("commit")).code).toBe(EXIT.OK);
       const [latest] = await gitJson("log", "-n", "1");
       expect(latest).toMatchObject({ author: "Claude", origin: "cli" });
       const shown = (await git("show", "HEAD:t1")).out();
@@ -1034,6 +1060,47 @@ describe("tm git（変更の記録）", () => {
     expect(tracked).not.toMatch(/\.task-manage\//);
   });
 
+  it("--under でノードの配下に絞る（log・restore・revert。親子のつながりで決める）", async () => {
+    // Claude が t1 を「営業」から「開発」へ移し、「開発」の t2 の名前も変えた。
+    await tm(["move", "t1", "--to", "開発", "--actor", "Claude"]);
+    await tm(["set", "t2", "--name", "認証（新）", "--actor", "Claude"]);
+    await git("commit", "-m", "整理");
+    await tm(["set", "t2", "--name", "認証2", "--actor", "Codex"]);
+    await git("commit");
+    // 「営業」の配下に触れた記録だけ（t1 は「営業」のフォルダーで作ったので、移したあとも当たる）。
+    expect((await gitJson("log", "--under", "営業")).map((item) => item.message)).toEqual([
+      "整理",
+      "記録を始める",
+    ]);
+    expect((await gitJson("log", "--under=営業", "-n", "1"))[0].message).toBe("整理");
+    // 「営業」の配下だけを戻すと、t1 だけが戻り、「開発」から外れる。
+    const preview = await git("restore", "--source=HEAD~2", "--under", "営業", "--dry-run");
+    expect(preview.out()).toContain("「営業」の配下で 戻すと変わるもの");
+    expect(preview.out()).toContain("配下の外にも影響");
+    expect(preview.out()).toContain("> 見積書を送る  t1  「開発」から外れる");
+    const reverted = await gitJson("revert", "HEAD~1", "--under=営業");
+    expect(reverted.scope).toEqual({ id: "p1", name: "営業" });
+    expect(reverted.changes.map((item) => item.id)).toEqual(["t1"]);
+    expect(reload().nodes.t1.parents.map((link) => link.id)).toEqual(["p1"]);
+    expect(reload().nodes.t2.name).toBe("認証2");
+    expect((await gitJson("log", "-n", "1"))[0]).toMatchObject({
+      scope: "p1",
+      message: "取り消し: 「整理」（「営業」の配下 1 件）",
+    });
+    expect((await git("restore", "--source=HEAD", "--under", "無いノード")).code).toBe(
+      EXIT.NOT_FOUND
+    );
+    // 外で作って配下へ入れ、また外へ移したノード（Inbox から「営業」へ、「営業」から「開発」へ）も、
+    // 親のつながりで当たる。
+    await tm(["move", "t2", "--to", "営業"]);
+    await git("commit", "-m", "営業へ入れる");
+    await tm(["move", "t2", "--to", "開発"]);
+    await git("commit", "-m", "開発へ戻す");
+    expect(
+      (await gitJson("log", "--under", "営業", "-n", "2")).map((item) => item.message)
+    ).toEqual(["開発へ戻す", "営業へ入れる"]);
+  });
+
   it("アプリが起動していれば、そろえる・戻すをアプリに頼む", async () => {
     await tm(["done", "t1"]);
     const syncHistory = vi.fn(async () => ({ synced: true }));
@@ -1053,8 +1120,19 @@ describe("tm git（変更の記録）", () => {
       application: { execute: vi.fn(), syncHistory, revision },
     });
     try {
-      expect((await gitJson("log")).length).toBe(2);
-      expect(syncHistory).toHaveBeenCalledWith({ workspacePath: workspace });
+      expect((await gitJson("log")).length).toBe(1);
+      expect(syncHistory).toHaveBeenCalledWith({
+        workspacePath: workspace,
+        cut: false,
+        subject: undefined,
+      });
+      // tm git commit も、アプリに頼む（アプリが待っている変更を持っている）。
+      expect((await git("commit", "-m", "区切り")).code).toBe(EXIT.OK);
+      expect(syncHistory).toHaveBeenLastCalledWith({
+        workspacePath: workspace,
+        cut: true,
+        subject: "区切り",
+      });
       const restored = await gitJson("restore", "--source=HEAD~1", "--actor", "Claude", "--", "t1");
       expect(restored).toMatchObject({ mode: "app", changed: true, revision: 9 });
       expect(revision).toHaveBeenCalledWith({

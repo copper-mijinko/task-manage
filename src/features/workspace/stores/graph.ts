@@ -272,10 +272,13 @@ function notifyExternalChange(event: WorkspaceGraphUpdate) {
   // 1 段の変更なので、そのまま「元に戻す」で戻せる。
   const restored = event.source?.restore;
   const reverted = event.source?.revert;
+  const within = (restored ?? reverted)?.under
+    ? `「${(restored ?? reverted)?.under}」の配下の `
+    : "";
   const message = restored
-    ? `${who} が ${restored.count ?? count} 件を記録 ${restored.commit.slice(0, 7)} の時点に戻しました${why}`
+    ? `${who} が ${within}${restored.count ?? count} 件を記録 ${restored.commit.slice(0, 7)} の時点に戻しました${why}`
     : reverted
-      ? `${who} が記録 ${reverted.commit.slice(0, 7)} の変更を取り消しました（${reverted.count ?? count} 件）${why}`
+      ? `${who} が記録 ${reverted.commit.slice(0, 7)} の変更を取り消しました（${within}${reverted.count ?? count} 件）${why}`
       : `${who} が ${count} 件を整理しました${why}`;
   showNotice(message, {
     actionLabel: "元に戻す",

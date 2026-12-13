@@ -1,17 +1,28 @@
 /**
- * いつ記録するか（`docs/history.md` の「記録の時機」）。
+ * いつ記録するか（`docs/history.md` の「記録の切れ目」）。
  *
- * - 画面の操作: 区切りのよいところでまとめて記録する（最後の操作から数秒）
- * - CLI の操作: 書く前に、まだ記録していない変更（画面の操作・外の変更）を記録し、
- *   書いたあとにその操作だけを 1 件として記録する
- * - 開くとき: 前回の記録から外で変わった分を「外の変更」として記録する
+ * アプリ（画面・CLI）が書いた変更は、すぐには記録せず「記録を待っている変更」として
+ * まとめる。次のどれかで、それまでの分を 1 件の記録にする（切れ目）。
+ *
+ * - 書いたのが誰か・どこからかが変わった（画面 → CLI、Claude → Codex など）
+ * - アプリの外での変更が見つかった（外の変更は、それだけで 1 件にする）
+ * - 最後の変更から IDLE_MS たった・最初の変更から MAX_MS たった
+ * - 戻す（restore・revert）・名前を付ける（tag）・tm git commit の前
+ * - アプリを閉じる前
+ *
+ * 待っている変更はリポジトリの中の `tm-pending.json` に置く（CLI はコマンドごとに別の
+ * プロセスなので、プロセスをまたいで続ける）。アプリが書いたあとの姿（tree）も覚えて
+ * おき、いまのファイルがそれと違えば、その差は外の変更として分けて記録する。
  *
  * 記録は、ワークスペースの書き込みの列（`core/workspace-graph.js` の enqueue）の中で
  * 行う。ファイルを書いている途中の姿を記録しない。
  */
 const repo = require("./repo");
 
-const GUI_DELAY_MS = 4000;
+/** 最後の変更からこれだけ変更が無ければ記録する。 */
+const IDLE_MS = 5 * 60 * 1000;
+/** 最初の変更からこれだけたてば、続いていても記録する。 */
+const MAX_MS = 30 * 60 * 1000;
 /** この件数ごとに、空いているときに記録を詰める。 */
 const COMPACT_EVERY = 200;
 
@@ -19,18 +30,17 @@ const COMPACT_EVERY = 200;
 let historyRoot = null;
 /** @type {(message: string) => void} */
 let warn = () => {};
+let idleMs = IDLE_MS;
+let maxMs = MAX_MS;
+/** いまの時刻（テストで差し替える）。 */
+let now = () => Date.now();
 
 /**
  * @typedef {object} Recording
- * @property {Promise<{ gitDir: string, workTree: string } | null>} [opening]
  * @property {{ gitDir: string, workTree: string } | null} [repo]
- * @property {Error} [error]
- * @property {boolean} dirty 記録していない画面の変更がある
- * @property {Set<string>} names 記録していない変更のノードの名前
- * @property {Set<string>} kinds 記録していない操作の種類（edit・undo・redo）
- * @property {number} ops
  * @property {ReturnType<typeof setTimeout> | null} timer
  * @property {number} commits
+ * @property {boolean} waiting 記録を待っている変更がある（このプロセスが知っている限り）
  */
 
 /** @type {Map<string, Recording>} */
@@ -42,12 +52,16 @@ let enqueue = async (_path, operation) => operation();
 /**
  * 記録の置き場所を決める。null なら記録しない（テストや、記録を使わない呼び出し）。
  * @param {string | null} dir
- * @param {{ onWarn?: (message: string) => void, enqueue?: typeof enqueue }} [options]
+ * @param {{ onWarn?: (message: string) => void, enqueue?: typeof enqueue,
+ *   idleMs?: number, maxMs?: number, now?: () => number }} [options]
  */
 function configure(dir, options = {}) {
   historyRoot = dir && process.env.TASK_MANAGE_HISTORY !== "off" ? dir : null;
   if (options.onWarn) warn = options.onWarn;
   if (options.enqueue) enqueue = options.enqueue;
+  idleMs = options.idleMs ?? IDLE_MS;
+  maxMs = options.maxMs ?? MAX_MS;
+  now = options.now ?? (() => Date.now());
 }
 
 function enabled() {
@@ -57,7 +71,7 @@ function enabled() {
 function recordingOf(key) {
   let entry = recordings.get(key);
   if (!entry) {
-    entry = { dirty: false, names: new Set(), kinds: new Set(), ops: 0, timer: null, commits: 0 };
+    entry = { timer: null, commits: 0, waiting: false };
     recordings.set(key, entry);
   }
   return entry;
@@ -79,54 +93,196 @@ async function repoFor(key, state) {
   return entry.repo;
 }
 
-/** 記録の 1 件の見出し（画面の操作をまとめたもの）。 */
-function guiSubject(entry) {
-  const names = [...entry.names].filter(Boolean);
-  // まとめた操作が全部「元に戻す」（または全部「やり直す」）なら、そう書く。
-  const kinds = [...entry.kinds];
-  const label =
-    kinds.length === 1 && kinds[0] === "undo"
-      ? "画面で元に戻す"
-      : kinds.length === 1 && kinds[0] === "redo"
-        ? "画面でやり直す"
-        : "画面での変更";
-  if (!names.length) return label;
-  const shown = names.slice(0, 3).map((name) => `「${name.slice(0, 40)}」`);
-  const rest = names.length - shown.length;
-  return `${label}: ${shown.join("・")}${rest > 0 ? ` ほか ${rest} 件` : ""}`;
+/**
+ * 書いた人（どこから・誰が）。同じ人の変更だけを 1 件にまとめる。
+ * @typedef {{ origin: "gui" | "cli", actor: string }} Author
+ */
+
+const sameAuthor = (pending, author) =>
+  pending.origin === author.origin && pending.actor === author.actor;
+
+const quote = (names) =>
+  names
+    .slice(0, 3)
+    .map((name) => `「${String(name).slice(0, 40)}」`)
+    .join("・") + (names.length > 3 ? ` ほか ${names.length - 3} 件` : "");
+
+/**
+ * 待っている変更の、記録の見出し。
+ * @param {import("./repo").Pending} pending
+ */
+function subjectOf(pending) {
+  const names = pending.names.filter(Boolean);
+  if (pending.origin === "gui") {
+    // まとめた操作が全部「元に戻す」（または全部「やり直す」）なら、そう書く。
+    const kinds = pending.kinds;
+    const label =
+      kinds.length === 1 && kinds[0] === "undo"
+        ? "画面で元に戻す"
+        : kinds.length === 1 && kinds[0] === "redo"
+          ? "画面でやり直す"
+          : "画面での変更";
+    return names.length ? `${label}: ${quote(names)}` : label;
+  }
+  const reasons = pending.reasons.filter(Boolean);
+  const times = pending.ops > 1 ? `（${pending.ops} 回）` : "";
+  if (reasons.length)
+    return (
+      reasons.slice(0, 2).join("・") +
+      (reasons.length > 2 ? ` ほか ${reasons.length - 2} 件` : "") +
+      times
+    );
+  return `CLI での変更${names.length ? `: ${quote(names)}` : ""}${times}`;
+}
+
+/** 待っている変更の、記録の trailer。 */
+function trailersOf(pending) {
+  const seqs = [...pending.seqs].sort((a, b) => a - b);
+  return {
+    Ops: pending.ops,
+    ...(seqs.length
+      ? { "Undo-Seq": seqs.length > 1 ? `${seqs[0]}-${seqs.at(-1)}` : String(seqs[0]) }
+      : {}),
+  };
 }
 
 /**
- * まだ記録していない変更を記録する。画面の操作があればその名前で、無ければ
- * 「外の変更」として（変わっていなければ何もしない）。
+ * 待っている変更を、1 件の記録にする（アプリが最後に書いたあとの姿で）。
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
- * @returns {Promise<{ hash: string, short: string } | null>}
+ * @param {{ gitDir: string, workTree: string }} target
+ * @param {{ subject?: string }} [options] subject: 見出しを決める（tm git commit -m）
  */
-async function commitPending(key, state) {
-  if (!enabled()) return null;
-  const entry = recordingOf(key);
-  if (entry.timer) clearTimeout(entry.timer);
-  entry.timer = null;
-  const target = await repoFor(key, state);
-  if (!target) return null;
-  const head = await repo.headCommit(target);
-  const meta = !head
-    ? { origin: "start", subject: "記録を始める" }
-    : entry.dirty
-      ? { origin: "gui", actor: "画面", subject: guiSubject(entry) }
-      : { origin: "external", actor: "外の変更", subject: "アプリの外での変更を取り込み" };
-  const result = await repo.commitAll(target, meta);
-  entry.dirty = false;
-  entry.names.clear();
-  entry.kinds.clear();
-  entry.ops = 0;
+async function commitWaiting(key, state, target, options = {}) {
+  const pending = await repo.readPending(target);
+  if (!pending) return null;
+  let tree = pending.tree;
+  // 詰めたときに消えていたら（とても古い待ち）、いまの姿で記録する。
+  if (!(await repo.hasObject(target, tree))) tree = await repo.snapshotTree(target);
+  const result = await repo.commitTree(target, tree, {
+    origin: pending.origin,
+    actor: pending.actor,
+    subject: options.subject || subjectOf(pending),
+    at: pending.last,
+    trailers: trailersOf(pending),
+  });
+  await repo.writePending(target, null);
+  recordingOf(key).waiting = false;
   if (result) afterCommit(key, state, target);
   return result;
 }
 
+const overdue = (pending, at) =>
+  at - Date.parse(pending.last) >= idleMs || at - Date.parse(pending.first) >= maxMs;
+
 /**
- * 操作 1 件を記録する（CLI の操作・戻す操作）。
+ * 記録をいまのファイルにそろえる（書く前・読む前・開いたとき）。
+ *
+ * - まだ記録が無ければ「記録を始める」
+ * - 待っている変更が時間切れなら記録する
+ * - 外の変更があれば、待っている変更を先に記録してから、外の変更を 1 件にする
+ * - `author` を挙げたとき、待っている変更の書いた人と違えば記録する（切れ目）
+ * - `cut` のとき、待っている変更を必ず記録する（`subject` でその見出しを決められる）
+ *
+ * @param {string} key
+ * @param {{ workspacePath: string, graph: any }} state
+ * @param {{ author?: Author, cut?: boolean, subject?: string }} [options]
+ * @returns {Promise<{ hash: string, short: string } | null>} 最後に足した記録
+ */
+async function sync(key, state, options = {}) {
+  if (!enabled()) return null;
+  const entry = recordingOf(key);
+  const target = await repoFor(key, state);
+  if (!target) return null;
+  if (!(await repo.headCommit(target))) {
+    await repo.writePending(target, null);
+    const started = await repo.commitAll(target, { origin: "start", subject: "記録を始める" });
+    if (started) afterCommit(key, state, target);
+    return started;
+  }
+  let last = null;
+  let pending = await repo.readPending(target);
+  if (pending && overdue(pending, now())) {
+    last = (await commitWaiting(key, state, target)) ?? last;
+    pending = null;
+  }
+  const current = await repo.snapshotTree(target);
+  const head = /** @type {string} */ (await repo.headCommit(target));
+  const expected = pending ? pending.tree : await repo.treeOf(target, head);
+  if (current !== expected) {
+    if (pending) last = (await commitWaiting(key, state, target)) ?? last;
+    pending = null;
+    const external = await repo.commitTree(target, current, {
+      origin: "external",
+      actor: "外の変更",
+      subject: "アプリの外での変更を取り込み",
+    });
+    if (external) {
+      afterCommit(key, state, target);
+      last = external;
+    }
+  }
+  if (pending && (options.cut || (options.author && !sameAuthor(pending, options.author)))) {
+    last = (await commitWaiting(key, state, target, { subject: options.subject })) ?? last;
+    pending = null;
+  }
+  entry.waiting = Boolean(pending);
+  if (pending) armTimer(key, state, pending);
+  else clearTimer(entry);
+  return last;
+}
+
+/**
+ * アプリが書いたことを覚える（書いたあと、列の中で）。すぐには記録しない。
+ * 書く前に `sync`（`author` 付き）を呼んでおくこと。
+ * @param {string} key
+ * @param {{ workspacePath: string, graph: any }} state
+ * @param {Author} author
+ * @param {{ names?: string[], kind?: string, reason?: string, seq?: number }} [change]
+ */
+async function noteWrite(key, state, author, change = {}) {
+  if (!enabled()) return;
+  const entry = recordingOf(key);
+  const target = await repoFor(key, state);
+  if (!target) return;
+  const at = new Date(now()).toISOString();
+  const tree = await repo.snapshotTree(target);
+  const previous = await repo.readPending(target);
+  /** @type {import("./repo").Pending} */
+  const pending =
+    previous && sameAuthor(previous, author)
+      ? previous
+      : {
+          origin: author.origin,
+          actor: author.actor,
+          first: at,
+          last: at,
+          tree,
+          ops: 0,
+          names: [],
+          kinds: [],
+          reasons: [],
+          seqs: [],
+        };
+  pending.last = at;
+  pending.tree = tree;
+  pending.ops += 1;
+  for (const name of change.names ?? [])
+    if (name && !pending.names.includes(name) && pending.names.length < 50)
+      pending.names.push(name);
+  const kind = change.kind ?? "edit";
+  if (!pending.kinds.includes(kind)) pending.kinds.push(kind);
+  if (change.reason && !pending.reasons.includes(change.reason) && pending.reasons.length < 20)
+    pending.reasons.push(change.reason);
+  if (Number.isFinite(change.seq)) pending.seqs.push(/** @type {number} */ (change.seq));
+  await repo.writePending(target, pending);
+  entry.waiting = true;
+  armTimer(key, state, pending);
+}
+
+/**
+ * 1 件の操作を、待たずにそれだけで記録する（戻す・取り消す）。前に待っている変更は
+ * 先に記録しておくこと（`sync` の `cut`）。
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
  * @param {Parameters<typeof repo.commitAll>[1]} meta
@@ -138,6 +294,39 @@ async function commitOperation(key, state, meta) {
   const result = await repo.commitAll(target, meta);
   if (result) afterCommit(key, state, target);
   return result;
+}
+
+/** 待っている変更（`tm git status`）。 */
+async function pendingOf(key, state) {
+  if (!enabled()) return null;
+  const target = await repoFor(key, state);
+  return target ? repo.readPending(target) : null;
+}
+
+function clearTimer(entry) {
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.timer = null;
+}
+
+/** 時間切れの時刻に、待っている変更を記録する（このプロセスが動いている間）。 */
+function armTimer(key, state, pending) {
+  const entry = recordingOf(key);
+  clearTimer(entry);
+  const at = now();
+  const due = Math.min(
+    Date.parse(pending.last) + idleMs - at,
+    Date.parse(pending.first) + maxMs - at
+  );
+  entry.timer = setTimeout(
+    () => {
+      entry.timer = null;
+      enqueue(state.workspacePath, () => sync(key, state)).catch((error) =>
+        warn(`変更を記録できませんでした: ${error.message}`)
+      );
+    },
+    Math.max(0, due)
+  );
+  entry.timer.unref?.();
 }
 
 function afterCommit(key, state, target) {
@@ -152,49 +341,25 @@ function afterCommit(key, state, target) {
   }, 1000).unref?.();
 }
 
-/**
- * 画面の操作があったことを覚え、少し待ってから記録する。
- * @param {string} key
- * @param {{ workspacePath: string, graph: any }} state
- * @param {string[]} names 変わったノードの名前
- */
-function markGuiChange(key, state, names = [], kind = "edit") {
-  if (!enabled()) return;
-  const entry = recordingOf(key);
-  entry.dirty = true;
-  entry.ops += 1;
-  entry.kinds.add(kind);
-  for (const name of names) if (entry.names.size < 50) entry.names.add(name);
-  if (entry.timer) clearTimeout(entry.timer);
-  entry.timer = setTimeout(() => {
-    entry.timer = null;
-    enqueue(state.workspacePath, () => commitPending(key, state)).catch((error) =>
-      warn(`変更を記録できませんでした: ${error.message}`)
-    );
-  }, GUI_DELAY_MS);
-  entry.timer.unref?.();
-}
-
-/** 待っている記録があるか。 */
+/** 記録を待っている変更があるか（このプロセスが知っている限り）。 */
 function hasPending() {
-  for (const entry of recordings.values()) if (entry.timer) return true;
+  for (const entry of recordings.values()) if (entry.waiting) return true;
   return false;
 }
 
 /**
- * 待っている記録を、いますぐ行う（終了の前）。
+ * 待っている変更を、いま記録する（アプリを閉じる前）。
  * @param {(key: string) => { workspacePath: string, graph: any } | undefined} stateOf
  */
 async function flushAll(stateOf) {
   const waits = [];
   for (const [key, entry] of recordings) {
-    if (!entry.timer) continue;
-    clearTimeout(entry.timer);
-    entry.timer = null;
+    if (!entry.waiting) continue;
+    clearTimer(entry);
     const state = stateOf(key);
     if (!state) continue;
     waits.push(
-      enqueue(state.workspacePath, () => commitPending(key, state)).catch((error) =>
+      enqueue(state.workspacePath, () => sync(key, state, { cut: true })).catch((error) =>
         warn(`変更を記録できませんでした: ${error.message}`)
       )
     );
@@ -202,10 +367,10 @@ async function flushAll(stateOf) {
   await Promise.all(waits);
 }
 
-/** 覚えていることを捨てる（ワークスペースを閉じた・テスト）。 */
+/** 覚えていることを捨てる（ワークスペースを閉じた・テスト）。待っている変更はファイルに残る。 */
 function forget(key) {
   const entry = recordings.get(key);
-  if (entry?.timer) clearTimeout(entry.timer);
+  if (entry) clearTimer(entry);
   recordings.delete(key);
 }
 
@@ -218,12 +383,15 @@ async function repoOf(key, state) {
 module.exports = {
   configure,
   enabled,
-  commitPending,
+  sync,
+  noteWrite,
   commitOperation,
-  markGuiChange,
+  pendingOf,
   hasPending,
   flushAll,
   forget,
   repoOf,
-  GUI_DELAY_MS,
+  subjectOf,
+  IDLE_MS,
+  MAX_MS,
 };

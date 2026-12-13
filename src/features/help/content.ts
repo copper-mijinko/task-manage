@@ -605,11 +605,15 @@ export const HELP_SECTIONS: HelpSection[] = [
           { how: "tm undo／tm redo", does: "CLI で行った変更を戻す・やり直す" },
           {
             how: "tm git tree／log／show／diff",
-            does: "変更の記録（画面・CLI・外の変更を 1 件ずつ記録したもの）を、git と同じ書き方で見る・比べる",
+            does: "変更の記録（画面・CLI・外の変更を、書く人の切れ目でまとめて記録したもの）を、git と同じ書き方で見る・比べる",
+          },
+          {
+            how: "tm git commit -m <見出し>",
+            does: "まとめている途中の変更を、いま 1 件の記録にする（作業の区切りに）",
           },
           {
             how: "tm git restore／revert",
-            does: "記録のある時点へ戻す・ある記録の変更だけを取り消す（どちらも「元に戻す」で戻せる。記録は消えない）",
+            does: "記録のある時点へ戻す・ある記録の変更だけを取り消す（--under でそのノードの配下だけ。どちらも「元に戻す」で戻せる。記録は消えない）",
           },
           { how: "tm stats", does: "ワークスペースの形を数える（名前は出さない）" },
         ],

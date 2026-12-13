@@ -378,25 +378,36 @@ function historyFailure(error) {
 }
 
 /**
- * まだ記録していない変更を記録する（`tm git` で読む前）。アプリが起動していればアプリに
- * 頼み（アプリが持っている画面の操作も記録する）、起動していなければ書き込みの印を取って
- * 直接記録する。
+ * 記録をいまのファイルにそろえる（`tm git` で読む前。外の変更・時間切れの待ちを記録する）。
+ * `cut` のとき、記録を待っている変更もいま記録する（tag・tm git commit。`subject` で見出し）。
+ * アプリが起動していればアプリに頼み、起動していなければ書き込みの印を取って直接行う。
  * @param {any} ctx
- * @param {{ dataDirectory: string }} options
+ * @param {{ dataDirectory: string, cut?: boolean, subject?: string }} options
+ * @returns {Promise<{ mode: string, recorded?: { hash: string, short: string } }>}
  */
-async function syncHistory(ctx, { dataDirectory }) {
+async function syncHistory(ctx, { dataDirectory, cut = false, subject }) {
   const response = await askApp(
     dataDirectory,
-    { type: "git", action: "sync", workspacePath: ctx.workspace.path },
+    {
+      type: "git",
+      action: "sync",
+      workspacePath: ctx.workspace.path,
+      ...(cut ? { cut: true } : {}),
+      ...(subject ? { subject } : {}),
+    },
     { timeout: HISTORY_TIMEOUT_MS, refused: "ERROR" }
   );
-  if (response) return { mode: "app" };
+  if (response)
+    return {
+      mode: "app",
+      ...(response.result?.recorded ? { recorded: response.result.recorded } : {}),
+    };
   const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
   try {
-    await workspaceGraph.historyFor(ctx.workspace.path);
+    const { recorded } = await workspaceGraph.historyFor(ctx.workspace.path, { cut, subject });
     await workspaceGraph.whenIdle();
-    return { mode: "direct" };
+    return { mode: "direct", ...(recorded ? { recorded } : {}) };
   } catch (error) {
     throw historyFailure(error);
   } finally {
@@ -409,7 +420,8 @@ async function syncHistory(ctx, { dataDirectory }) {
  * 書き込みの列に並び、元に戻す履歴の 1 段になり、変更の記録に 1 件として残る。
  * @param {any} ctx
  * @param {"restore" | "revert"} kind
- * @param {{ rev: string, nodes?: string[], dryRun?: boolean }} request
+ * @param {{ rev: string, nodes?: string[], under?: string, dryRun?: boolean }} request
+ *   under: そのノードの配下だけにする
  * @param {{ actor?: string, reason?: string, dataDirectory: string }} options
  */
 async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory }) {
@@ -422,6 +434,7 @@ async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory
       workspacePath: ctx.workspace.path,
       rev: request.rev,
       nodes: request.nodes ?? [],
+      ...(request.under ? { under: request.under } : {}),
       dryRun: Boolean(request.dryRun),
       source,
     },
@@ -436,7 +449,11 @@ async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory
       graph: _graph,
       delta: _delta,
       ...result
-    } = await workspaceGraph[method](ctx.workspace.path, request, source);
+    } = await workspaceGraph[method](
+      ctx.workspace.path,
+      { rev: request.rev, nodes: request.nodes, scope: request.under, dryRun: request.dryRun },
+      source
+    );
     await workspaceGraph.whenIdle();
     return { mode: request.dryRun ? "dry-run" : "direct", ...result };
   } catch (error) {

@@ -146,14 +146,24 @@ const clean = (text, max = 200) =>
     .slice(0, max);
 
 /**
- * いまのファイルを記録する。前の記録と同じなら記録せず null。
+ * いまのファイルの姿を tree にする（記録の索引をいまのファイルにそろえる）。
+ * 索引はファイルの更新日時を覚えているので、変わっていなければ速い。
  * @param {{ gitDir: string, workTree: string }} repo
- * @param {{ origin: string, actor?: string, reason?: string, subject?: string,
- *   trailers?: Record<string, string | number | undefined> }} meta
  */
-async function commitAll(repo, meta) {
+async function snapshotTree(repo) {
   await runGit(repo, ["add", "--all", "--", "."]);
-  const tree = (await runGit(repo, ["write-tree"])).stdout.trim();
+  return (await runGit(repo, ["write-tree"])).stdout.trim();
+}
+
+/**
+ * tree を 1 件の記録にする。前の記録と同じ tree なら記録せず null。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {string} tree
+ * @param {{ origin: string, actor?: string, reason?: string, subject?: string,
+ *   trailers?: Record<string, string | number | undefined>, at?: string }} meta
+ *   at: 変更の日時（まとめた記録は最後の変更の日時。無ければいま）
+ */
+async function commitTree(repo, tree, meta) {
   const head = await headCommit(repo);
   if (head && (await treeOf(repo, head)) === tree) return null;
   const origin = ORIGINS.has(meta.origin) ? meta.origin : "cli";
@@ -168,6 +178,7 @@ async function commitAll(repo, meta) {
     .map(([key, value]) => `${key}: ${clean(value, 300)}`);
   const message = `${subject}\n\n${lines.join("\n")}\n`;
   const author = clean(meta.actor || DEFAULT_AUTHOR[origin], 80) || "task-manage";
+  const date = meta.at && !Number.isNaN(Date.parse(meta.at)) ? meta.at : undefined;
   const { stdout } = await runGit(
     repo,
     ["commit-tree", tree, ...(head ? ["-p", head] : []), "-F", "-"],
@@ -178,12 +189,76 @@ async function commitAll(repo, meta) {
         GIT_AUTHOR_EMAIL: `${origin}@task-manage`,
         GIT_COMMITTER_NAME: "task-manage",
         GIT_COMMITTER_EMAIL: "task-manage@localhost",
+        ...(date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {}),
       },
     }
   );
   const commit = stdout.trim();
   await runGit(repo, ["update-ref", BRANCH, commit, ...(head ? [head] : [])]);
   return { hash: commit, short: commit.slice(0, 7) };
+}
+
+/**
+ * いまのファイルを記録する。前の記録と同じなら記録せず null。
+ * @param {{ gitDir: string, workTree: string }} repo
+ * @param {Parameters<typeof commitTree>[2]} meta
+ */
+async function commitAll(repo, meta) {
+  return commitTree(repo, await snapshotTree(repo), meta);
+}
+
+// ── 記録を待っている変更 ────────────────────────────────────────────────
+
+const PENDING_FILE = "tm-pending.json";
+
+/**
+ * まだ記録していない、アプリ（画面・CLI）が書いた変更のまとめ。プロセスをまたいで
+ * 続ける（CLI はコマンドごとに別のプロセス）ので、リポジトリの中に置く。
+ * @typedef {object} Pending
+ * @property {string} origin gui・cli
+ * @property {string} actor
+ * @property {string} first 最初の変更の日時
+ * @property {string} last 最後の変更の日時
+ * @property {string} tree 最後にアプリが書いたあとの姿（外の変更を分けるため）
+ * @property {number} ops
+ * @property {string[]} names 変わったノードの名前
+ * @property {string[]} kinds edit・undo・redo
+ * @property {string[]} reasons CLI の --reason
+ * @property {number[]} seqs 元に戻す履歴の段の番号
+ */
+
+/** @returns {Promise<Pending | null>} */
+async function readPending(repo) {
+  try {
+    const value = JSON.parse(
+      await fs.promises.readFile(path.join(repo.gitDir, PENDING_FILE), "utf8")
+    );
+    return value && typeof value.tree === "string" && typeof value.origin === "string"
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {Pending | null} pending */
+async function writePending(repo, pending) {
+  const file = path.join(repo.gitDir, PENDING_FILE);
+  if (!pending) {
+    await fs.promises.rm(file, { force: true });
+    return;
+  }
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.promises.writeFile(temp, JSON.stringify(pending) + "\n");
+  await fs.promises.rename(temp, file);
+}
+
+/** tree が記録の中にあるか（詰めたときに消えていないか）。 */
+async function hasObject(repo, hash) {
+  const { exitCode } = await runGit(repo, ["cat-file", "-e", `${hash}^{tree}`], {
+    allowExit: [1, 128],
+  });
+  return exitCode === 0;
 }
 
 const DEFAULT_SUBJECT = {
@@ -253,14 +328,16 @@ function parseTrailers(text) {
  * 記録の一覧（新しい順）。
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {{ limit?: number, since?: string, until?: string, author?: string, grep?: string,
- *   pickaxe?: string, pickaxeRegex?: string, paths?: string[], range?: string }} [options]
+ *   pickaxe?: string, pickaxeRegex?: string, paths?: string[], range?: string,
+ *   touches?: (commit: { hash: string, paths: string[] }) => boolean | Promise<boolean> }} [options]
+ *   touches: これに当たる記録だけにする（ノードの配下で絞る）。paths は変わったファイル
  */
 async function log(repo, options = {}) {
   const head = await headCommit(repo);
   if (!head) return [];
   const format = ["%H", "%h", "%aI", "%an", "%s", "%(trailers:only,unfold)", "%D"].join("%x1f");
   const args = ["log", `--format=%x1e${format}%x1f`, "--name-only", "--no-renames", "-z"];
-  if (options.limit) args.push(`--max-count=${options.limit}`);
+  if (options.limit && !options.touches) args.push(`--max-count=${options.limit}`);
   if (options.since) args.push(`--since=${options.since}`);
   if (options.until) args.push(`--until=${options.until}`);
   if (options.author) args.push(`--author=${options.author}`, "--fixed-strings");
@@ -270,7 +347,7 @@ async function log(repo, options = {}) {
   args.push(options.range ?? BRANCH, "--");
   if (options.paths?.length) args.push(...options.paths);
   const { stdout } = await runGit(repo, args);
-  return stdout
+  const commits = stdout
     .split("\x1e")
     .filter((chunk) => chunk.trim())
     .map((chunk) => {
@@ -288,6 +365,7 @@ async function log(repo, options = {}) {
         .map((item) => item.slice(5));
       const nodeFiles = new Set(names.filter((name) => name.toLowerCase().endsWith(".md")));
       return {
+        paths: names,
         hash,
         short,
         at,
@@ -298,12 +376,51 @@ async function log(repo, options = {}) {
         tags,
         nodes: nodeFiles.size,
         files: names.length,
-        ...(trailers["Undo-Seq"] ? { seq: Number(trailers["Undo-Seq"]) } : {}),
+        ...(trailers.Ops ? { ops: Number(trailers.Ops) } : {}),
+        ...(trailers["Undo-Seq"] ? { seqs: trailers["Undo-Seq"] } : {}),
         ...(trailers.History ? { history: trailers.History } : {}),
         ...(trailers["Restore-Source"] ? { restoreOf: trailers["Restore-Source"] } : {}),
         ...(trailers["Revert-Of"] ? { revertOf: trailers["Revert-Of"] } : {}),
+        ...(trailers.Scope ? { scope: trailers.Scope } : {}),
       };
     });
+  const result = [];
+  for (const { paths, ...commit } of commits) {
+    if (options.touches && !(await options.touches({ hash: commit.hash, paths }))) continue;
+    result.push(commit);
+    if (options.limit && result.length >= options.limit) break;
+  }
+  return result;
+}
+
+/**
+ * 記録で、変わったノードの親（その記録の前と後）。親のつながりが変わったかを調べる。
+ * @returns {Promise<Map<string, string[]>>} パス → 前後の親の id
+ */
+async function parentsAround(repo, commit, rels) {
+  const parent = await parentOf(repo, commit);
+  const specs = [];
+  for (const rel of rels) {
+    specs.push(`${commit}:${rel}`);
+    if (parent) specs.push(`${parent}:${rel}`);
+  }
+  const blobs = await readBlobs(repo, specs);
+  /** @type {Map<string, string[]>} */
+  const result = new Map();
+  for (const rel of rels) {
+    const ids = [];
+    for (const rev of parent ? [commit, parent] : [commit]) {
+      const data = blobs.get(`${rev}:${rel}`);
+      try {
+        const node = data ? parseNodeFile(data.toString("utf8"))?.node : null;
+        for (const link of node?.parents ?? []) ids.push(link.id);
+      } catch {
+        // ノードとして読めないファイルは親を持たない。
+      }
+    }
+    result.set(rel, ids);
+  }
+  return result;
 }
 
 /** 名前を付けた時点（タグ）の一覧。 */
@@ -798,7 +915,9 @@ async function parentOf(repo, commit) {
 
 /** 空いているときに記録を詰める（容量を減らす）。 */
 async function compact(repo) {
-  await runGit(repo, ["gc", "--quiet", "--prune=now"]);
+  // 記録を待っている姿（まだどの記録からも指されていない tree）を消さないよう、
+  // 指されていないものは git の既定どおり 2 週間は残す。
+  await runGit(repo, ["gc", "--quiet"]);
 }
 
 module.exports = {
@@ -809,9 +928,15 @@ module.exports = {
   headCommit,
   treeOf,
   worktreeTree,
+  snapshotTree,
+  commitTree,
   commitAll,
+  readPending,
+  writePending,
+  hasObject,
   resolveRev,
   log,
+  parentsAround,
   listTags,
   addTag,
   readBlobs,
