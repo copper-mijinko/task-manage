@@ -11,13 +11,33 @@ const CLI_COMMAND_TYPES = new Set([
   "archive-edge",
 ]);
 
+/**
+ * CLI がノードを消せるのは統合（tm merge）の元だけ。消すコマンドに行き先（mergedInto）が
+ * あり、同じまとまりで行き先の本文を書き換えていること（元の本文を行き先に移している）。
+ */
+function mergedDelete(item, commands) {
+  return (
+    item?.type === "delete-node" &&
+    typeof item.mergedInto === "string" &&
+    item.mergedInto !== item.nodeId &&
+    commands.some(
+      (other) =>
+        other?.type === "update-node" &&
+        other.nodeId === item.mergedInto &&
+        typeof other.changes?.body === "string"
+    )
+  );
+}
+
 /** CLI から届いたコマンドの形を確かめる（中身の正しさはエンジンが確かめる）。 */
 function assertCliCommand(command) {
   if (
     command?.type !== "batch" ||
     !Array.isArray(command.commands) ||
     command.commands.length === 0 ||
-    command.commands.some((item) => !CLI_COMMAND_TYPES.has(item?.type))
+    command.commands.some(
+      (item) => !CLI_COMMAND_TYPES.has(item?.type) && !mergedDelete(item, command.commands)
+    )
   )
     throw Object.assign(new Error("CLI から受け取れない操作です"), { code: "USAGE" });
 }
@@ -101,9 +121,13 @@ async function startCliBridge({ dataDirectory, application }) {
         if (typeof request.workspacePath !== "string")
           throw Object.assign(new Error("ワークスペースがありません"), { code: "USAGE" });
         assertCliCommand(request.command);
+        const files = Array.isArray(request.source?.files)
+          ? request.source.files.filter((file) => typeof file === "string").slice(0, 1000)
+          : [];
         const source = {
           actor: text(request.source?.actor),
           reason: text(request.source?.reason),
+          ...(files.length ? { files } : {}),
         };
         const result = await application.execute({
           workspacePath: request.workspacePath,

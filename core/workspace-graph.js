@@ -374,7 +374,7 @@ function bodiesNeededBy(graph, command) {
  * @param {(state: WorkspaceState) => Iterable<string> | Promise<Iterable<string>>} [bodiesNeeded] 操作の前に本文を読むノード
  * @param {object} [meta] 履歴の段に残す「誰が・なぜ」
  * @param {{ operation?: boolean, commit?: { subject?: string, trailers?: Record<string, string | number | undefined> },
- *   afterApply?: (state: WorkspaceState) => Promise<void> }} [hooks]
+ *   afterApply?: (state: WorkspaceState) => Promise<void>, staged?: string[] }} [hooks]
  *   operation: それだけで 1 件の記録にする（戻す・取り消す。見出しは commit）
  */
 async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, meta, hooks = {}) {
@@ -386,7 +386,11 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, met
     const author = authorOf(meta);
     // 戻す・取り消すは、待っている変更を先に記録し、それだけで 1 件の記録にする。
     const operation = Boolean(hooks.operation || hooks.commit);
-    await recordBefore(key, state, author, { strict: fromCli, cut: operation });
+    await recordBefore(key, state, author, {
+      strict: fromCli,
+      cut: operation,
+      staged: hooks.staged,
+    });
     if (bodiesNeeded) await hydrateBodies(state, await bodiesNeeded(state));
     const before = state.graph;
     const { after, selectedNodeIds = [], copiedFrom = {} } = await action(state);
@@ -455,11 +459,16 @@ function authorOf(meta) {
 /**
  * 書く前: 記録をいまのファイルにそろえる（外の変更・書いた人が変わったら切れ目）。
  * CLI（strict）は、できなければ書かない。画面は警告だけ出して書く。
+ * @param {string} key
+ * @param {WorkspaceState} state
+ * @param {{ origin: "gui" | "cli", actor: string }} author
+ * @param {{ strict?: boolean, cut?: boolean, staged?: string[] }} [options] staged: この変更の
+ *   ために CLI が先に置いたファイル（外の変更にしない）
  */
-async function recordBefore(key, state, author, { strict = false, cut = false } = {}) {
+async function recordBefore(key, state, author, { strict = false, cut = false, staged } = {}) {
   if (!recorder.enabled()) return;
   try {
-    await recorder.sync(key, state, { author, cut });
+    await recorder.sync(key, state, { author, cut, staged });
   } catch (error) {
     if (strict) throw historyError(error);
     warnHandler(`${state.workspacePath}: 変更を記録できませんでした: ${error.message}`);
@@ -509,7 +518,9 @@ function historyMeta(origin, source) {
  * @param {any} command
  * @param {string} origin
  * @param {number} [expectedRevision]
- * @param {{ actor?: string, reason?: string }} [source] 誰が・なぜ（履歴の段に残す）
+ * @param {{ actor?: string, reason?: string, files?: string[] }} [source] 誰が・なぜ（履歴の段に
+ *   残す）。files は、この変更のために CLI が先に置いたファイル（ワークスペースからの相対。
+ *   変更の記録で、アプリの外の変更ではなくこの変更に含める）
  */
 async function executeWorkspaceGraphCommand(
   workspacePath,
@@ -531,8 +542,19 @@ async function executeWorkspaceGraphCommand(
       };
     },
     bodiesNeeded,
-    source ? historyMeta(origin, source) : undefined
+    source ? historyMeta(origin, source) : undefined,
+    { staged: stagedFiles(source?.files) }
   );
+}
+
+/** CLI が置いたファイルの一覧（ワークスペースの中の相対パスだけ）。 */
+function stagedFiles(files) {
+  if (!Array.isArray(files)) return undefined;
+  const list = files
+    .filter((file) => typeof file === "string" && file && !path.isAbsolute(file))
+    .map((file) => file.split(path.sep).join("/"))
+    .filter((file) => !file.split("/").includes(".."));
+  return list.length ? list : undefined;
 }
 
 /**

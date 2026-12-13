@@ -15,6 +15,7 @@ const { appDataDirectory } = require("../core/paths");
 const { loadWorkspace } = require("../core/store/loader");
 const { readBody, absoluteDir } = require("../core/store/body");
 const query = require("../core/query");
+const linkQuery = require("../core/query/links");
 const { applyOps, changeHistory, syncHistory, changeRevision, WriteError } = require("./write");
 const { createGitCommand, splitGlobalOptions, GitCliError, historyRootOf } = require("./git");
 const { openRepo } = require("../core/history/repo");
@@ -39,7 +40,9 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
 
 ■ 生成 AI から使うときの手順（推奨）
   共通: 最初に tm info（Inbox・ナレッジの置き場所）。ノードは名前ではなく id で指す
-        （名前は重なることがある。id は名前を変えても変わらない）。
+        （名前は重なることがある。id は名前を変えても変わらない）。名前で指すときは、
+        名前の中の / を \\/ と書く（'営業/12\\/10 定例'。出力の path と同じ書き方）。
+        JSON では {"path":["営業","12/10 定例"]} でも指せる。
         書くときは操作の列をファイル（plan.json）に書き、まず --dry-run で確かめてから実行する。
         plan.json には actor（AI の名前）と reason（なぜ）を書く（アプリの通知と履歴に出る）
           tm apply plan.json --dry-run
@@ -59,7 +62,10 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
                                           全体を 1 回で読む（大きいときは <ノード> か --depth で分ける）
      tm find --status active --due-before today    期限切れ など、条件で拾う
      tm find --stale                      止まっているもの（進め方を決める・終える・片付ける）
+     tm links --broken                    行き先の無いリンク
      → move・link・unlink・order・set・tag・archive・restore
+       重複は merge（1 つにまとめ、元は消える）、大きすぎる本文は split（見出しで分ける）、
+       名前を変えるときは rename（リンクも直す）
      tm git commit -m "全体を整理"          終わったら、作業を 1 件の記録にする（区切り）
   添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
   ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
@@ -100,10 +106,13 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   tree [<ノード>] [--depth <n> | all] [--archived]
                             階層（既定はルートから深さ 3）。id・name・status だけ。
                             more は畳んだ子の数、cycle は循環、repeat は多親で 2 か所目（中身は最初の所）
-      --with tags,due,start,created,completed,updated,parents,attachments,path,body
-                            各ノードに項目を足す
+      --with tags,due,start,created,completed,updated,parents,attachments,path,body,links
+                            各ノードに項目を足す（links は本文のリンクの行き先の id）
       --body-max <文字数>   本文を切る
   path <ノード>             ルートからの名前の経路
+  links <ノード>            本文のリンク: out（このノードから。行き先が無いものは id が null）・
+                            in（このノードへのリンクを持つノードと行）・broken（行き先が無いもの）
+  links --broken [<ノード>]  行き先の無いリンクを、全体から（ノードを挙げればその本文だけ）
   attachments <ノード>      添付（name・size・path（絶対パス）・exists）
   tags                      使われているタグと件数
   stats                     ワークスペースの形の数（名前は出さない）: 件数・状態の内訳・多親・
@@ -122,7 +131,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
                             （既定は末尾）
   tag <ノード> +<タグ> -<タグ>  タグを足す・外す
   done <ノード>...          完了にする
-  set <ノード>              項目を変える: --name --status --start --due --tags a,b（置き換え）
+  set <ノード>              項目を変える: --name（名前だけ。リンクも直すなら rename）--status --start --due --tags a,b（置き換え）
                             --body / --body-file（本文の置き換え）
                             --append / --append-file（本文の末尾に段落として足す）。none で値を外す
                             --today / --no-today（「今日に入れる」・外す。外すまで次の日にも残る）
@@ -132,6 +141,22 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
                             利用者が明示的に頼んだときだけ使う
       --image               添付ではなく本文の画像として置く（assets/ へ。本文の参照を返す）
       --append              --image と一緒に。本文の末尾に画像を足す
+  rename <ノード> <新しい名前>  名前を変え、そのノードを指す [[…]] リンクを新しい名前に書き換える
+                            （名前が重なるときは [[親/名前]]。ほかのリンクの行き先も変えない）
+  merge <ノード>... --into <行き先>  統合する。行き先の本文の後に「## 元の名前」と元の本文を足し、
+                            タグは合わせ、状態・日付は行き先に無いものだけ移す。添付と本文の画像は
+                            行き先にコピーし、子は行き先の下へ。元へのリンクは行き先へ付け替え、
+                            元のノードは消す（ファイルはごみ箱へ。元に戻すで戻る）。移らなかった値
+                            （違う状態・日付・置き場所・作成日など）は「> 統合前: …」の 1 行に残す
+      --keep-places         元の置き場所（親）にも行き先を置く（既定は置かない）
+                            断る: 元がいちばん上・Inbox・ナレッジ、行き先が元の下、リッチテキストの本文
+  split <ノード> [--level <n>] [--as children|siblings] [--in <親>]
+                            本文を見出しで分ける。見出しごとに、見出しを名前・その下を本文にした
+                            ノードを作り（タグは写す）、元の本文のその部分を - [[新しいノード]] にする。
+                            既定は、いちばん浅い見出しで、子として作る（siblings は同じ親の下、元の直後）
+                            断る: 見出しが無い、分ける部分に画像・添付の参照がある、リッチテキストの本文
+  move-attachment <ノード> <添付の名前>... --to <ノード>  添付を別のノードへ移す（--all で全部）。
+                            ファイルは移動先にコピーし、移動元のファイルは消さない（元に戻せるように）
   archive <ノード> [--from <親>]  アーカイブ（--from はその親の下だけ）
   restore <ノード> [--from <親>]  アーカイブから戻す
   undo [--seq <n>]          CLI の変更を元に戻す（アプリの「元に戻す」と同じ履歴の、いちばん上の段）。
@@ -140,7 +165,7 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   redo [--seq <n>]          undo で戻した CLI の変更をやり直す
   apply <ファイル | - | JSON>  操作の列（JSON）を 1 回で実行する。途中で 1 つでも断られたら
                             何も書かない（- は標準入力。'[...]' のように JSON をそのまま渡してもよい）
-  完全な削除・複製は CLI ではできない（人がアプリで行う）
+  完全な削除・複製は CLI ではできない（人がアプリで行う。merge で統合した元だけは消える）
   書く操作（undo・redo も）は、変更の記録（tm git）に残る。同じ --actor の続きの操作は
   1 件にまとまり、切れ目（書く人が変わる・5 分止まる・30 分たつ・tm git commit）で記録される
 
@@ -178,6 +203,12 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   {"op":"done", "node":…}
   {"op":"set", "node":…, "name"?, "status"?, "start"?, "due"?, "tags"?:[…], "today"?:true|false,
                "body"?}
+  {"op":"rename", "node":…, "name":…}
+  {"op":"merge", "nodes":[…], "into":…, "keepPlaces"?:true}
+  {"op":"split", "node":…, "level"?:2, "as"?:"children"|"siblings", "in"?:…}
+  {"op":"move-attachment", "node":…, "files"?:[名前…], "all"?:true, "to":…}
+  rename・merge・split の結果には、書き換えたリンク（relinked: [{id,count}]）と、書き換えても
+  行き先を保てなかったリンク（unresolved: [{id,text}]）が付く
   {"op":"archive", "node":…, "from"?:…}
   {"op":"restore", "node":…, "from"?:…}
   {"op":"set", …, "bodyAppend":"本文の末尾に足す文"}            （body と一緒には使えない）
@@ -275,6 +306,9 @@ const COMMAND_FLAGS = {
   find: ["body"],
   children: ["body"],
   attach: ["image", "append"],
+  merge: ["keep-places"],
+  "move-attachment": ["all"],
+  links: ["broken"],
 };
 const list = (value) =>
   value === undefined
@@ -350,6 +384,22 @@ function bodyText(body) {
   if (body && Array.isArray(body.ops))
     return body.ops.map((op) => (typeof op.insert === "string" ? op.insert : "")).join("");
   return "";
+}
+
+/**
+ * ノードの本文のリンク（行き先の id。無ければ null）。行き先の決め方は画面と同じ。
+ * @returns {Promise<{ text: string, id: string | null, line: number }[]>}
+ */
+async function outLinks(ctx, id) {
+  if (id === ctx.graph.rootId && !ctx.loaded.locations.get(id)) return [];
+  const body = await ctx.bodyOf(id);
+  if (!body.includes("[[")) return [];
+  ctx.linkPool ??= linkQuery.candidates(ctx.graph);
+  return linkQuery.linksIn(body).map((link) => ({
+    text: link.text,
+    id: linkQuery.resolveLinkTarget(ctx.graph, link.text, id, ctx.linkPool) ?? null,
+    line: body.slice(0, link.index).split("\n").length,
+  }));
 }
 
 async function openContext(options, env, runtime) {
@@ -665,6 +715,7 @@ const commands = {
       "attachments",
       "path",
       "body",
+      "links",
     ];
     if (extra.some((key) => !allowed.includes(key)))
       throw new CliError("USAGE", `--with は ${allowed.join("・")} の組み合わせです`);
@@ -677,6 +728,9 @@ const commands = {
           if (key === "body") {
             const body = await ctx.bodyOf(item.id);
             item.body = max !== undefined && body.length > max ? `${body.slice(0, max)}…` : body;
+          } else if (key === "links") {
+            // 本文のリンクの行き先（行き先が無いものは null）。
+            item.links = (await outLinks(ctx, item.id)).map((link) => link.id);
           } else item[key] = summary[key];
         }
       }
@@ -684,6 +738,49 @@ const commands = {
       return item;
     };
     return fill(tree);
+  },
+
+  async links(args, options, ctx) {
+    if (options.broken) {
+      // 行き先の無いリンクを、ワークスペース全体から（ノードを挙げればその本文だけ）。
+      const ids = args.length ? [ctx.ref(args[0])] : Object.keys(ctx.graph.nodes);
+      const broken = [];
+      for (const id of ids)
+        for (const link of await outLinks(ctx, id))
+          if (!link.id)
+            broken.push({
+              id,
+              name: ctx.graph.nodes[id].name ?? "",
+              text: link.text,
+              line: link.line,
+            });
+      return broken;
+    }
+    const id = ctx.ref(required(args, "ノード"));
+    const out = await outLinks(ctx, id);
+    const incoming = [];
+    for (const other of Object.keys(ctx.graph.nodes)) {
+      if (other === id) continue;
+      for (const link of await outLinks(ctx, other))
+        if (link.id === id)
+          incoming.push({
+            id: other,
+            name: ctx.graph.nodes[other].name ?? "",
+            text: link.text,
+            line: link.line,
+          });
+    }
+    return {
+      id,
+      out: out.map(({ text, id: target, line }) => ({
+        text,
+        id: target,
+        name: target ? (ctx.graph.nodes[target].name ?? "") : null,
+        line,
+      })),
+      in: incoming,
+      broken: out.filter((link) => !link.id).map((link) => link.text),
+    };
   },
 
   async path(args, _options, ctx) {
@@ -808,6 +905,43 @@ const commands = {
     /** @type {Record<string, any>} */
     const op = { op: "archive", node: required(args, "ノード") };
     if (options.from !== undefined) op.from = single(options.from, "from");
+    return write(ctx, options, [op]);
+  },
+
+  rename(args, options, ctx) {
+    const [node, ...rest] = args;
+    required([node], "ノード");
+    const name = rest.join(" ");
+    if (!name.trim()) throw new CliError("USAGE", "新しい名前を指定してください");
+    return write(ctx, options, [{ op: "rename", node, name }]);
+  },
+
+  merge(args, options, ctx) {
+    required(args, "統合するノード");
+    /** @type {Record<string, any>} */
+    const op = { op: "merge", nodes: args, into: single(options.into, "into") };
+    if (options["keep-places"]) op.keepPlaces = true;
+    return write(ctx, options, [op]);
+  },
+
+  split(args, options, ctx) {
+    /** @type {Record<string, any>} */
+    const op = { op: "split", node: required(args, "ノード") };
+    if (options.level !== undefined) op.level = integer(options.level, "level");
+    if (options.as !== undefined) op.as = single(options.as, "as");
+    if (options.in !== undefined) op.in = single(options.in, "in");
+    return write(ctx, options, [op]);
+  },
+
+  "move-attachment"(args, options, ctx) {
+    const [node, ...files] = args;
+    required([node], "ノード");
+    if (!files.length && !options.all)
+      throw new CliError("USAGE", "移す添付の名前か --all を指定してください");
+    /** @type {Record<string, any>} */
+    const op = { op: "move-attachment", node, to: single(options.to, "to") };
+    if (options.all) op.all = true;
+    else op.files = files;
     return write(ctx, options, [op]);
   },
 

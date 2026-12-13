@@ -141,6 +141,30 @@ describe("変更の記録（core/history）", () => {
     expect(await ids("HEAD~1", "HEAD")).toEqual([["t2", ["name"]]]);
   });
 
+  it("CLI がその変更のために先に置いたファイル（files）は、外の変更にせずその変更に含める", async () => {
+    await workspaceGraph.readWorkspaceGraph(workspace);
+    const placed = path.join("p1", "t1", "assets", "図.png");
+    fs.mkdirSync(path.join(workspace, path.dirname(placed)), { recursive: true });
+    fs.writeFileSync(path.join(workspace, placed), "png");
+    await cli(
+      { type: "update-node", nodeId: "t1", changes: { body: "![図](./assets/図.png)" } },
+      { actor: "Claude", reason: "図を足す", files: [placed] }
+    );
+    await cut();
+    expect(await messages()).toEqual([
+      ["cli", "図を足す"],
+      ["start", "記録を始める"],
+    ]);
+    // 挙げていないファイルが増えていれば、外の変更として分ける。
+    fs.writeFileSync(path.join(workspace, "p1", "t1", "assets", "別.png"), "png");
+    await cli(rename("t1", "見積"), { actor: "Claude", files: [placed] });
+    await cut();
+    expect((await messages()).slice(0, 2)).toEqual([
+      ["cli", "CLI での変更: 「見積」"],
+      ["external", "アプリの外での変更を取り込み"],
+    ]);
+  });
+
   it("外で変わった分は、開いたときに「外の変更」として記録する", async () => {
     await workspaceGraph.readWorkspaceGraph(workspace);
     await workspaceGraph.whenIdle();

@@ -80,6 +80,7 @@
   import mermaid from "mermaid";
   import quillIcons from "quill/ui/icons.js";
   import { toMarkdown } from "@features/memos/utils/memo_utils";
+  import { linkDisplayText } from "@features/memos/utils/memo_links";
   import { sanitizeMarkdownHtml } from "@features/memos/utils/markdown_security";
   import {
     attachmentMarkdown,
@@ -447,12 +448,14 @@
     return markdownText.replace(/\[\[([^\]]+)\]\]/g, (fullMatch, rawTarget) => {
       const [targetPart, aliasPart] = String(rawTarget).split("|");
       const target = String(targetPart || "").trim();
-      const alias = String(aliasPart || "").trim() || target;
+      // 表示の文字が無ければ行き先の文字（名前の中の / のエスケープ \/ は外して見せる）。
+      const alias = String(aliasPart || "").trim() || linkDisplayText(target);
 
       if (!target) return fullMatch;
 
       if (isExternalLink(target)) {
-        return `<a href="${escapeHtml(target)}" class="wiki-link is-external">${escapeHtml(alias)}</a>`;
+        const label = String(aliasPart || "").trim() || target;
+        return `<a href="${escapeHtml(target)}" class="wiki-link is-external">${escapeHtml(label)}</a>`;
       }
 
       const resolvedClass = knownTitles.has(normalizeMemoTitle(target))

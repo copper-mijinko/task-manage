@@ -5,6 +5,8 @@
  * 呼ぶ側が `bodies`（id → 本文の文字列）を渡す。
  */
 
+const { joinPath, splitPath } = require("./names");
+
 class QueryError extends Error {
   /**
    * @param {"NOT_FOUND" | "AMBIGUOUS" | "USAGE" | "CONFLICT"} code
@@ -54,10 +56,20 @@ function childrenOf(graph, id, { archived = false } = {}) {
  * ノードの指し方を id にする。
  * - id（推奨。名前を変えても変わらない）
  * - 別名: `root`・`inbox`・`knowledge`
- * - 名前、または `親/子` の経路（ルートの下から。途中を省いてもよい）
+ * - 名前、または `親/子` の経路（ルートの下から。途中を省いてもよい）。名前の中の `/` は
+ *   `\/`、`\` は `\\` と書く（`core/query/names.js`）
+ * - `{ path: ["親", "子"] }`（apply の JSON。名前の列なので書き方を気にしなくてよい）
  * 複数に当たるときは候補を添えて `AMBIGUOUS` を投げ、勝手に選ばない。
  */
 function resolveRef(graph, ref) {
+  if (ref && typeof ref === "object") {
+    if (!Array.isArray(ref.path) || !ref.path.length)
+      throw new QueryError(
+        "USAGE",
+        'ノードは id・名前・経路の文字か、{ "path": [名前…] } で指定します'
+      );
+    return resolveNames(graph, ref.path.map(String), joinPath(ref.path.map(String)));
+  }
   const text = String(ref ?? "").trim();
   if (!text) throw new QueryError("USAGE", "ノードを指定してください");
   if (graph.nodes[text]) return text;
@@ -70,7 +82,13 @@ function resolveRef(graph, ref) {
       );
     return alias;
   }
-  const wanted = text.split("/").map(normalize).filter(Boolean);
+  return resolveNames(graph, splitPath(text), text);
+}
+
+/** 名前の列（経路の後ろの部分）に当たるノード。 */
+function resolveNames(graph, path, text) {
+  const wanted = path.map(normalize).filter(Boolean);
+  if (!wanted.length) throw new QueryError("USAGE", "ノードを指定してください");
   const hits = Object.values(graph.nodes).filter((node) => {
     if (node.id === graph.rootId) return false;
     const names = namePath(graph, node.id).map(normalize);
@@ -78,10 +96,30 @@ function resolveRef(graph, ref) {
     return wanted.every((name, index) => names[names.length - wanted.length + index] === name);
   });
   if (hits.length === 1) return hits[0].id;
-  if (!hits.length) throw new QueryError("NOT_FOUND", `「${text}」に当たるノードがありません`);
+  if (!hits.length) {
+    // 名前に / を含むノードを、エスケープせずに書いたとき。勝手に当てず、書き方を返す。
+    const whole = normalize(text);
+    const named = whole.includes("/")
+      ? Object.values(graph.nodes).filter(
+          (node) => node.id !== graph.rootId && normalize(node.name) === whole
+        )
+      : [];
+    if (named.length)
+      throw new QueryError(
+        "NOT_FOUND",
+        `「${text}」に当たるノードがありません。名前の中の / は \\/ と書きます（id でも指せます）`,
+        {
+          candidates: named.map((node) => ({
+            id: node.id,
+            path: joinPath(namePath(graph, node.id)),
+          })),
+        }
+      );
+    throw new QueryError("NOT_FOUND", `「${text}」に当たるノードがありません`);
+  }
   throw new QueryError("AMBIGUOUS", `「${text}」に当たるノードが ${hits.length} 個あります`, {
     candidates: hits
-      .map((node) => ({ id: node.id, path: namePath(graph, node.id).join("/") }))
+      .map((node) => ({ id: node.id, path: joinPath(namePath(graph, node.id)) }))
       .sort((a, b) => a.path.localeCompare(b.path)),
   });
 }
@@ -98,7 +136,7 @@ function summarize(graph, id, { fileOf } = {}) {
   return {
     id,
     name: node.name ?? "",
-    path: namePath(graph, id).join("/"),
+    path: joinPath(namePath(graph, id)),
     file: fileOf?.(id) ?? null,
     parents: (node.parents ?? []).map((parent) => ({
       id: parent.id,

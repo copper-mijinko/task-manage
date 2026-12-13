@@ -16,6 +16,7 @@ const { STORE_DIR } = require("../core/store/loader");
 const { absoluteDir } = require("../core/store/body");
 const { safeFileName } = require("../core/store/files");
 const { resolveRef } = require("../core/query");
+const { LOCAL_FILE } = require("../core/ops/restructure");
 const { readNextStep } = require("../core/store/history");
 
 class WriteError extends Error {
@@ -195,10 +196,207 @@ async function stageFiles(ctx, op, index, dryRun, placed) {
   return { ...op, node: id, files };
 }
 
-/** 追記する操作のために、本文を読んでいないノードのいまの本文を読む。 */
+/** 同じ名前があれば、アプリと同じく name-2.ext、name-3.ext… */
+function uniqueName(dir, name, taken) {
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length) || "attachment";
+  let unique = name;
+  for (let n = 2; taken.has(unique) || fs.existsSync(path.join(dir, unique)); n += 1)
+    unique = `${stem}-${n}${ext}`;
+  taken.add(unique);
+  return unique;
+}
+
+/** ノードのフォルダー（添付・画像を置けるノードだけ）。 */
+function nodeDir(ctx, id, label) {
+  const location = ctx.loaded.locations.get(id);
+  if (!location || location.memo)
+    throw Object.assign(new Error(`${label}には画像・添付を置けません`), { code: "USAGE" });
+  return absoluteDir(ctx.workspace.path, location);
+}
+
+/** ノードのフォルダーの中のファイル（外を指すものは null）。 */
+function inside(dir, relativePath) {
+  const file = path.resolve(dir, String(relativePath ?? ""));
+  return file.startsWith(dir + path.sep) ? file : null;
+}
+
+/** 名前や id で指せるか（`$別名` は前処理では指せない）。 */
+function resolveForFiles(ctx, value, label) {
+  if (String(value ?? "").startsWith("$"))
+    throw Object.assign(new Error(`${label}に、同じ実行で足すノード（$別名）は使えません`), {
+      code: "USAGE",
+    });
+  return resolveRef(ctx.graph, value);
+}
+
+/** ファイルをコピーする（--dry-run では名前だけ決める）。 */
+function copyInto(from, dir, name, taken, dryRun, placed) {
+  const unique = uniqueName(dir, name, taken);
+  if (!dryRun) {
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, unique);
+    fs.copyFileSync(from, target, fs.constants.COPYFILE_EXCL);
+    placed.push(target);
+  }
+  return unique;
+}
+
+/**
+ * merge の前処理。元の本文が指す画像（./assets/）・添付（./attachments/）と添付の一覧の
+ * ファイルを、行き先のフォルダーへコピーし、どこへ置いたかを操作に入れる（op.staged）。
+ * 見つからないファイルは missing に（統合前の 1 行に残る）。
+ */
+async function stageMerge(ctx, op, dryRun, placed, staging) {
+  const targetId = resolveForFiles(ctx, op.into, "行き先（into）");
+  const staged = {};
+  const takenByFolder = {
+    assets: staging.taken(targetId, "assets"),
+    attachments: staging.taken(targetId, "attachments"),
+  };
+  let targetDir;
+  for (const value of [].concat(op.nodes ?? [])) {
+    const id = resolveForFiles(ctx, value, "統合するノード");
+    if (id === targetId || staged[id]) continue;
+    staging.claim(id, targetId);
+    const node = ctx.graph.nodes[id];
+    const location = ctx.loaded.locations.get(id);
+    const sourceDir = location && !location.memo ? absoluteDir(ctx.workspace.path, location) : null;
+    const body = node.format === "quill" ? "" : await ctx.bodyOf(id);
+    const refs = [...new Set(body.match(LOCAL_FILE) ?? [])];
+    const entry = { paths: {}, attachments: [], missing: [] };
+    const copy = (relativePath) => {
+      const folder = relativePath.startsWith("./assets/") ? "assets" : "attachments";
+      const from = sourceDir ? inside(sourceDir, relativePath) : null;
+      if (!from || !fs.statSync(from, { throwIfNoEntry: false })?.isFile()) return null;
+      targetDir ??= nodeDir(ctx, targetId, "行き先");
+      const name = copyInto(
+        from,
+        path.join(targetDir, folder),
+        path.basename(from),
+        takenByFolder[folder],
+        dryRun,
+        placed
+      );
+      return { relativePath: `./${folder}/${name}`, size: fs.statSync(from).size };
+    };
+    for (const item of node.attachments ?? []) {
+      const copied = copy(item.relativePath ?? "");
+      if (!copied) {
+        entry.missing.push(item.name ?? item.relativePath);
+        continue;
+      }
+      entry.paths[item.relativePath] = copied.relativePath;
+      entry.attachments.push({
+        name: item.name,
+        relativePath: copied.relativePath,
+        size: copied.size,
+      });
+    }
+    for (const ref of refs) {
+      if (entry.paths[ref]) continue;
+      let decoded = ref;
+      try {
+        decoded = decodeURIComponent(ref);
+      } catch {
+        // そのままの名前で探す
+      }
+      const copied = copy(decoded);
+      if (copied) entry.paths[ref] = copied.relativePath;
+      else entry.missing.push(path.basename(ref));
+    }
+    staged[id] = entry;
+  }
+  return { ...op, staged };
+}
+
+/** move-attachment の前処理。添付を移動先のフォルダーへコピーする（元のファイルは消さない）。 */
+async function stageMoveAttachment(ctx, op, dryRun, placed, staging) {
+  const id = resolveForFiles(ctx, op.node, "ノード");
+  const toId = resolveForFiles(ctx, op.to, "移動先（to）");
+  staging.claim(id, toId);
+  const items = ctx.graph.nodes[id].attachments ?? [];
+  const wanted = op.all ? items : [].concat(op.files ?? []).map(String);
+  if (!wanted.length)
+    throw Object.assign(new Error("移す添付を指定してください（名前か --all）"), { code: "USAGE" });
+  const sourceDir = nodeDir(ctx, id, "移動元");
+  const targetDir = path.join(nodeDir(ctx, toId, "移動先"), "attachments");
+  const taken = staging.taken(toId, "attachments");
+  const staged = [];
+  for (const want of wanted) {
+    const item =
+      typeof want === "object"
+        ? want
+        : items.find(
+            (entry) =>
+              entry.name === want ||
+              entry.relativePath === want ||
+              path.basename(entry.relativePath ?? "") === want
+          );
+    if (!item)
+      throw Object.assign(new Error(`添付がありません: ${want}`), {
+        code: "NOT_FOUND",
+        detail: { candidates: items.map((entry) => entry.name) },
+      });
+    const from = inside(sourceDir, item.relativePath);
+    if (!from || !fs.statSync(from, { throwIfNoEntry: false })?.isFile())
+      throw Object.assign(new Error(`添付のファイルが見つかりません: ${item.name}`), {
+        code: "NOT_FOUND",
+      });
+    const name = copyInto(from, targetDir, path.basename(from), taken, dryRun, placed);
+    staged.push({
+      name: item.name,
+      from: item.relativePath,
+      relativePath: `./attachments/${name}`,
+      size: fs.statSync(from).size,
+      ...(item.modifiedAt ? { modifiedAt: item.modifiedAt } : {}),
+    });
+  }
+  return { ...op, staged };
+}
+
+/**
+ * ファイルを置く操作が同じ実行で重ならないようにする（前の操作が置いたファイルを、後の操作の
+ * 前処理は見ないため）。
+ */
+function stagingState() {
+  const touched = new Set();
+  const names = new Map();
+  return {
+    /** 元（source）は、同じ実行でまだ元にも行き先にもなっていないこと。 */
+    claim(source, target) {
+      if (touched.has(source))
+        throw Object.assign(
+          new Error("同じノードの画像・添付を 1 回の実行で何度も動かせません（実行を分ける）"),
+          { code: "USAGE" }
+        );
+      // 行き先は、同じ実行の後の操作でも行き先になれる（名前の重なりは taken で避ける）。
+      touched.add(source);
+      touched.add(target);
+    },
+    taken(id, folder) {
+      const key = `${id}\0${folder}`;
+      if (!names.has(key)) names.set(key, new Set());
+      return names.get(key);
+    },
+  };
+}
+
+/** リンクを付け替える操作（全部の本文を読む）。 */
+const RELINKS = new Set(["rename", "merge", "split"]);
+
+/**
+ * 追記する操作・リンクを付け替える操作のために、本文を読んでいないノードのいまの本文を読む。
+ */
 async function bodiesFor(ctx, ops) {
   /** @type {Record<string, string>} */
   const bodies = {};
+  if (ops.some((op) => RELINKS.has(op?.op))) {
+    for (const node of Object.values(ctx.graph.nodes))
+      if (node.bodyLoaded === false && node.format !== "quill")
+        bodies[node.id] = await ctx.bodyOf(node.id);
+    return bodies;
+  }
   for (const op of ops) {
     const appends =
       (op.op === "set" && op.bodyAppend !== undefined) ||
@@ -224,9 +422,22 @@ async function bodiesFor(ctx, ops) {
  */
 async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDirectory }, placed) {
   const prepared = [];
+  const staging = stagingState();
   if (Array.isArray(ops))
-    for (const [index, op] of ops.entries())
-      prepared.push(op?.op === "attach" ? await stageFiles(ctx, op, index, dryRun, placed) : op);
+    for (const [index, op] of ops.entries()) {
+      if (op?.op === "attach") prepared.push(await stageFiles(ctx, op, index, dryRun, placed));
+      else if (op?.op === "merge" || op?.op === "move-attachment") {
+        try {
+          prepared.push(
+            op.op === "merge"
+              ? await stageMerge(ctx, op, dryRun, placed, staging)
+              : await stageMoveAttachment(ctx, op, dryRun, placed, staging)
+          );
+        } catch (error) {
+          throw opError(error, index, op);
+        }
+      } else prepared.push(op);
+    }
   let plan;
   try {
     plan = planOps(ctx.graph, Array.isArray(ops) ? prepared : ops, {
@@ -235,7 +446,13 @@ async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDire
   } catch (error) {
     throw new WriteError(error.code ?? "ERROR", error.message, error.detail);
   }
-  const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
+  // 置いたファイルは、変更の記録でこの変更に含める（アプリの外の変更にしない）。
+  const files = placed.map((file) => path.relative(ctx.workspace.path, file));
+  const source = {
+    actor: actor || "CLI",
+    ...(reason ? { reason } : {}),
+    ...(files.length ? { files } : {}),
+  };
   const base = { workspace: ctx.workspace.path, results: plan.results };
   if (dryRun) return { mode: "dry-run", ...base };
   // 画像を置いただけ（本文には足さない）なら、グラフは変えない。
