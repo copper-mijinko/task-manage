@@ -177,7 +177,11 @@ describe("Canonical workspace application", () => {
       guard,
       source: { actor: "Claude" },
     });
-    expect(undoWorkspaceGraph).toHaveBeenCalledWith("w", undefined, guard);
+    // 誰が戻したかは、変更の記録にも残す（guard に添える）。
+    expect(undoWorkspaceGraph).toHaveBeenCalledWith("w", undefined, {
+      ...guard,
+      source: { actor: "Claude" },
+    });
     expect(result.step).toEqual({ seq: 9 });
     expect(publish).toHaveBeenLastCalledWith(
       "w",
@@ -260,46 +264,65 @@ describe("Canonical workspace application", () => {
     expect(result.graph.nodes.a.parents.map((p) => p.id)).toEqual(["root", "b"]);
   });
 
-  it("スナップショットへ戻すと、全体を送り、誰が・どこへ戻したかを添える", async () => {
-    const graph = fixture();
-    const restoreWorkspaceSnapshot = vi.fn(async () => ({
-      graph,
-      before: { id: "20261212T000000001Z" },
-      restored: { written: 1, removed: 0 },
-    }));
-    const snapshotWorkspace = vi.fn(async () => ({ snapshot: { id: "s" }, created: true }));
+  it("記録の時点へ戻すと、差分を送り、誰が・どの記録へ戻したかを添える", async () => {
+    const delta = { baseRevision: 3, revision: 4, nodes: { a: null } };
+    const result = {
+      changed: true,
+      commit: "a".repeat(40),
+      changes: [{ id: "a", change: "removed" }],
+      conflicts: [],
+      graph: fixture(),
+      delta,
+      recorded: { hash: "b".repeat(40), short: "bbbbbbb" },
+    };
+    const restoreWorkspaceRevision = vi.fn(async () => result);
+    const revertWorkspaceRevision = vi.fn(async () => ({ ...result, changed: false }));
+    const historyFor = vi.fn(async () => ({}));
     const publish = vi.fn();
     const authorize = vi.fn();
     const app = applicationModule.createWorkspaceApplication({
       authorize,
       initialize: async () => {},
-      repository: { restoreWorkspaceSnapshot, snapshotWorkspace },
+      repository: { restoreWorkspaceRevision, revertWorkspaceRevision, historyFor },
       publish,
     });
-    await app.snapshot({ workspacePath: "w", kind: "auto", source: { actor: "Claude" } });
-    expect(snapshotWorkspace).toHaveBeenCalledWith("w", {
-      kind: "auto",
-      label: undefined,
-      actor: "Claude",
-      reason: undefined,
-    });
-    await app.restore({
+    expect(await app.syncHistory({ workspacePath: "w" })).toEqual({ synced: true });
+    expect(historyFor).toHaveBeenCalledWith("w");
+    const restored = await app.revision({
       workspacePath: "w",
-      id: "20261212T000000000Z",
+      action: "restore",
+      rev: "HEAD~2",
+      nodes: [],
+      dryRun: false,
       source: { actor: "Claude" },
     });
-    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(restoreWorkspaceRevision).toHaveBeenCalledWith(
+      "w",
+      { rev: "HEAD~2", nodes: [], dryRun: false },
+      { actor: "Claude" }
+    );
+    // 画面へは全体ではなく差分（ふつうの操作と同じ。元に戻すで戻せる）。
+    expect(restored).toMatchObject({ changed: true, revision: 4 });
+    expect(restored.graph).toBeUndefined();
     expect(publish).toHaveBeenCalledWith(
       "w",
       {
-        graph,
+        delta,
         source: {
           origin: "cli",
           actor: "Claude",
-          restore: { id: "20261212T000000000Z", before: "20261212T000000001Z" },
+          restore: { commit: "a".repeat(40), count: 1 },
         },
       },
       undefined
     );
+    // 変わらなければ送らない。
+    publish.mockClear();
+    await app.revision({ workspacePath: "w", action: "revert", rev: "HEAD" });
+    expect(publish).not.toHaveBeenCalled();
+    await expect(
+      app.revision({ workspacePath: "w", action: "reset", rev: "HEAD" })
+    ).rejects.toThrow();
+    expect(authorize).toHaveBeenCalledTimes(3);
   });
 });

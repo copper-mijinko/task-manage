@@ -247,20 +247,6 @@ platform.onWorkspaceGraphUpdated((event) => {
   );
 });
 
-/** スナップショットの id（`20261212T121500123Z`）を、人が読む時刻にする。 */
-function snapshotTime(id: string): string {
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/.exec(id);
-  if (!match) return id;
-  const [, y, mo, d, h, mi, se] = match;
-  const at = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +se));
-  return at.toLocaleString("ja-JP", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 /** CLI の変更を戻せる時間（読んで判断できるよう、ふつうの通知より長く出す）。 */
 const EXTERNAL_NOTICE_MS = 15000;
 
@@ -273,14 +259,6 @@ function notifyExternalChange(event: WorkspaceGraphUpdate) {
   const count = Object.keys(event.delta?.nodes ?? {}).length;
   const who = event.source?.actor || "CLI";
   const why = event.source?.reason ? `（${event.source.reason}）` : "";
-  if (event.source?.restore) {
-    showNotice(
-      `${who} がワークスペースを ${snapshotTime(event.source.restore.id)} の姿に戻しました${why}。` +
-        "戻す前の姿もスナップショットに取ってあります",
-      { timeout: EXTERNAL_NOTICE_MS }
-    );
-    return;
-  }
   // CLI が元に戻した・やり直したとき。ここからさらに戻す操作は、ツールバーの
   // 「元に戻す」「やり直し」に任せる（通知のボタンで逆の向きに戻すと分かりにくい）。
   if (event.source?.history) {
@@ -290,7 +268,16 @@ function notifyExternalChange(event: WorkspaceGraphUpdate) {
     );
     return;
   }
-  showNotice(`${who} が ${count} 件を整理しました${why}`, {
+  // 変更の記録（tm git）の時点へ戻した・ある記録を取り消したときも、ふつうの操作と同じく
+  // 1 段の変更なので、そのまま「元に戻す」で戻せる。
+  const restored = event.source?.restore;
+  const reverted = event.source?.revert;
+  const message = restored
+    ? `${who} が ${restored.count ?? count} 件を記録 ${restored.commit.slice(0, 7)} の時点に戻しました${why}`
+    : reverted
+      ? `${who} が記録 ${reverted.commit.slice(0, 7)} の変更を取り消しました（${reverted.count ?? count} 件）${why}`
+      : `${who} が ${count} 件を整理しました${why}`;
+  showNotice(message, {
     actionLabel: "元に戻す",
     timeout: EXTERNAL_NOTICE_MS,
     action: () => {

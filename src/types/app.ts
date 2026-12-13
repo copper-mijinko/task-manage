@@ -22,8 +22,10 @@ export interface WorkspaceGraphUpdate {
     actor?: string;
     reason?: string;
     history?: "undo" | "redo";
-    /** スナップショットへ戻したとき（戻した先と、戻す前に取ったもの）。 */
-    restore?: { id: string; before: string };
+    /** 変更の記録の時点へ戻したとき（戻した先の記録と、変わったノードの数）。 */
+    restore?: { commit: string; count: number };
+    /** ある記録を取り消したとき。 */
+    revert?: { commit: string; count: number };
   };
 }
 

@@ -55,8 +55,8 @@ function acquireLock(workspacePath) {
   throw new WriteError("CONFLICT", "書き込みの印を作れませんでした");
 }
 
-/** スナップショットを取る・戻すときの待ち時間（初めての 1 回は全部のファイルを写す）。 */
-const SNAPSHOT_TIMEOUT_MS = 10 * 60 * 1000;
+/** 記録の時点へ戻すときの待ち時間（その時点の姿を読むので、ふつうの操作より長い）。 */
+const HISTORY_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
  * アプリに頼む。起動していなければ `null`。応答しない・断られたら WriteError。
@@ -86,39 +86,15 @@ async function askApp(dataDirectory, request, { timeout, refused = "CONFLICT" } 
   return response;
 }
 
-/** スナップショットの要約から、CLI が返す形にする。 */
-const snapshotRef = (result) => ({
-  id: result.snapshot.id,
-  at: result.snapshot.at,
-  created: result.created,
-});
-
 /**
- * 書く操作の前のスナップショット（`kind: "auto"`）をアプリに頼む。アプリが起動して
- * いなければ `null`（呼ぶ側が、書き込みの印を取ってから直接取る）。取れなければ書かない。
+ * 直接書くときの、アプリと同じ保存の手順。変更の記録（`core/history/`）も、アプリと同じ
+ * 置き場所（アプリのデータの置き場所の history/）に残す。
+ * @param {string} dataDirectory
  */
-async function snapshotBeforeViaApp(ctx, source, dataDirectory) {
-  const response = await askApp(
-    dataDirectory,
-    { type: "snapshot", kind: "auto", workspacePath: ctx.workspace.path, source },
-    { timeout: SNAPSHOT_TIMEOUT_MS }
-  );
-  return response ? snapshotRef(response.result) : null;
-}
-
-/** 直接書くときの、書く前のスナップショット（書き込みの印を取ってから呼ぶ）。 */
-async function snapshotBeforeDirect(ctx, source) {
+function directGraph(dataDirectory) {
   const workspaceGraph = require("../core/workspace-graph");
-  try {
-    return snapshotRef(
-      await workspaceGraph.snapshotWorkspace(ctx.workspace.path, { kind: "auto", ...source })
-    );
-  } catch (error) {
-    throw new WriteError(
-      "ERROR",
-      `書く前のスナップショットを取れなかったので、書きませんでした: ${error.message}`
-    );
-  }
+  workspaceGraph.setHistoryRoot(path.join(dataDirectory, "history"));
+  return workspaceGraph;
 }
 
 /**
@@ -265,32 +241,27 @@ async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDire
   // 画像を置いただけ（本文には足さない）なら、グラフは変えない。
   if (plan.command.commands.length === 0) return { mode: "files", ...base };
 
-  // 書く前の姿をスナップショットに取る（大きな整理も、まるごと前へ戻せるように）。
-  const snapshot = await snapshotBeforeViaApp(ctx, source, dataDirectory);
-  if (snapshot) {
-    const response = await askApp(dataDirectory, {
-      type: "apply",
-      workspacePath: ctx.workspace.path,
-      command: plan.command,
-      source,
-    });
-    if (response)
-      return {
-        mode: "app",
-        ...base,
-        revision: response.result?.revision ?? null,
-        snapshot,
-        undo: "アプリの「元に戻す」（Ctrl+Z）で戻せます",
-      };
-  }
+  const response = await askApp(dataDirectory, {
+    type: "apply",
+    workspacePath: ctx.workspace.path,
+    command: plan.command,
+    source,
+  });
+  if (response)
+    return {
+      mode: "app",
+      ...base,
+      revision: response.result?.revision ?? null,
+      ...(response.result?.recorded ? { recorded: response.result.recorded } : {}),
+      undo: "アプリの「元に戻す」（Ctrl+Z）で戻せます",
+    };
 
-  // アプリは起動していない。アプリと同じ手順で書く（履歴にも残る）。
-  const workspaceGraph = require("../core/workspace-graph");
+  // アプリは起動していない。アプリと同じ手順で書く（履歴にも、変更の記録にも残る）。
+  const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
-  let direct;
+  let result;
   try {
-    direct = await snapshotBeforeDirect(ctx, source);
-    await workspaceGraph.executeWorkspaceGraphCommand(
+    result = await workspaceGraph.executeWorkspaceGraphCommand(
       ctx.workspace.path,
       plan.command,
       ORIGIN,
@@ -300,14 +271,17 @@ async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDire
     await workspaceGraph.whenIdle();
   } catch (error) {
     if (error instanceof WriteError) throw error;
-    throw new WriteError("CONFLICT", `書けませんでした: ${error.message}`);
+    throw new WriteError(
+      ["HISTORY", "GIT_MISSING"].includes(error.code) ? "ERROR" : "CONFLICT",
+      `書けませんでした: ${error.message}`
+    );
   } finally {
     release();
   }
   return {
     mode: "direct",
     ...base,
-    snapshot: direct,
+    ...(result?.commit ? { recorded: result.commit } : {}),
     undo: "次にアプリで開いたとき、「元に戻す」（Ctrl+Z）で戻せます",
   };
 }
@@ -356,33 +330,32 @@ async function changeHistory(
   if (dryRun) return { mode: "dry-run", ...base };
   const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
 
-  const snapshot = await snapshotBeforeViaApp(ctx, source, dataDirectory);
-  if (snapshot) {
-    const response = await askApp(
-      dataDirectory,
-      {
-        type: "history",
-        direction,
-        workspacePath: ctx.workspace.path,
-        expectSeq: next.seq,
-        source,
-      },
-      { refused: "ERROR" }
-    );
-    if (response)
-      return { mode: "app", ...base, revision: response.result?.revision ?? null, snapshot };
-  }
+  const response = await askApp(
+    dataDirectory,
+    {
+      type: "history",
+      direction,
+      workspacePath: ctx.workspace.path,
+      expectSeq: next.seq,
+      source,
+    },
+    { refused: "ERROR" }
+  );
+  if (response)
+    return {
+      mode: "app",
+      ...base,
+      revision: response.result?.revision ?? null,
+      ...(response.result?.recorded ? { recorded: response.result.recorded } : {}),
+    };
 
-  const workspaceGraph = require("../core/workspace-graph");
+  const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
-  let direct;
+  let result;
   try {
-    direct = await snapshotBeforeDirect(ctx, source);
-    await workspaceGraph[direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"](
-      ctx.workspace.path,
-      undefined,
-      { cliOnly: true, expectSeq: next.seq }
-    );
+    result = await workspaceGraph[
+      direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"
+    ](ctx.workspace.path, undefined, { cliOnly: true, expectSeq: next.seq, source });
     await workspaceGraph.whenIdle();
   } catch (error) {
     if (error instanceof WriteError) throw error;
@@ -394,76 +367,88 @@ async function changeHistory(
   } finally {
     release();
   }
-  return { mode: "direct", ...base, snapshot: direct };
+  return { mode: "direct", ...base, ...(result?.commit ? { recorded: result.commit } : {}) };
+}
+
+/** アプリが返した誤りの code を、CLI の誤りにする。 */
+function historyFailure(error) {
+  if (error instanceof WriteError) return error;
+  const code = ["USAGE", "NOT_FOUND", "CONFLICT"].includes(error.code) ? error.code : "ERROR";
+  return new WriteError(code, error.message, error.detail ?? {});
 }
 
 /**
- * スナップショットを手で取る（`tm snapshot create`）。アプリが起動していればアプリに
- * 頼み（書き込みの列に並ぶ）、起動していなければ書き込みの印を取ってから直接取る。
+ * まだ記録していない変更を記録する（`tm git` で読む前）。アプリが起動していればアプリに
+ * 頼み（アプリが持っている画面の操作も記録する）、起動していなければ書き込みの印を取って
+ * 直接記録する。
  * @param {any} ctx
- * @param {{ label?: string, actor?: string, reason?: string, dataDirectory: string }} options
+ * @param {{ dataDirectory: string }} options
  */
-async function takeSnapshot(ctx, { label, actor, reason, dataDirectory }) {
-  const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
+async function syncHistory(ctx, { dataDirectory }) {
   const response = await askApp(
     dataDirectory,
-    { type: "snapshot", kind: "manual", label, workspacePath: ctx.workspace.path, source },
-    { timeout: SNAPSHOT_TIMEOUT_MS }
+    { type: "git", action: "sync", workspacePath: ctx.workspace.path },
+    { timeout: HISTORY_TIMEOUT_MS, refused: "ERROR" }
   );
-  if (response) return { mode: "app", ...response.result };
-  const workspaceGraph = require("../core/workspace-graph");
+  if (response) return { mode: "app" };
+  const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
   try {
-    return {
-      mode: "direct",
-      ...(await workspaceGraph.snapshotWorkspace(ctx.workspace.path, {
-        kind: "manual",
-        label,
-        ...source,
-      })),
-    };
+    await workspaceGraph.historyFor(ctx.workspace.path);
+    await workspaceGraph.whenIdle();
+    return { mode: "direct" };
+  } catch (error) {
+    throw historyFailure(error);
   } finally {
     release();
   }
 }
 
 /**
- * スナップショットの時点へ戻す（`tm snapshot restore`）。戻す前の姿もスナップショットに
- * 取る（`before`。それを restore すれば戻す前に戻る）。元に戻す履歴は消える（戻した
- * ファイルと合わなくなるため）。
+ * 記録の時点へ戻す（restore）・ある記録を取り消す（revert）。どちらもふつうの操作と同じく
+ * 書き込みの列に並び、元に戻す履歴の 1 段になり、変更の記録に 1 件として残る。
  * @param {any} ctx
- * @param {string} id
+ * @param {"restore" | "revert"} kind
+ * @param {{ rev: string, nodes?: string[], dryRun?: boolean }} request
  * @param {{ actor?: string, reason?: string, dataDirectory: string }} options
  */
-async function restoreSnapshot(ctx, id, { actor, reason, dataDirectory }) {
+async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory }) {
   const source = { actor: actor || "CLI", ...(reason ? { reason } : {}) };
   const response = await askApp(
     dataDirectory,
-    { type: "restore", id, workspacePath: ctx.workspace.path, source },
-    { timeout: SNAPSHOT_TIMEOUT_MS }
+    {
+      type: "git",
+      action: kind,
+      workspacePath: ctx.workspace.path,
+      rev: request.rev,
+      nodes: request.nodes ?? [],
+      dryRun: Boolean(request.dryRun),
+      source,
+    },
+    { timeout: HISTORY_TIMEOUT_MS, refused: "ERROR" }
   );
-  if (response)
-    return {
-      mode: "app",
-      restored: id,
-      before: response.result.before,
-      files: response.result.restored,
-      revision: response.result.revision,
-    };
-  const workspaceGraph = require("../core/workspace-graph");
+  if (response) return { mode: request.dryRun ? "dry-run" : "app", ...response.result };
+  const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
   try {
-    const result = await workspaceGraph.restoreWorkspaceSnapshot(ctx.workspace.path, id, source);
+    const method = kind === "revert" ? "revertWorkspaceRevision" : "restoreWorkspaceRevision";
+    const {
+      graph: _graph,
+      delta: _delta,
+      ...result
+    } = await workspaceGraph[method](ctx.workspace.path, request, source);
     await workspaceGraph.whenIdle();
-    return { mode: "direct", restored: id, before: result.before, files: result.restored };
+    return { mode: request.dryRun ? "dry-run" : "direct", ...result };
+  } catch (error) {
+    throw historyFailure(error);
   } finally {
     release();
   }
 }
 
 module.exports = {
-  takeSnapshot,
-  restoreSnapshot,
+  syncHistory,
+  changeRevision,
   changeHistory,
   applyOps,
   WriteError,

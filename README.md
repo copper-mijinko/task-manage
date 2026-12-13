@@ -29,7 +29,7 @@ Node には本文、画像・添付ファイル、タグを保存できます。
 <workspace>/<project>/<node-id>/_index.md ノード（本文 + frontmatter）
 <workspace>/<project>/<node-id>/assets/       本文に貼った画像
 <workspace>/<project>/<node-id>/attachments/  添付ファイル
-<workspace>/.task-manage/                 元に戻す履歴・ごみ箱・グラフビューの座標・スナップショット（アプリの作業用）
+<workspace>/.task-manage/                 元に戻す履歴・ごみ箱・グラフビューの座標（アプリの作業用）
 ```
 
 親子関係（複数の親・親ごとの並び順・アーカイブ）は各ファイルの frontmatter の `parents:` に入っているので、グラフの機能（複数の親、循環、リンク、コピーの 3 モード、Undo/Redo）は従来どおり使えます。編集のたびに書き換わるのは、変えたノードのファイルだけです。

@@ -604,8 +604,12 @@ export const HELP_SECTIONS: HelpSection[] = [
           { how: "tm apply", does: "いくつかの変更をまとめて行う（1 回の「元に戻す」で戻る）" },
           { how: "tm undo／tm redo", does: "CLI で行った変更を戻す・やり直す" },
           {
-            how: "tm snapshot",
-            does: "ワークスペースのファイルの全部を、その時点の姿で取っておく・比べる・まるごと戻す・1 件だけ取り出す。CLI で変える前には自動で取る",
+            how: "tm git tree／log／show／diff",
+            does: "変更の記録（画面・CLI・外の変更を 1 件ずつ記録したもの）を、git と同じ書き方で見る・比べる",
+          },
+          {
+            how: "tm git restore／revert",
+            does: "記録のある時点へ戻す・ある記録の変更だけを取り消す（どちらも「元に戻す」で戻せる。記録は消えない）",
           },
           { how: "tm stats", does: "ワークスペースの形を数える（名前は出さない）" },
         ],

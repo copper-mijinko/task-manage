@@ -44,7 +44,11 @@ function createWorkspaceApplication({
         source ? { delta: result.delta, source: { origin, ...source } } : { delta: result.delta },
         requester
       );
-      return { selectedNodeIds: result.selectedNodeIds, delta: result.delta };
+      return {
+        selectedNodeIds: result.selectedNodeIds,
+        delta: result.delta,
+        ...(result.commit ? { recorded: result.commit } : {}),
+      };
     },
     // `guard` と `source` は CLI から（CLI の操作の段だけを戻す・誰が戻したかを画面に出す）。
     async history({ workspacePath, direction, expectedRevision, requester, guard, source }) {
@@ -53,7 +57,7 @@ function createWorkspaceApplication({
       await prepare(workspacePath);
       const result = await repository[
         direction === "undo" ? "undoWorkspaceGraph" : "redoWorkspaceGraph"
-      ](workspacePath, expectedRevision, ...(guard ? [guard] : []));
+      ](workspacePath, expectedRevision, ...(guard ? [source ? { ...guard, source } : guard] : []));
       if (!result.changed) return { changed: false, delta: null };
       publish(
         workspacePath,
@@ -62,7 +66,12 @@ function createWorkspaceApplication({
           : { delta: result.delta },
         requester
       );
-      return { changed: true, delta: result.delta, ...(result.step ? { step: result.step } : {}) };
+      return {
+        changed: true,
+        delta: result.delta,
+        ...(result.step ? { step: result.step } : {}),
+        ...(result.commit ? { recorded: result.commit } : {}),
+      };
     },
     /** ディスクから読み直す（外で書き換えたファイルを取り込む）。全体を返す。 */
     async reload({ workspacePath, requester }) {
@@ -72,34 +81,38 @@ function createWorkspaceApplication({
       return graph;
     },
     /**
-     * スナップショットを取る（`core/store/snapshot.js`）。書き込みの列に並ぶので、
-     * 書きかけの変更の途中を写さない。
+     * 変更の記録（`core/history/`）を、いまのファイルにそろえる（まだ記録していない画面の
+     * 操作・外の変更を記録する）。CLI の `tm git` が読む前に呼ぶ。
      */
-    async snapshot({ workspacePath, kind = "manual", label, source }) {
+    async syncHistory({ workspacePath }) {
       await prepare(workspacePath);
-      return repository.snapshotWorkspace(workspacePath, {
-        kind,
-        label,
-        actor: source?.actor,
-        reason: source?.reason,
-      });
+      await repository.historyFor(workspacePath);
+      return { synced: true };
     },
     /**
-     * スナップショットの時点へ戻す。戻す前の姿もスナップショットに取る。ファイルが
-     * 入れ替わるので、画面には差分ではなく全体を送る。
+     * 記録の時点へ戻す（restore）・ある記録を取り消す（revert）。ふつうの操作と同じく
+     * 差分を画面へ送り、画面は通知と「元に戻す」を出す。
      */
-    async restore({ workspacePath, id, requester, source }) {
+    async revision({ workspacePath, action, rev, nodes, dryRun, requester, source }) {
+      if (action !== "restore" && action !== "revert") throw new Error("Invalid revision action");
       await prepare(workspacePath);
-      const result = await repository.restoreWorkspaceSnapshot(workspacePath, id, source ?? {});
-      publish(
-        workspacePath,
-        {
-          graph: result.graph,
-          source: { origin: "cli", ...(source ?? {}), restore: { id, before: result.before.id } },
-        },
-        requester
-      );
-      return result;
+      const method = action === "revert" ? "revertWorkspaceRevision" : "restoreWorkspaceRevision";
+      const result = await repository[method](workspacePath, { rev, nodes, dryRun }, source ?? {});
+      if (result.changed && result.delta)
+        publish(
+          workspacePath,
+          {
+            delta: result.delta,
+            source: {
+              origin: "cli",
+              ...(source ?? {}),
+              [action]: { commit: result.commit, count: result.changes.length },
+            },
+          },
+          requester
+        );
+      const { graph: _graph, delta, ...rest } = result;
+      return { ...rest, revision: delta?.revision ?? null };
     },
     /** ノードの本文（読み込みでは本文を読まないので、詳細を開くときに読む）。 */
     async readBody({ workspacePath, nodeId }) {

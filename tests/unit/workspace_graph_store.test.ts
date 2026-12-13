@@ -656,26 +656,34 @@ describe("changes from the CLI", () => {
     expect(get(notice)?.actionLabel).toBeUndefined();
   });
 
-  it("replaces the graph and drops read bodies when the CLI restores a snapshot", async () => {
+  it("announces a restore or revert from the CLI and offers undo like any CLI change", async () => {
     mocks.readGraph.mockResolvedValue(graph("cli5", 1));
     await workspace_graph_store.load("cli5");
-    node_bodies.set({ a: "古い本文" });
-    const restored = { ...graph("cli5", 5) };
+    const delta = { baseRevision: 1, revision: 2, nodes: {}, fields: {} };
     mocks.graphUpdated?.({
       workspacePath: "cli5",
-      graph: restored,
+      delta,
       source: {
         origin: "cli",
         actor: "Claude",
-        restore: { id: "20261212T031500000Z", before: "20261212T040000000Z" },
+        reason: "整理をやり直す",
+        restore: { commit: "0123456789abcdef0123456789abcdef01234567", count: 3 },
       },
     });
-    expect(get(workspace_graph)?.revision).toBe(5);
-    expect(get(node_bodies)).toEqual({});
-    const message = get(notice)?.message ?? "";
-    expect(message).toMatch(/^Claude がワークスペースを .+ の姿に戻しました。/);
-    expect(message).toContain("戻す前の姿もスナップショットに取ってあります");
-    expect(get(notice)?.actionLabel).toBeUndefined();
+    expect(get(notice)?.message).toBe(
+      "Claude が 3 件を記録 0123456 の時点に戻しました（整理をやり直す）"
+    );
+    expect(get(notice)?.actionLabel).toBe("元に戻す");
+    mocks.graphUpdated?.({
+      workspacePath: "cli5",
+      delta: { ...delta, baseRevision: 2, revision: 3 },
+      source: {
+        origin: "cli",
+        actor: "Claude",
+        revert: { commit: "fedcba9876543210fedcba9876543210fedcba98", count: 1 },
+      },
+    });
+    expect(get(notice)?.message).toBe("Claude が記録 fedcba9 の変更を取り消しました（1 件）");
   });
 
   it("does not announce ordinary updates from other windows", async () => {
