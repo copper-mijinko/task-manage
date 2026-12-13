@@ -11,6 +11,7 @@ const crypto = require("crypto");
 const { executeGraphCommand } = require("../workspace-graph-engine");
 const { QueryError, resolveRef, namePath, childrenOf } = require("../query");
 const { localDate } = require("../time");
+const restructure = require("./restructure");
 
 const ORIGIN = "cli";
 const STATUS = {
@@ -51,6 +52,10 @@ const OPS = [
   "archive",
   "restore",
   "attach",
+  "rename",
+  "merge",
+  "split",
+  "move-attachment",
 ];
 
 /** 状態の名前を正式な値にする。`none`・`なし` は `null`（状態を外す）。 */
@@ -407,6 +412,14 @@ function commandsOf(op, current, ref, aliases, newId, bodies) {
       result.files = files.map((file) => file.relativePath);
       break;
     }
+    case "rename":
+      return restructure.rename(op, current, ref, bodies);
+    case "merge":
+      return restructure.merge(op, current, ref, bodies, newId);
+    case "split":
+      return restructure.split(op, current, ref, bodies, newId, { onlyParent, reorderCommands });
+    case "move-attachment":
+      return restructure.moveAttachment(op, current, ref, newId);
     default:
       throw new QueryError("USAGE", `知らない操作です: ${op.op}（${OPS.join("・")}）`);
   }
@@ -446,8 +459,12 @@ function planOps(graph, ops, { newId = () => crypto.randomUUID(), bodies } = {})
         }
         return resolveRef(current, text);
       };
-      const { step, result, place } = commandsOf(op, current, ref, aliases, newId, bodies);
-      for (const command of step) current = executeGraphCommand(current, command, ORIGIN).graph;
+      const planned = commandsOf(op, current, ref, aliases, newId, bodies);
+      const { step, result, place } = planned;
+      // 組み替えの操作は、当てたあとのグラフも返す（同じコマンドを当て直さない）。
+      if (planned.graph) current = planned.graph;
+      else
+        for (const command of step) current = executeGraphCommand(current, command, ORIGIN).graph;
       commands.push(...step);
       if (place?.position) {
         const reorder = reorderCommands(current, place.parentId, result.id, place.position);

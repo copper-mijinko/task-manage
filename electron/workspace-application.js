@@ -39,9 +39,11 @@ function createWorkspaceApplication({
         expectedRevision,
         source
       );
+      // 置いたファイルの一覧（files）は記録のためだけ。画面には送らない。
+      const { files: _files, ...shown } = source ?? {};
       publish(
         workspacePath,
-        source ? { delta: result.delta, source: { origin, ...source } } : { delta: result.delta },
+        source ? { delta: result.delta, source: { origin, ...shown } } : { delta: result.delta },
         requester
       );
       return {

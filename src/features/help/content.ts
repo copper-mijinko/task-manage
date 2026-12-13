@@ -662,6 +662,12 @@ export const HELP_SECTIONS: HelpSection[] = [
             how: "tm add／tm move／tm link／tm tag／tm done",
             does: "足す・移す・親を足す・タグ・完了",
           },
+          {
+            how: "tm rename／tm merge／tm split",
+            does: "名前を変える（リンクも直す）・重複を 1 つに統合する（元の本文・タグ・添付・子を寄せ、元へのリンクを付け替えて元を消す。移らなかった値は本文に 1 行で残る）・本文を見出しで分ける",
+          },
+          { how: "tm move-attachment", does: "添付を別のノードへ移す" },
+          { how: "tm links", does: "本文のリンクの行き先・リンク元・行き先の無いリンクを見る" },
           { how: "tm apply", does: "いくつかの変更をまとめて行う（1 回の「元に戻す」で戻る）" },
           { how: "tm undo／tm redo", does: "CLI で行った変更を戻す・やり直す" },
           {

@@ -186,7 +186,9 @@ const overdue = (pending, at) =>
  *
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
- * @param {{ author?: Author, cut?: boolean, subject?: string }} [options]
+ * @param {{ author?: Author, cut?: boolean, subject?: string, staged?: string[] }} [options]
+ *   staged: これから書く変更のために CLI が先に置いたファイル（作業ツリーからの相対）。
+ *   それだけが増えているなら外の変更にしない
  * @returns {Promise<{ hash: string, short: string } | null>} 最後に足した記録
  */
 async function sync(key, state, options = {}) {
@@ -209,7 +211,15 @@ async function sync(key, state, options = {}) {
   const current = await repo.snapshotTree(target);
   const head = /** @type {string} */ (await repo.headCommit(target));
   const expected = pending ? pending.tree : await repo.treeOf(target, head);
-  if (current !== expected) {
+  // CLI がこの変更のために先に置いたファイル（統合の画像のコピーなど）だけが増えているなら、
+  // 外の変更にせず、これから書く変更に含める（書いたあとの姿に入る）。
+  const onlyStaged =
+    current !== expected &&
+    options.staged?.length &&
+    (await repo.changedFiles(target, expected, current)).every(
+      ([status, file]) => status === "A" && options.staged.includes(file)
+    );
+  if (current !== expected && !onlyStaged) {
     if (pending) last = (await commitWaiting(key, state, target)) ?? last;
     pending = null;
     const external = await repo.commitTree(target, current, {

@@ -1203,6 +1203,19 @@ describe("アプリと CLI の通り道", () => {
       assertCliCommand(batch([{ type: "create-node" }, { type: "move" }]))
     ).not.toThrow();
     expect(() => assertCliCommand(batch([{ type: "delete-node" }]))).toThrow();
+    // 消せるのは統合の元だけ（行き先の本文を同じまとまりで書き換えていること）。
+    const merged = { type: "delete-node", nodeId: "b", mergedInto: "a" };
+    const body = { type: "update-node", nodeId: "a", changes: { body: "…" } };
+    expect(() => assertCliCommand(batch([merged, body]))).not.toThrow();
+    expect(() => assertCliCommand(batch([merged]))).toThrow();
+    expect(() =>
+      assertCliCommand(
+        batch([
+          { ...merged, mergedInto: "b" },
+          { ...body, nodeId: "b" },
+        ])
+      )
+    ).toThrow();
     expect(() => assertCliCommand(batch([{ type: "copy" }]))).toThrow();
     expect(() => assertCliCommand(batch([]))).toThrow();
     expect(() => assertCliCommand({ type: "update-node" })).toThrow();
