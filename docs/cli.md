@@ -319,7 +319,7 @@ CLI からは循環を作れません（アプリのツリー・グラフのビ�
 - trailer `Plan: <id>` を付けます。
 - 計画ファイル全体と検査の結果は、その記録に添えます。git の notes（`refs/notes/tm-plans`）に置き、記録と同じく消しません。
 
-`tm git show <時点>` で本文が、`tm plan show <時点>` で計画全体が読めます。仕組みは [history.md](history.md) § 3 です。
+`tm git show <時点>` で本文が、`tm plan show <時点>` で計画全体が読めます。画面の「変更の履歴」でも、その記録の下に意図が出て、捨てたもの（確認で挙がった要点には印）と変わった所を開けます（[history.md](history.md) § 9.2a）。仕組みは [history.md](history.md) § 3 です。
 
 ## 4. 書いた内容の行き先
 
@@ -386,6 +386,7 @@ tm log --pretty
 - A. 新しく足す: `tm tree --depth 2`（置き場所）・`tm find <語> --match name`（既にないか）・`tm tags`（タグの表記）→ `add`（`as` と `$別名` で親子を一度に）
 - B. Inbox を整理する: `tm children inbox --body --body-max 400`（本文つきで 1 回で読む）・`tm tree --depth 2`・`tm tags` → `move`・`link`・`tag`・`set`・`done`・`archive`
 - C. 全体を整理する: `tm tree --depth all --with tags,due,parents,body --body-max 200`（全体を 1 回で読む。大きいときはノードか深さで分ける）・`tm find`（期限切れなど条件で拾う）・`tm links --broken`（行き先の無いリンク）→ `move`・`link`・`unlink`・`order`・`set`・`tag`・`archive`・`restore`。重複は `merge`、大きすぎる本文は `split`、名前を変えるときは `rename`（リンクも直す）
+- 散らかったワークスペースの片付けは、`tm help` の「片付け」の手順で行う（何を探す・どうする・何をしない）。
 - 情報が減りうる整理（統合・分割・本文の書き換え）は計画で行う（§ 3.5）。手順と役割（計画を書く AI・意味を確かめる別の AI・了承する人）は `tm help` の「計画」に書いている。人には計画の全件ではなく、`check` の `explain`（捨てるもの → 食い違い → 書き換え）を意図と一緒に見せる
 
 Windows の PowerShell では `<` で標準入力へ渡せず、パイプでは日本語が化けることがあります。操作の列はファイルで渡します。

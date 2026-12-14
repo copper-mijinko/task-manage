@@ -549,6 +549,15 @@ function checkPlan(input) {
           : { point: item.point }),
       why: item.why,
     })),
+    /** 意味の確認で挙がったこと（すべて。捨てると書いたものは why 付き）。 */
+    issues: issues.map(({ from, name, type, text, note, dropped }) => ({
+      from,
+      name,
+      type,
+      text,
+      ...(note ? { note } : {}),
+      ...(dropped ? { why: dropped } : {}),
+    })),
     conflicts: issues
       .filter((issue) => issue.type === "conflict")
       .map(({ from, name, text, note, dropped }) => ({

@@ -40,6 +40,7 @@ const { extensionFromMimeType, safeFileName, uniqueFileName } = require("./store
 const recorder = require("./history/recorder");
 const historyRepo = require("./history/repo");
 const historyFeed = require("./history/feed");
+const { planSummary } = require("./plan/summary");
 
 const queues = new Map();
 /** 読み込み済みのワークスペース（プロセスの間は持ち続ける）。 */
@@ -1298,6 +1299,7 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
       ...(commit.restoreOf ? { restoreOf: commit.restoreOf } : {}),
       ...(commit.revertOf ? { revertOf: commit.revertOf } : {}),
       ...(commit.scope ? { scope: { id: commit.scope, name: nameNow(commit.scope) } } : {}),
+      ...(commit.plan ? { plan: await planOf(target, commit, nameNow) } : {}),
       changes: described.nodes.slice(0, HISTORY_CHANGES_LIMIT),
       total: described.nodes.length,
     });
@@ -1307,6 +1309,20 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
     more,
     ...(commits.length ? { cursor: commits[Math.min(commits.length, limit) - 1].hash } : {}),
   };
+}
+
+/**
+ * 計画の実行の記録に添えた計画を、画面で読む形にする。計画が読めなければ、記録の本文
+ * （意図・捨てたもの・確認の要約）だけを返す。
+ */
+async function planOf(target, commit, nameNow) {
+  try {
+    const note = await historyRepo.readNote(target, commit.hash);
+    if (note) return { ...planSummary(JSON.parse(note), nameNow), id: commit.plan };
+  } catch {
+    // 読めない計画は、本文で代える。
+  }
+  return { id: commit.plan, missing: true, text: commit.body ?? "" };
 }
 
 /**

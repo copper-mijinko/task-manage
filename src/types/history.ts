@@ -31,6 +31,47 @@ export interface HistoryChange {
   files: number;
 }
 
+/** 計画のノード（いまも有れば exists。押して開ける）。 */
+export interface HistoryPlanNode {
+  id: string;
+  name: string;
+  exists: boolean;
+}
+
+/**
+ * AI の整理（`tm plan apply`）の 1 回。記録に添えた計画から作る（`core/plan/summary.js`）。
+ * 計画が読めなければ missing と、記録の本文（text）だけ。
+ */
+export type HistoryPlan =
+  | { id: string; missing: true; text: string }
+  | {
+      id: string;
+      missing?: undefined;
+      reason: string;
+      counts: { changed: number; added: number; removed: number; rewritten: number };
+      /** 意図ごとのまとまり。 */
+      groups: { intent: string; ops: number; nodes: HistoryPlanNode[] }[];
+      /** 捨てたもの（what が null ならノードごと）。flagged: 意味の確認で挙がった要点。 */
+      drops: {
+        node: HistoryPlanNode;
+        what: string | null;
+        why: string;
+        flagged?: { type: string; note?: string };
+      }[];
+      /** 意味の確認で挙がったことの数（捨てたものに印を付けたものも含む）。 */
+      issues: number;
+      /** 意味の確認で挙がり、捨てたものに入らなかったこと。 */
+      flagged: {
+        node: HistoryPlanNode;
+        type: string;
+        text: string;
+        note?: string;
+        why?: string;
+      }[];
+      review: { status: string; by: string | null; points: number };
+      warnings: string[];
+    };
+
 export interface HistoryEntry {
   /** まだ記録していない変更（記録を待っている変更）。 */
   pending?: boolean;
@@ -48,6 +89,8 @@ export interface HistoryEntry {
   restoreOf?: string;
   revertOf?: string;
   scope?: HistoryNodeRef;
+  /** AI の整理（計画）の実行なら、その計画。 */
+  plan?: HistoryPlan;
   changes: HistoryChange[];
   total: number;
 }
