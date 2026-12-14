@@ -87,9 +87,14 @@ function createWorkspaceApplication({
      * 記録する）。CLI の `tm git` が読む前に呼ぶ。`cut` のとき、記録を待っている変更も
      * いま記録する（tag・tm git commit。`subject` でその見出し）。
      */
-    async syncHistory({ workspacePath, cut = false, subject }) {
+    async syncHistory({ workspacePath, cut = false, subject, body, plan }) {
       await prepare(workspacePath);
-      const { recorded } = await repository.historyFor(workspacePath, { cut, subject });
+      const { recorded } = await repository.historyFor(workspacePath, {
+        cut,
+        subject,
+        body,
+        plan,
+      });
       return { synced: true, ...(recorded ? { recorded } : {}) };
     },
     /**

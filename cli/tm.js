@@ -21,6 +21,7 @@ const { createGitCommand, splitGlobalOptions, GitCliError, historyRootOf } = req
 const { openRepo } = require("../core/history/repo");
 const { cp932Available, decodeInput, encodeOutput, resolveEncoding } = require("./encoding");
 const { readRecentSteps } = require("../core/store/history");
+const { planCommand } = require("./plan");
 
 const EXIT = { OK: 0, ERROR: 1, USAGE: 2, NOT_FOUND: 3, AMBIGUOUS: 4, CONFLICT: 5 };
 
@@ -66,6 +67,8 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
      → move・link・unlink・order・set・tag・archive・restore
        重複は merge（1 つにまとめ、元は消える）、大きすぎる本文は split（見出しで分ける）、
        名前を変えるときは rename（リンクも直す）
+     統合・分割・本文の書き換えのように情報が減りうる整理は、apply ではなく計画で行う
+     （下の「計画」。欠落を機械と別の AI で確かめてから、1 回で書く）
      tm git commit -m "全体を整理"          終わったら、作業を 1 件の記録にする（区切り）
   添付（attach）は、利用者がファイルの添付や画像の貼り付けを明示的に頼んだときだけ使う。
   ファイルの中身を本文に書き写したほうがよいときも、勝手に添付しない。
@@ -168,6 +171,39 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
   完全な削除・複製は CLI ではできない（人がアプリで行う。merge で統合した元だけは消える）
   書く操作（undo・redo も）は、変更の記録（tm git）に残る。同じ --actor の続きの操作は
   1 件にまとまり、切れ目（書く人が変わる・5 分止まる・30 分たつ・tm git commit）で記録される
+
+■ 計画（tm plan。情報が減りうる整理は、これで行う）
+  役割: 計画を書く AI（あなた）／意味を確かめる別の AI（別の会話・できれば別のモデル）／
+        了承する人。人には計画の全件ではなく、説明（捨てるもの・食い違い・書き換え）を見せる
+  1. tm plan init plan.json     雛形を作る（base にいまの時点が入る。これより後に人が変えた
+                                ノードに計画が触れると止まる）
+  2. plan.json を書く:
+     { "version":1, "id":…, "base":…, "actor":"Claude", "reason":"この整理を一言で",
+       "groups":[ { "intent":"このまとまりで何をしたいか（人が読む）",
+                    "ops":[ apply と同じ操作 ],
+                    "map":[ {"from":<元>, "to":[<行き先>…]} ],
+                    "drop":[ {"from":<元>, "fact"|"point":"…" か "all":true, "why":"なぜ捨ててよいか"} ] } ] }
+     - 意図ごとにまとまりを分ける。$別名 はまとまりをまたいで使える。全部を順に当てて 1 回で書く
+     - map: 元の情報をほかのノードへ移したとき、その行き先。merge・split・move-attachment の
+       行き先と、自分の本文に残した分は書かなくてよい（tm が埋める）
+     - drop: 捨てると決めたもの。理由（why）は必須。人がいちばん先に読む
+  3. tm plan check plan.json    書かずに当ててみて確かめる（--pretty で人が読む形）。断る理由:
+     STALE（base のあとに人が変えた）・UNMAPPED（消えるのに行き先が無い）・
+     LOST（URL・数値・日付・コード・タグ・添付・リンク・置き場所が、行き先にも drop にも無い）・
+     NEEDS_REVIEW（本文を書き換えた元がある。意味の確認が要る）・SEMANTIC（確認で挙がった問題）
+     各問題の fix に直し方、next に次にすることが書いてある。直すのは計画ファイル
+  4. 本文を書き換えた元があれば（NEEDS_REVIEW）、意味の確認:
+     tm plan review plan.json --prompt   の出力を、そのまま別の会話の AI に渡す（意図は渡さない）
+     返った JSON を answer.json に保存し、tm plan review plan.json --answer answer.json
+     （引用が後の本文に無いなど答えの誤りは断る。確認した AI に返して答え直してもらう）。
+     確認で挙がった問題（意味が変わった・無くなった・食い違い・指す先が切れた）は、本文を
+     直す（確認をやり直す）か、捨ててよいものを drop に {"from","point","why"} で書く
+  5. check が通ったら、人に説明する（explain の drops → conflicts → rewritten → carried の順。
+     groups の intent と一緒に）。了承を得てから:
+  6. tm plan apply plan.json    check をもう一度通してから 1 回の操作で書く（1 回の「元に戻す」）。
+     記録の見出しは「計画: <reason>」、本文に意図・捨てたもの・確認した AI、計画ファイル全体を
+     記録に添える。tm plan show <時点> で読める
+  小さな変更（数件の move・tag・add など、情報が減らないもの）は apply のままでよい
 
 ■ 変更の記録（tm git。git と同じ書き方。くわしくは tm git help）
   ワークスペースの変更は、画面の操作も CLI の操作も外での変更も、内部の git リポジトリに
@@ -309,6 +345,7 @@ const COMMAND_FLAGS = {
   merge: ["keep-places"],
   "move-attachment": ["all"],
   links: ["broken"],
+  plan: ["prompt"],
 };
 const list = (value) =>
   value === undefined
@@ -945,6 +982,10 @@ const commands = {
     return write(ctx, options, [op]);
   },
 
+  plan(args, options, ctx) {
+    return planCommand(args, options, ctx);
+  },
+
   apply(args, options, ctx) {
     const source = required(args, "操作の列（ファイル・- で標準入力・JSON そのもの）");
     let data;
@@ -1161,6 +1202,10 @@ async function run(argv, io = {}) {
       stderr(
         format === "pretty" ? `注意: ${message}\n` : `${JSON.stringify({ warning: message })}\n`
       );
+    if (ctx.raw) {
+      stdout(`${String(result)}\n`);
+      return ctx.exitCode ?? EXIT.OK;
+    }
     if (format === "ndjson")
       stdout(
         []
@@ -1170,7 +1215,7 @@ async function run(argv, io = {}) {
       );
     else if (format === "pretty") stdout(`${pretty(result)}\n`);
     else stdout(`${JSON.stringify(result, null, 2)}\n`);
-    return EXIT.OK;
+    return ctx.exitCode ?? EXIT.OK;
   } catch (error) {
     const code =
       error instanceof CliError || error instanceof WriteError || error instanceof GitCliError

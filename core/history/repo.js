@@ -159,7 +159,7 @@ async function snapshotTree(repo) {
  * tree を 1 件の記録にする。前の記録と同じ tree なら記録せず null。
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {string} tree
- * @param {{ origin: string, actor?: string, reason?: string, subject?: string,
+ * @param {{ origin: string, actor?: string, reason?: string, subject?: string, body?: string,
  *   trailers?: Record<string, string | number | undefined>, at?: string }} meta
  *   at: 変更の日時（まとめた記録は最後の変更の日時。無ければいま）
  */
@@ -176,7 +176,17 @@ async function commitTree(repo, tree, meta) {
   const lines = Object.entries(trailers)
     .filter(([, value]) => value !== undefined && value !== "")
     .map(([key, value]) => `${key}: ${clean(value, 300)}`);
-  const message = `${subject}\n\n${lines.join("\n")}\n`;
+  // 本文（計画の意図・捨てたものなど）。見出しと trailer のあいだの段落。
+  const body = String(meta.body ?? "")
+    .replaceAll("\0", "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd().slice(0, 300))
+    .filter((line) => !/^[A-Za-z-]+:\s/.test(line))
+    .slice(0, 200)
+    .join("\n")
+    .trim();
+  const message = `${subject}\n\n${body ? `${body}\n\n` : ""}${lines.join("\n")}\n`;
   const author = clean(meta.actor || DEFAULT_AUTHOR[origin], 80) || "task-manage";
   const date = meta.at && !Number.isNaN(Date.parse(meta.at)) ? meta.at : undefined;
   const { stdout } = await runGit(
@@ -205,6 +215,42 @@ async function commitTree(repo, tree, meta) {
  */
 async function commitAll(repo, meta) {
   return commitTree(repo, await snapshotTree(repo), meta);
+}
+
+// ── 記録に添えるもの（計画） ───────────────────────────────────────────────
+
+const NOTES_REF = "refs/notes/tm-plans";
+
+/**
+ * 記録に、計画ファイル（と検査の結果・意味の確認の答え）を添える。記録の本体（ツリー）は
+ * 変えない。git の notes（`refs/notes/tm-plans`）に置き、記録と同じく消さない。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {string} commit
+ * @param {string} text
+ */
+async function addNote(repo, commit, text) {
+  await runGit(repo, ["notes", `--ref=${NOTES_REF}`, "add", "-f", "-F", "-", commit], {
+    input: text,
+    env: {
+      GIT_AUTHOR_NAME: "task-manage",
+      GIT_AUTHOR_EMAIL: "task-manage@localhost",
+      GIT_COMMITTER_NAME: "task-manage",
+      GIT_COMMITTER_EMAIL: "task-manage@localhost",
+    },
+  });
+}
+
+/**
+ * 記録に添えた計画。無ければ null。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {string} commit
+ * @returns {Promise<string | null>}
+ */
+async function readNote(repo, commit) {
+  const { stdout, exitCode } = await runGit(repo, ["notes", `--ref=${NOTES_REF}`, "show", commit], {
+    allowExit: [1, 128],
+  });
+  return exitCode === 0 ? stdout : null;
 }
 
 // ── 記録を待っている変更 ────────────────────────────────────────────────
@@ -324,6 +370,17 @@ function parseTrailers(text) {
   return result;
 }
 
+/** 記録の本文（見出しのあと、trailer の段落を除く）。計画の意図など。 */
+function bodyOf(text) {
+  const paragraphs = String(text ?? "")
+    .trim()
+    .split(/\n\s*\n/);
+  const last = paragraphs.at(-1) ?? "";
+  if (last && last.split("\n").every((line) => /^[A-Za-z-]+:\s/.test(line.trim())))
+    paragraphs.pop();
+  return paragraphs.join("\n\n").trim();
+}
+
 /**
  * 記録の一覧（新しい順）。
  * @param {{ gitDir: string, workTree?: string }} repo
@@ -337,7 +394,9 @@ function parseTrailers(text) {
 async function log(repo, options = {}) {
   const head = await headCommit(repo);
   if (!head) return [];
-  const format = ["%H", "%h", "%aI", "%an", "%s", "%(trailers:only,unfold)", "%D"].join("%x1f");
+  const format = ["%H", "%h", "%aI", "%an", "%s", "%(trailers:only,unfold)", "%D", "%b"].join(
+    "%x1f"
+  );
   const args = ["log", `--format=%x1e${format}%x1f`, "--name-only", "--no-renames", "-z"];
   if (options.limit && !options.touches) args.push(`--max-count=${options.limit}`);
   if (options.since) args.push(`--since=${options.since}`);
@@ -355,8 +414,8 @@ async function log(repo, options = {}) {
     .filter((chunk) => chunk.trim())
     .map((chunk) => {
       const parts = chunk.split("\x1f");
-      const [hash, short, at, author, subject, trailerText, decorations] = parts;
-      const names = (parts.slice(7).join("\x1f") ?? "")
+      const [hash, short, at, author, subject, trailerText, decorations, bodyText] = parts;
+      const names = (parts.slice(8).join("\x1f") ?? "")
         .split(/[\0\n]/)
         .map((name) => name.trim())
         .filter(Boolean);
@@ -376,6 +435,7 @@ async function log(repo, options = {}) {
         origin: trailers.Origin ?? null,
         actor: trailers.Actor ?? null,
         message: subject,
+        ...(bodyOf(bodyText) ? { body: bodyOf(bodyText) } : {}),
         tags,
         nodes: nodeFiles.size,
         files: names.length,
@@ -385,6 +445,7 @@ async function log(repo, options = {}) {
         ...(trailers["Restore-Source"] ? { restoreOf: trailers["Restore-Source"] } : {}),
         ...(trailers["Revert-Of"] ? { revertOf: trailers["Revert-Of"] } : {}),
         ...(trailers.Scope ? { scope: trailers.Scope } : {}),
+        ...(trailers.Plan ? { plan: trailers.Plan } : {}),
       };
     });
   const result = [];
@@ -952,6 +1013,8 @@ module.exports = {
   snapshotTree,
   commitTree,
   commitAll,
+  addNote,
+  readNote,
   readPending,
   writePending,
   hasObject,

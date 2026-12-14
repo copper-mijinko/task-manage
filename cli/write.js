@@ -415,29 +415,68 @@ async function bodiesFor(ctx, ops) {
 }
 
 /**
+ * 操作の列の前処理（attach・merge・move-attachment のファイルを置く。--dry-run では名前だけ）。
+ * @param {any} ctx
+ * @param {any[]} ops
+ * @param {boolean} dryRun
+ * @param {string[]} placed
+ * @returns {Promise<any[]>}
+ */
+async function prepareOps(ctx, ops, dryRun, placed) {
+  const prepared = [];
+  const staging = stagingState();
+  for (const [index, op] of ops.entries()) {
+    if (op?.op === "attach") prepared.push(await stageFiles(ctx, op, index, dryRun, placed));
+    else if (op?.op === "merge" || op?.op === "move-attachment") {
+      try {
+        prepared.push(
+          op.op === "merge"
+            ? await stageMerge(ctx, op, dryRun, placed, staging)
+            : await stageMoveAttachment(ctx, op, dryRun, placed, staging)
+        );
+      } catch (error) {
+        throw opError(error, index, op);
+      }
+    } else prepared.push(op);
+  }
+  return prepared;
+}
+
+/** ワークスペースのすべての本文（リッチテキストを除く）。読み込みで読んでいないものを読む。 */
+async function allBodies(ctx) {
+  /** @type {Record<string, string>} */
+  const bodies = {};
+  for (const node of Object.values(ctx.graph.nodes))
+    if (node.bodyLoaded === false && node.format !== "quill")
+      bodies[node.id] = await ctx.bodyOf(node.id);
+  return bodies;
+}
+
+/**
+ * 書かずに当ててみる（tm plan check）。前後のグラフと、読んだ本文を返す。
+ * @param {any} ctx
+ * @param {any[]} ops
+ * @returns {Promise<{ planned: { graph: any, results: any[] }, bodies: Record<string, string> }>}
+ */
+async function simulateOps(ctx, ops) {
+  const prepared = await prepareOps(ctx, ops, true, []);
+  const bodies = await allBodies(ctx);
+  try {
+    const planned = planOps(ctx.graph, prepared, { bodies });
+    return { planned, bodies };
+  } catch (error) {
+    throw new WriteError(error.code ?? "ERROR", error.message, error.detail);
+  }
+}
+
+/**
  * @param {any} ctx
  * @param {any[]} ops
  * @param {{ dryRun?: boolean, actor?: string, reason?: string, dataDirectory: string }} options
  * @param {string[]} placed
  */
 async function applyPrepared(ctx, ops, { dryRun = false, actor, reason, dataDirectory }, placed) {
-  const prepared = [];
-  const staging = stagingState();
-  if (Array.isArray(ops))
-    for (const [index, op] of ops.entries()) {
-      if (op?.op === "attach") prepared.push(await stageFiles(ctx, op, index, dryRun, placed));
-      else if (op?.op === "merge" || op?.op === "move-attachment") {
-        try {
-          prepared.push(
-            op.op === "merge"
-              ? await stageMerge(ctx, op, dryRun, placed, staging)
-              : await stageMoveAttachment(ctx, op, dryRun, placed, staging)
-          );
-        } catch (error) {
-          throw opError(error, index, op);
-        }
-      } else prepared.push(op);
-    }
+  const prepared = Array.isArray(ops) ? await prepareOps(ctx, ops, dryRun, placed) : [];
   let plan;
   try {
     plan = planOps(ctx.graph, Array.isArray(ops) ? prepared : ops, {
@@ -599,10 +638,11 @@ function historyFailure(error) {
  * `cut` のとき、記録を待っている変更もいま記録する（tag・tm git commit。`subject` で見出し）。
  * アプリが起動していればアプリに頼み、起動していなければ書き込みの印を取って直接行う。
  * @param {any} ctx
- * @param {{ dataDirectory: string, cut?: boolean, subject?: string }} options
+ * @param {{ dataDirectory: string, cut?: boolean, subject?: string, body?: string, plan?: string }} options
+ *   body・plan: 記録の本文と計画の id（tm plan apply）
  * @returns {Promise<{ mode: string, recorded?: { hash: string, short: string } }>}
  */
-async function syncHistory(ctx, { dataDirectory, cut = false, subject }) {
+async function syncHistory(ctx, { dataDirectory, cut = false, subject, body, plan }) {
   const response = await askApp(
     dataDirectory,
     {
@@ -611,6 +651,8 @@ async function syncHistory(ctx, { dataDirectory, cut = false, subject }) {
       workspacePath: ctx.workspace.path,
       ...(cut ? { cut: true } : {}),
       ...(subject ? { subject } : {}),
+      ...(body ? { body } : {}),
+      ...(plan ? { plan } : {}),
     },
     { timeout: HISTORY_TIMEOUT_MS, refused: "ERROR" }
   );
@@ -622,7 +664,12 @@ async function syncHistory(ctx, { dataDirectory, cut = false, subject }) {
   const workspaceGraph = directGraph(dataDirectory);
   const release = acquireLock(ctx.workspace.path);
   try {
-    const { recorded } = await workspaceGraph.historyFor(ctx.workspace.path, { cut, subject });
+    const { recorded } = await workspaceGraph.historyFor(ctx.workspace.path, {
+      cut,
+      subject,
+      body,
+      plan,
+    });
     await workspaceGraph.whenIdle();
     return { mode: "direct", ...(recorded ? { recorded } : {}) };
   } catch (error) {
@@ -682,6 +729,7 @@ async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory
 
 module.exports = {
   syncHistory,
+  simulateOps,
   changeRevision,
   changeHistory,
   applyOps,

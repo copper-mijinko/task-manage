@@ -151,7 +151,8 @@ function trailersOf(pending) {
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
  * @param {{ gitDir: string, workTree: string }} target
- * @param {{ subject?: string }} [options] subject: 見出しを決める（tm git commit -m）
+ * @param {{ subject?: string, body?: string, trailers?: Record<string, string> }} [options]
+ *   subject: 見出しを決める（tm git commit -m）。body・trailers: 記録に足す（計画の意図など）
  */
 async function commitWaiting(key, state, target, options = {}) {
   const pending = await repo.readPending(target);
@@ -163,8 +164,9 @@ async function commitWaiting(key, state, target, options = {}) {
     origin: pending.origin,
     actor: pending.actor,
     subject: options.subject || subjectOf(pending),
+    ...(options.body ? { body: options.body } : {}),
     at: pending.last,
-    trailers: trailersOf(pending),
+    trailers: { ...trailersOf(pending), ...(options.trailers ?? {}) },
   });
   await repo.writePending(target, null);
   recordingOf(key).waiting = false;
@@ -186,7 +188,8 @@ const overdue = (pending, at) =>
  *
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
- * @param {{ author?: Author, cut?: boolean, subject?: string, staged?: string[] }} [options]
+ * @param {{ author?: Author, cut?: boolean, subject?: string, body?: string,
+ *   trailers?: Record<string, string>, staged?: string[] }} [options]
  *   staged: これから書く変更のために CLI が先に置いたファイル（作業ツリーからの相対）。
  *   それだけが増えているなら外の変更にしない
  * @returns {Promise<{ hash: string, short: string } | null>} 最後に足した記録
@@ -233,7 +236,12 @@ async function sync(key, state, options = {}) {
     }
   }
   if (pending && (options.cut || (options.author && !sameAuthor(pending, options.author)))) {
-    last = (await commitWaiting(key, state, target, { subject: options.subject })) ?? last;
+    last =
+      (await commitWaiting(key, state, target, {
+        subject: options.subject,
+        body: options.body,
+        trailers: options.trailers,
+      })) ?? last;
     pending = null;
   }
   entry.waiting = Boolean(pending);

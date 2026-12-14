@@ -122,7 +122,11 @@ Undo-Seq: 3-14                   元に戻す履歴（.task-manage/history）の
 Restore-Source: <hash>           戻した記録: どの時点へ戻したか
 Revert-Of: <hash>                取り消した記録: どの記録を取り消したか
 Scope: <ノードの id>             配下に絞って戻した・取り消した記録: そのノード
+Plan: <計画の id>                tm plan apply の記録: その計画
 ```
+
+- `tm plan apply` の記録は、見出しが「計画: <reason>」で、見出しと trailer のあいだに本文（意図ごとの操作の数・捨てたものと理由・意味を確かめた AI）があります。`tm git show` に出ます。
+- 計画ファイル全体（意図・操作・対応表・捨てるもの・意味の確認の答え）と検査の結果は、その記録に git の notes（`refs/notes/tm-plans`）として添えます。記録の中身（ツリー）は変えず、記録と同じく消しません。`tm plan show <時点>` で読みます（[cli.md](cli.md) § 3.5）。
 
 - 作者（author）は Actor、メールは `<Origin>@task-manage` です。
 - 記録者（committer）は常に `task-manage` です。

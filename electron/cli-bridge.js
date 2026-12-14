@@ -89,6 +89,8 @@ async function startCliBridge({ dataDirectory, application }) {
               workspacePath: request.workspacePath,
               cut: request.cut === true,
               subject: text(request.subject),
+              body: text(request.body),
+              plan: text(request.plan),
             });
           if (request.action !== "restore" && request.action !== "revert")
             throw Object.assign(new Error("知らない依頼です"), { code: "USAGE" });
