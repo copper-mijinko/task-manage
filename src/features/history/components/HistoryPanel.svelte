@@ -426,7 +426,8 @@
         {#each rows as row (rowKey(row.entry))}
           {@const entry = row.entry}
           {@const open = expanded.has(rowKey(entry))}
-          {@const shown = open ? row.lines : row.lines.slice(0, LINES_SHOWN)}
+          {@const shown = open ? row.lines : entry.plan ? [] : row.lines.slice(0, LINES_SHOWN)}
+          {@const places = row.lines.length + (entry.total - entry.changes.length)}
           {#if row.newDay}
             <li class="Day" aria-hidden="true">{dayLabel(entry.at)}</li>
           {/if}
@@ -444,7 +445,13 @@
                   >{/if}
               </div>
               {#if entry.plan}
-                <HistoryPlanSummary plan={entry.plan} onnode={openNode} />
+                <HistoryPlanSummary
+                  plan={entry.plan}
+                  onnode={openNode}
+                  changes={places}
+                  changesOpen={open}
+                  ontogglechanges={() => toggleExpanded(entry)}
+                />
               {/if}
               {#if shown.length}
                 <ul class="Lines">
@@ -500,7 +507,7 @@
                   {/each}
                 </ul>
               {/if}
-              {#if row.lines.length > LINES_SHOWN || entry.total > entry.changes.length}
+              {#if !entry.plan && (row.lines.length > LINES_SHOWN || entry.total > entry.changes.length)}
                 <button type="button" class="Plain More" onclick={() => toggleExpanded(entry)}>
                   {open
                     ? "閉じる"

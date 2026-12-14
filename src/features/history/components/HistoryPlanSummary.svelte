@@ -1,19 +1,22 @@
 <script>
   /**
    * 変更の履歴で、AI の整理（`tm plan apply`）1 回の中身を見せる（段階 23）。
-   * 人は計画の全文ではなく、意図と例外（捨てたもの・確認で挙がったこと・注意）を読む。
+   * いつも出すのは意図（とそのノード）だけ。件数・捨てたもの・変わった所は 1 行にまとめ、
+   * 押して開く。捨てたものはノードごとにまとめ、別の AI の確認で挙がった要点には印を付ける。
    * 全文は CLI の `tm plan show`。
    *
    * @typedef {Object} Props
    * @property {import("@app-types/history").HistoryPlan} plan
    * @property {(id: string) => void} onnode ノードを開く
+   * @property {number} changes 変わった所の数（行の文）
+   * @property {boolean} changesOpen 変わった所を開いているか
+   * @property {() => void} ontogglechanges 変わった所を開く・閉じる
    */
   /** @type {Props} */
-  let { plan, onnode } = $props();
+  let { plan, onnode, changes, changesOpen, ontogglechanges } = $props();
 
-  const SHOWN = 5;
-  const NODES_SHOWN = 6;
-  let open = $state(false);
+  const NODES_SHOWN = 4;
+  let dropsOpen = $state(false);
 
   const TYPE_LABEL = {
     changed: "意味が変わった",
@@ -28,148 +31,177 @@
       ? null
       : /** @type {Exclude<import("@app-types/history").HistoryPlan, { missing: true }>} */ (plan)
   );
-  const cut = (list) => (open ? list : list.slice(0, SHOWN));
-  let hidden = $derived(
-    full
-      ? Math.max(0, full.drops.length - SHOWN) +
-          Math.max(0, full.flagged.length - SHOWN) +
-          Math.max(0, full.groups.length - SHOWN)
-      : 0
-  );
   /** 計画が読めなかったときの、記録の本文。 */
   let missingText = $derived(
     plan.missing ? /** @type {{ text: string }} */ (/** @type {unknown} */ (plan)).text : ""
   );
-  let reviewText = $derived(
-    !full
-      ? ""
-      : full.counts.rewritten
-        ? `本文の書き換え ${full.counts.rewritten} 件・別の AI の確認${full.review.by ? `（${full.review.by}）` : ""}: 要点 ${full.review.points}${full.issues ? `・挙がったこと ${full.issues}` : ""}`
-        : "本文の書き換えなし（そのまま運んだだけ）"
-  );
+
+  /**
+   * 捨てたもの・確認で挙がったこと（捨てたものに入らなかったもの）を、ノードごとにまとめる。
+   * @returns {{ node: import("@app-types/history").HistoryPlanNode,
+   *   items: { what: string | null, why: string, type?: string, note?: string }[] }[]}
+   */
+  function byNode(value) {
+    if (!value) return [];
+    const groups = new Map();
+    const add = (node, item) => {
+      if (!groups.has(node.id)) groups.set(node.id, { node, items: [] });
+      groups.get(node.id).items.push(item);
+    };
+    for (const drop of value.drops)
+      add(drop.node, {
+        what: drop.what,
+        why: drop.why,
+        ...(drop.flagged ? { type: drop.flagged.type, note: drop.flagged.note } : {}),
+      });
+    for (const item of value.flagged)
+      add(item.node, { what: item.text, why: item.why ?? "", type: item.type, note: item.note });
+    return [...groups.values()];
+  }
+  let dropped = $derived(byNode(full));
+  let exceptions = $derived(full ? full.drops.length + full.flagged.length : 0);
+  let flaggedCount = $derived(full ? full.issues : 0);
+  let meta = $derived.by(() => {
+    if (!full) return "";
+    const c = full.counts;
+    const parts = [`${c.changed + c.added + c.removed} ノード`];
+    if (c.added) parts.push(`足した ${c.added}`);
+    if (c.removed) parts.push(`消した ${c.removed}`);
+    parts.push(
+      c.rewritten
+        ? `書き換え ${c.rewritten}（確認: ${full.review.by ?? "別の AI"}）`
+        : "書き換えなし"
+    );
+    return parts.join("・");
+  });
 </script>
 
 {#snippet nodeRef(node)}
   {#if node.exists}<button type="button" class="NodeLink" onclick={() => onnode(node.id)}
       >{node.name || "（名前のないノード）"}</button
-    >{:else}<span class="Gone" title="いまは無いノード"
-      >「{node.name || "（名前のないノード）"}」</span
-    >{/if}
+    >{:else}<span title="いまは無いノード">「{node.name || "（名前のないノード）"}」</span>{/if}
 {/snippet}
 
-<section class="Plan" aria-label="AI の整理の中身" data-history-plan={plan.id}>
+<div class="Plan" role="group" aria-label="AI の整理の中身" data-history-plan={plan.id}>
   {#if !full}
-    <p class="Muted">計画の全文を読めません。記録に残した要約:</p>
     <pre class="Text">{missingText}</pre>
+    {#if changes}
+      <div class="Meta">
+        <button
+          type="button"
+          class="Plain"
+          aria-expanded={changesOpen ? "true" : "false"}
+          onclick={ontogglechanges}>変わった所 {changes}</button
+        >
+      </div>
+    {/if}
   {:else}
-    <p class="Counts">
-      変わったノード {full.counts.changed}・足した {full.counts.added}・消した {full.counts.removed}
-      <span class="Sep" aria-hidden="true">／</span>
-      {reviewText}
-    </p>
-    <h4>意図</h4>
-    <ul class="List">
-      {#each cut(full.groups) as group, index (index)}
+    <ul class="Intents" aria-label="意図">
+      {#each full.groups as group, index (index)}
         <li>
-          <span class="Intent">{group.intent}</span>
-          {#if group.nodes.length}
-            <span class="Nodes">
-              —
+          {group.intent}{#if group.nodes.length}<span class="Nodes">
+              {" — "}
               {#each group.nodes.slice(0, NODES_SHOWN) as node, nodeIndex (nodeIndex)}{#if nodeIndex}、{/if}{@render nodeRef(
                   node
                 )}{/each}{#if group.nodes.length > NODES_SHOWN}
-                ほか {group.nodes.length - NODES_SHOWN}{/if}
-            </span>
-          {/if}
+                ほか {group.nodes.length - NODES_SHOWN}{/if}</span
+            >{/if}
         </li>
       {/each}
     </ul>
-    {#if full.drops.length}
-      <h4 class="Warn">捨てたもの（{full.drops.length}）</h4>
-      <ul class="List Exceptions">
-        {#each cut(full.drops) as drop, index (index)}
-          <li>
-            {@render nodeRef(drop.node)}:
-            {#if drop.flagged}<span class="Kind" title="別の AI の確認で挙がった要点"
-                >{TYPE_LABEL[drop.flagged.type] ?? drop.flagged.type}</span
-              >{/if}
-            {#if drop.what === null}ノードごと{:else}<q>{drop.what}</q>{/if}
-            {#if drop.flagged?.note}<span class="Muted">（{drop.flagged.note}）</span>{/if}
-            <span class="Why">— {drop.why}</span>
-          </li>
+    <div class="Meta">
+      <span>{meta}</span>
+      {#if exceptions}
+        <button
+          type="button"
+          class="Plain"
+          aria-expanded={dropsOpen ? "true" : "false"}
+          onclick={() => (dropsOpen = !dropsOpen)}
+          >捨てたもの {full.drops.length}{#if flaggedCount}<span class="Muted"
+              >（うち確認で挙がった {flaggedCount}）</span
+            >{/if}</button
+        >
+      {/if}
+      {#if changes}
+        <button
+          type="button"
+          class="Plain"
+          aria-expanded={changesOpen ? "true" : "false"}
+          onclick={ontogglechanges}>変わった所 {changes}</button
+        >
+      {/if}
+    </div>
+    {#if dropsOpen}
+      <div class="Drops" aria-label="捨てたもの">
+        {#each dropped as group (group.node.id)}
+          <div class="DropNode">{@render nodeRef(group.node)}</div>
+          <ul>
+            {#each group.items as item, index (index)}
+              <li>
+                {#if item.type}<span class="Kind" title="別の AI の確認で挙がった要点"
+                    >{TYPE_LABEL[item.type] ?? item.type}</span
+                  >{/if}
+                {#if item.what === null}ノードごと{:else}<q>{item.what}</q>{/if}
+                {#if item.why}<span class="Muted">— {item.why}</span>{/if}
+              </li>
+            {/each}
+          </ul>
         {/each}
-      </ul>
-    {/if}
-    {#if full.flagged.length}
-      <h4 class="Warn">確認で挙がったこと（{full.flagged.length}）</h4>
-      <ul class="List Exceptions">
-        {#each cut(full.flagged) as item, index (index)}
-          <li>
-            {@render nodeRef(item.node)}:
-            <span class="Kind">{TYPE_LABEL[item.type] ?? item.type}</span>
-            <q>{item.text}</q>{#if item.note}<span class="Muted">（{item.note}）</span>{/if}
-            {#if item.why}<span class="Why">— 捨てた理由: {item.why}</span>{/if}
-          </li>
+        {#each full.warnings as warning, index (index)}
+          <p class="Muted">注意: {warning}</p>
         {/each}
-      </ul>
-    {/if}
-    {#if full.warnings.length}
-      <h4>注意</h4>
-      <ul class="List">
-        {#each full.warnings as warning, index (index)}<li class="Muted">{warning}</li>{/each}
-      </ul>
-    {/if}
-    {#if hidden || open}
-      <button type="button" class="Plain" onclick={() => (open = !open)}
-        >{open ? "閉じる" : `ほか ${hidden} 件`}</button
-      >
+      </div>
     {/if}
   {/if}
-</section>
+</div>
 
 <style>
   .Plan {
-    margin: var(--sp1) 0 0;
-    padding: var(--sp1) var(--sp2) var(--sp2);
-    border-left: 3px solid color-mix(in srgb, var(--accent-fg) 55%, transparent);
-    background-color: color-mix(in srgb, var(--accent-fg) 6%, transparent);
-    border-radius: 0 var(--shape-sm) var(--shape-sm) 0;
+    margin-top: 2px;
     font-size: var(--font-body-sm);
   }
-  .Counts {
-    margin: 0;
-    color: var(--fg-muted);
-    font-size: var(--font-label-md);
-  }
-  .Sep {
-    margin: 0 var(--sp1);
-  }
-  h4 {
-    margin: var(--sp2) 0 2px;
-    font-size: var(--font-label-md);
-    font-weight: 600;
-    color: var(--fg-muted);
-  }
-  h4.Warn {
-    color: var(--theme-color-Warning-main, var(--fg-default));
-  }
-  .List {
+  .Intents {
     margin: 0;
     padding-left: 1.1em;
   }
-  .List li {
+  .Intents li {
     margin: 2px 0;
     overflow-wrap: anywhere;
   }
-  .Intent {
-    font-weight: 600;
-  }
   .Nodes,
-  .Why,
   .Muted {
     color: var(--fg-muted);
   }
+  .Meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--sp3);
+    margin: 2px 0 0 1.1em;
+    color: var(--fg-muted);
+    font-size: var(--font-label-md);
+  }
+  .Drops {
+    margin: var(--sp1) 0 0 1.1em;
+    padding-left: var(--sp2);
+    border-left: 2px solid var(--border-muted);
+  }
+  .DropNode {
+    margin-top: 2px;
+  }
+  .Drops ul {
+    margin: 0 0 2px;
+    padding-left: 1.1em;
+  }
+  .Drops li {
+    margin: 1px 0;
+    overflow-wrap: anywhere;
+  }
+  .Drops p {
+    margin: 2px 0 0;
+  }
   .Kind {
+    margin-right: var(--sp1);
     padding: 0 var(--sp1);
     border-radius: var(--shape-xs);
     background-color: color-mix(in srgb, var(--theme-color-Warning-main) 22%, transparent);
@@ -182,6 +214,7 @@
     margin: 2px 0 0;
     white-space: pre-wrap;
     font: inherit;
+    color: var(--fg-muted);
   }
   .NodeLink,
   .Plain {
@@ -195,10 +228,6 @@
   .NodeLink {
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-  .Plain {
-    margin-top: var(--sp1);
-    font-size: var(--font-label-md);
   }
   .NodeLink:focus-visible,
   .Plain:focus-visible {

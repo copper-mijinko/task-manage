@@ -319,7 +319,7 @@ CLI からは循環を作れません（アプリのツリー・グラフのビ�
 - trailer `Plan: <id>` を付けます。
 - 計画ファイル全体と検査の結果は、その記録に添えます。git の notes（`refs/notes/tm-plans`）に置き、記録と同じく消しません。
 
-`tm git show <時点>` で本文が、`tm plan show <時点>` で計画全体が読めます。画面の「変更の履歴」でも、その記録の下に件数・意図・捨てたもの・確認で挙がったことが出ます（[history.md](history.md) § 9.2a）。仕組みは [history.md](history.md) § 3 です。
+`tm git show <時点>` で本文が、`tm plan show <時点>` で計画全体が読めます。画面の「変更の履歴」でも、その記録の下に意図が出て、捨てたもの（確認で挙がった要点には印）と変わった所を開けます（[history.md](history.md) § 9.2a）。仕組みは [history.md](history.md) § 3 です。
 
 ## 4. 書いた内容の行き先
 
