@@ -375,6 +375,12 @@ test("detail edit mode stays on across rows; archive needs no confirmation and i
     await overflow(page, "アーカイブ済みを表示", "menuitemcheckbox");
     await select(page, "root/work/release");
     await page.keyboard.press("Delete");
+    // 1 回目の Delete はアーカイブ（書くのは後から）。アーカイブ済みになったのを見てから
+    // 2 回目を押す（Delete は、押したときの状態でアーカイブか完全削除かを決める）。
+    await expect(
+      page.getByRole("status").filter({ hasText: "「Release」をアーカイブしました" })
+    ).toBeVisible();
+    await expect.poll(() => graphOf(app).nodes.release.archived).toBe(true);
     await select(page, "root/work/release");
     await page.keyboard.press("Delete");
     await expect(page.getByText("完全削除の確認")).toBeVisible();
