@@ -669,6 +669,10 @@ export const HELP_SECTIONS: HelpSection[] = [
           { how: "tm move-attachment", does: "添付を別のノードへ移す" },
           { how: "tm links", does: "本文のリンクの行き先・リンク元・行き先の無いリンクを見る" },
           { how: "tm apply", does: "いくつかの変更をまとめて行う（1 回の「元に戻す」で戻る）" },
+          {
+            how: "tm plan init／check／review／apply",
+            does: "情報が減りうる整理（統合・分割・本文の書き換え）を計画に書き、欠落を確かめてから 1 回で行う。消えた URL・数値・日付などは機械が、書き換えた本文の意味は別の AI が確かめ、捨てるものは理由つきで書く。行った計画は変更の記録に添えて残る（tm plan show）",
+          },
           { how: "tm undo／tm redo", does: "CLI で行った変更を戻す・やり直す" },
           {
             how: "tm git tree／log／show／diff",

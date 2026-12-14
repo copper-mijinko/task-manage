@@ -790,11 +790,12 @@ const coded = (code, message, detail) =>
  * 変更の記録のリポジトリ（`tm git` の読むだけの操作）。`sync` なら、まだ記録して
  * いない変更を先に記録する（いまのファイルと記録をそろえる）。
  * @param {string} workspacePath
- * @param {{ sync?: boolean, cut?: boolean, subject?: string }} [options]
+ * @param {{ sync?: boolean, cut?: boolean, subject?: string, body?: string, plan?: string }} [options]
  *   sync: 記録をいまのファイルにそろえる（外の変更・時間切れの待ち）。
- *   cut: 記録を待っている変更も、いま記録する（tag・tm git commit）。subject でその見出し
+ *   cut: 記録を待っている変更も、いま記録する（tag・tm git commit）。subject でその見出し、
+ *   body でその本文、plan で計画の id（trailer の Plan）
  */
-async function historyFor(workspacePath, { sync = true, cut = false, subject } = {}) {
+async function historyFor(workspacePath, { sync = true, cut = false, subject, body, plan } = {}) {
   return enqueue(workspacePath, async () => {
     const key = workspaceQueueKey(workspacePath);
     const state = await getState(workspacePath);
@@ -803,7 +804,13 @@ async function historyFor(workspacePath, { sync = true, cut = false, subject } =
     let repo;
     let recorded = null;
     try {
-      if (sync || cut) recorded = await recorder.sync(key, state, { cut, subject });
+      if (sync || cut)
+        recorded = await recorder.sync(key, state, {
+          cut,
+          subject,
+          ...(cut && body ? { body } : {}),
+          ...(cut && plan ? { trailers: { Plan: plan } } : {}),
+        });
       repo = await recorder.repoOf(key, state);
     } catch (error) {
       throw historyError(error);

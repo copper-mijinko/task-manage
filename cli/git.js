@@ -434,6 +434,8 @@ function createGitCommand(ctx) {
         `Date:   ${localTime(info.at)}`,
         "",
         `    ${marker(info)}${info.message}`,
+        ...(info.body ? ["", ...info.body.split("\n").map((line) => `    ${line}`)] : []),
+        ...(info.plan ? ["", `    Plan: ${info.plan}（tm plan show ${info.short}）`] : []),
         "",
       ];
       let tail = nodeLines(diff);
