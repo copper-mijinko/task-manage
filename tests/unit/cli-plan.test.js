@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const { run, EXIT } = require("../../cli/tm.js");
 const { factsOf, factIndex, linesOf } = require("../../core/plan/facts.js");
 const { checkAnswer } = require("../../core/plan/review.js");
+const { planSummary } = require("../../core/plan/summary.js");
 const { loadWorkspaceSync } = require("../../core/store/loader.js");
 const workspaceGraph = require("../../core/workspace-graph.js");
 const { writeWorkspaceFiles } = require("../../tools/workspace-fixture.js");
@@ -97,6 +98,35 @@ describe("硬い事実（core/plan/facts）", () => {
       items
     );
     expect(ng.errors.map((error) => error.code)).toEqual(["REVIEW_QUOTE"]);
+  });
+});
+
+describe("記録に添えた計画の要約（core/plan/summary）", () => {
+  it("いまは無いノードは押せない印を付け、古い記録（食い違いだけ）も読む", () => {
+    const summary = planSummary(
+      {
+        id: "plan-x",
+        reason: "片付け",
+        report: {
+          counts: { changed: 1, added: 0, removed: 1, rewritten: 1 },
+          groups: [{ intent: "まとめる", ops: 1, nodes: [{ id: "a", name: "見積" }] }],
+          explain: {
+            drops: [{ from: "b", name: "見積もり", all: true, why: "重複" }],
+            conflicts: [{ from: "a", name: "見積", text: "期限が 2 つ", why: "新しい方を残した" }],
+          },
+          review: { status: "ok", by: "Codex", points: 2 },
+          warnings: [{ code: "MAP_UNUSED", message: "対応表は要りません" }],
+        },
+      },
+      (id) => (id === "a" ? "見積（改）" : null)
+    );
+    expect(summary).toMatchObject({
+      groups: [{ nodes: [{ id: "a", name: "見積（改）", exists: true }] }],
+      drops: [{ node: { id: "b", name: "見積もり", exists: false }, what: null, why: "重複" }],
+      flagged: [{ type: "conflict", text: "期限が 2 つ", why: "新しい方を残した" }],
+      issues: 1,
+      warnings: ["対応表は要りません"],
+    });
   });
 });
 
@@ -204,6 +234,15 @@ describe("tm plan（計画ファイルと欠落の検査）", () => {
       report: { ok: true, explain: { carried: [{ from: "b" }] } },
     });
     expect((await tm(["plan", "show", "HEAD~1"])).code).toBe(EXIT.NOT_FOUND);
+
+    // 画面の「変更の履歴」: 計画の 1 回と、その中身。
+    const { entries } = await workspaceGraph.listWorkspaceHistory(workspace);
+    expect(entries.find((item) => item.plan)?.plan).toMatchObject({
+      counts: { removed: 1, rewritten: 0 },
+      groups: [{ nodes: [{ id: "a", name: "見積", exists: true }] }],
+      drops: [],
+      flagged: [],
+    });
   });
 
   it("本文を書き換えると、消えた事実（LOST）と意味の確認（NEEDS_REVIEW）で止まる。drop と確認の答えで通る", async () => {
@@ -314,6 +353,47 @@ describe("tm plan（計画ファイルと欠落の検査）", () => {
     expect(shown).toContain("書き換えた本文: 1 件。意味の確認: Codex（要点 4）");
     const note = (await tm(["plan", "show"])).json();
     expect(note.review).toMatchObject({ by: "Codex", answers: [{ from: "m" }] });
+
+    // 画面の「変更の履歴」: 計画の 1 回が、意図・件数・捨てたもの・確認で挙がったことで読める。
+    const { entries } = await workspaceGraph.listWorkspaceHistory(workspace);
+    const entry = entries.find((item) => item.plan);
+    expect(entry.subject).toBe("計画: 終わった打ち合わせを短くする");
+    expect(entry.plan).toEqual({
+      id: final.id,
+      reason: "終わった打ち合わせを短くする",
+      counts: { changed: 1, added: 0, removed: 0, rewritten: 1 },
+      groups: [
+        {
+          intent: "決まったことだけ残す",
+          ops: 1,
+          nodes: [{ id: "m", name: "打ち合わせメモ", exists: true }],
+        },
+      ],
+      drops: [
+        {
+          node: { id: "m", name: "打ち合わせメモ", exists: true },
+          what: "2026/10/03",
+          why: "候補日。決まった日は残した",
+        },
+        {
+          node: { id: "m", name: "打ち合わせメモ", exists: true },
+          what: "出席は山田と佐藤",
+          why: "終わった会の出席者は要らない",
+          flagged: { type: "missing" },
+        },
+        {
+          node: { id: "m", name: "打ち合わせメモ", exists: true },
+          what: "候補日は 10/3 と 10/5",
+          why: "決まった日は残した",
+          flagged: { type: "changed" },
+        },
+      ],
+      // 確認で挙がったことは、捨てたものに印として付く（ここには残らない）。
+      flagged: [],
+      issues: 2,
+      review: { status: "ok", by: "Codex", points: 4 },
+      warnings: [],
+    });
   });
 
   it("ほかのノードへ移した情報は map に書く。書かないと LOST、書けば行き先で照合する", async () => {

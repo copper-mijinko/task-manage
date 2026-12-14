@@ -21,6 +21,7 @@
   import { entryHeadline, entryLines, whoLabel } from "@features/history/utils/describe";
   import HistoryRevisionDialog from "./HistoryRevisionDialog.svelte";
   import HistoryMarkDialog from "./HistoryMarkDialog.svelte";
+  import HistoryPlanSummary from "./HistoryPlanSummary.svelte";
 
   /**
    * 変更の履歴（段階 20、Ctrl+H）。「いつ・誰が・何を変えたか」を文で 1 列に並べる。
@@ -442,6 +443,9 @@
                     title="同じ人の変更が続いている間は、1 つにまとめています">続いている変更</span
                   >{/if}
               </div>
+              {#if entry.plan}
+                <HistoryPlanSummary plan={entry.plan} onnode={openNode} />
+              {/if}
               {#if shown.length}
                 <ul class="Lines">
                   {#each shown as line, index (index)}
