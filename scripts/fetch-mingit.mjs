@@ -40,10 +40,18 @@ fs.rmSync(target, { recursive: true, force: true });
 fs.mkdirSync(target, { recursive: true });
 const zip = path.join(target, "..", `MinGit-${VERSION}.zip`);
 fs.writeFileSync(zip, data);
-// Windows 10 以降の tar（bsdtar）は zip を展開できる。
-const result = spawnSync("tar", ["-xf", zip, "-C", target], { stdio: "inherit" });
+// Windows 10 以降の tar（bsdtar）は zip を展開できる。Linux の tar（GNU tar）はできないので
+// unzip を使う（リリースは ubuntu で作る）。
+const [command, args] =
+  process.platform === "win32"
+    ? ["tar", ["-xf", zip, "-C", target]]
+    : ["unzip", ["-q", "-o", zip, "-d", target]];
+const result = spawnSync(command, args, { stdio: "inherit" });
 fs.rmSync(zip, { force: true });
-if (result.status !== 0) throw new Error("MinGit を展開できませんでした（tar）");
+if (result.status !== 0)
+  throw new Error(
+    `MinGit を展開できませんでした（${command}${result.error ? `: ${result.error.message}` : ""}）`
+  );
 if (!fs.existsSync(path.join(target, "cmd", "git.exe")))
   throw new Error("展開した MinGit に cmd/git.exe がありません");
 fs.writeFileSync(marker, `${VERSION}\n`);
