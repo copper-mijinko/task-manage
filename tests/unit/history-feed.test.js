@@ -108,6 +108,46 @@ describe("変更の履歴（画面用の読み方）", () => {
     ]);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "一覧は記録の数によらず git を数回だけ呼ぶ（Windows では起動 1 回が重い）",
+    async () => {
+      await workspaceGraph.readWorkspaceGraph(workspace);
+      for (let i = 0; i < 6; i += 1) {
+        await cli(update("t1", { body: `本文 ${i}` }), { actor: "Claude", reason: `直す ${i}` });
+        await workspaceGraph.historyFor(workspace, { cut: true });
+      }
+      const calls = path.join(base, "calls.log");
+      const wrapper = path.join(base, "git-wrap.sh");
+      fs.writeFileSync(wrapper, `#!/bin/sh\necho "$*" >> "${calls}"\nexec git "$@"\n`, {
+        mode: 0o755,
+      });
+      const saved = process.env.TASK_MANAGE_GIT;
+      process.env.TASK_MANAGE_GIT = wrapper;
+      try {
+        const { entries } = await list();
+        expect(entries.filter((entry) => !entry.first)).toHaveLength(6);
+        expect(entries[0].changes).toEqual([
+          expect.objectContaining({
+            id: "t1",
+            fields: [expect.objectContaining({ field: "body" })],
+          }),
+        ]);
+      } finally {
+        if (saved === undefined) delete process.env.TASK_MANAGE_GIT;
+        else process.env.TASK_MANAGE_GIT = saved;
+      }
+      const commands = fs
+        .readFileSync(calls, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.replace(/-c \S+ /g, "").split(" ")[0]);
+      // 記録ごとの rev-parse（1 つ前）・diff-tree（変わったファイル）・cat-file（中身）はしない。
+      expect(commands.filter((name) => name === "diff-tree")).toHaveLength(0);
+      expect(commands.filter((name) => name === "cat-file").length).toBeLessThanOrEqual(1);
+      expect(commands.length).toBeLessThanOrEqual(8);
+    }
+  );
+
   it("誰が・文字・ノードで絞り、ページを送れる", async () => {
     await workspaceGraph.readWorkspaceGraph(workspace);
     await gui(update("t1", { name: "見積" }));

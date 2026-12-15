@@ -186,9 +186,38 @@ function describeNode(entry, nameOf) {
  * @param {(id: string) => string | null} fallbackName いまのグラフでの名前
  */
 async function describeChanges(target, from, to, fallbackName = () => null) {
-  const key = `${target.gitDir}\0${from}\0${to}`;
-  const cached = cache.get(key);
-  const diff = cached ?? remember(key, await repo.diffNodes(target, from, to, { withNodes: true }));
+  const [described] = await describeChangesMany(target, [{ from, to }], fallbackName);
+  return described;
+}
+
+/**
+ * いくつもの記録の describeChanges を、まとめて作る（中身は 1 回で読む）。
+ * `changes` があれば、変わったファイルを git に聞き直さない（log でもらったもの）。
+ * @param {{ gitDir: string }} target
+ * @param {{ from: string, to: string, changes?: [string, string][] }[]} items
+ * @param {(id: string) => string | null} [fallbackName]
+ */
+async function describeChangesMany(target, items, fallbackName = () => null) {
+  const keyOf = ({ from, to }) => `${target.gitDir}\0${from}\0${to}`;
+  /** @type {Map<string, any>} */
+  const found = new Map();
+  for (const item of items)
+    if (cache.has(keyOf(item))) found.set(keyOf(item), cache.get(keyOf(item)));
+  const missing = items.filter((item) => !found.has(keyOf(item)));
+  if (missing.length) {
+    const ready = await Promise.all(
+      missing.map(async (item) => ({
+        ...item,
+        changes: item.changes ?? (await repo.changedFiles(target, item.from, item.to)),
+      }))
+    );
+    const diffs = await repo.diffNodesMany(target, ready, { withNodes: true });
+    ready.forEach((item, index) => found.set(keyOf(item), remember(keyOf(item), diffs[index])));
+  }
+  return items.map((item) => describeDiff(found.get(keyOf(item)), fallbackName));
+}
+
+function describeDiff(diff, fallbackName) {
   const known = new Map();
   for (const entry of diff.nodes) {
     if (entry.after?.name) known.set(entry.id, entry.after.name);
@@ -273,4 +302,4 @@ function nodeMatcher(target, graph, locations, start, { descendants = true } = {
   return Object.assign(matcher, { ids });
 }
 
-module.exports = { describeChanges, bodyChange, lineDiff, nodeMatcher };
+module.exports = { describeChanges, describeChangesMany, bodyChange, lineDiff, nodeMatcher };

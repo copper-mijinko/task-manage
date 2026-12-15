@@ -199,20 +199,24 @@ async function sync(key, state, options = {}) {
   const entry = recordingOf(key);
   const target = await repoFor(key, state);
   if (!target) return null;
-  if (!(await repo.headCommit(target))) {
+  const before = await repo.headCommit(target);
+  if (!before) {
     await repo.writePending(target, null);
     const started = await repo.commitAll(target, { origin: "start", subject: "記録を始める" });
     if (started) afterCommit(key, state, target);
     return started;
   }
   let last = null;
+  let waited = false;
   let pending = await repo.readPending(target);
   if (pending && overdue(pending, now())) {
+    waited = true;
     last = (await commitWaiting(key, state, target)) ?? last;
     pending = null;
   }
   const current = await repo.snapshotTree(target);
-  const head = /** @type {string} */ (await repo.headCommit(target));
+  // 待っている変更を記録したときだけ、いちばん新しい記録が変わりうる。
+  const head = waited ? /** @type {string} */ (await repo.headCommit(target)) : before;
   const expected = pending ? pending.tree : await repo.treeOf(target, head);
   // CLI がこの変更のために先に置いたファイル（統合の画像のコピーなど）だけが増えているなら、
   // 外の変更にせず、これから書く変更に含める（書いたあとの姿に入る）。
