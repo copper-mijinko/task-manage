@@ -40,6 +40,7 @@ const { extensionFromMimeType, safeFileName, uniqueFileName } = require("./store
 const recorder = require("./history/recorder");
 const historyRepo = require("./history/repo");
 const historyFeed = require("./history/feed");
+const historyGit = require("./history/git");
 const { planSummary } = require("./plan/summary");
 
 const queues = new Map();
@@ -62,6 +63,7 @@ function setWarningHandler(handler) {
  */
 function setHistoryRoot(dir, options = {}) {
   recorder.configure(dir, { ...options, onWarn: (message) => warnHandler(message), enqueue });
+  historyGit.setSlowHandler((message) => warnHandler(`変更の記録: ${message}`));
 }
 
 /** 記録できなかったときの、書き込みを止める誤り。 */
@@ -797,13 +799,16 @@ const coded = (code, message, detail) =>
  *   body でその本文、plan で計画の id（trailer の Plan）
  */
 async function historyFor(workspacePath, { sync = true, cut = false, subject, body, plan } = {}) {
+  const asked = Date.now();
   return enqueue(workspacePath, async () => {
+    const timing = { queued: Date.now() - asked, synced: 0 };
     const key = workspaceQueueKey(workspacePath);
     const state = await getState(workspacePath);
     if (!recorder.enabled())
       throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
     let repo;
     let recorded = null;
+    const syncing = Date.now();
     try {
       if (sync || cut)
         recorded = await recorder.sync(key, state, {
@@ -816,8 +821,10 @@ async function historyFor(workspacePath, { sync = true, cut = false, subject, bo
     } catch (error) {
       throw historyError(error);
     }
+    timing.synced = Date.now() - syncing;
     if (!repo) throw coded("HISTORY_OFF", "変更の記録がありません");
     return {
+      timing,
       repo,
       graph: state.graph,
       locations: state.locations,
@@ -1175,18 +1182,31 @@ const SEARCH_NODE_LIMIT = 50;
  *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ
  */
 async function listWorkspaceHistory(workspacePath, options = {}) {
+  const started = Date.now();
   const {
     repo: target,
     graph,
     locations,
     pending,
+    timing,
   } = await historyFor(workspacePath, {
     sync: true,
   });
+  const report = (count) => {
+    const ms = Date.now() - started;
+    if (ms < historyGit.SLOW_MS) return;
+    const sec = (value) => `${(value / 1000).toFixed(1)} 秒`;
+    warnHandler(
+      `変更の記録: 履歴の一覧に ${sec(ms)}（順番待ち ${sec(timing.queued)}・取り込み ${sec(timing.synced)}・一覧づくり ${sec(ms - timing.queued - timing.synced)}、${count} 件）: ${workspacePath}`
+    );
+  };
   const limit = Math.min(Math.max(Number(options.limit) || HISTORY_PAGE, 1), 100);
   const nameNow = (id) => graph.nodes[id]?.name ?? null;
   const head = await historyRepo.headCommit(target);
-  if (!head) return { entries: [], more: false };
+  if (!head) {
+    report(0);
+    return { entries: [], more: false };
+  }
   if (options.cursor !== undefined && !OBJECT_ID.test(String(options.cursor)))
     throw coded("USAGE", "履歴の位置が正しくありません");
   let range;
@@ -1304,6 +1324,7 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
       total: described.nodes.length,
     });
   }
+  report(entries.length);
   return {
     entries,
     more,

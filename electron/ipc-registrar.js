@@ -7,6 +7,19 @@ const log = require("electron-log/main");
  *
  * @param {(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => boolean} isTrustedSender
  */
+/** 画面から頼まれた処理の失敗をログに書く（画面へはそのまま返す）。 */
+async function logFailure(channel, run) {
+  try {
+    return await run();
+  } catch (error) {
+    const err = /** @type {any} */ (error);
+    log.warn(
+      `${channel} に失敗しました${err?.code ? `（${err.code}）` : ""}: ${err?.message ?? err}`
+    );
+    throw error;
+  }
+}
+
 function createIpcRegistrar(isTrustedSender) {
   return {
     /**
@@ -19,7 +32,7 @@ function createIpcRegistrar(isTrustedSender) {
           log.warn(`Rejected IPC from an untrusted sender: ${channel}`);
           throw new Error("Untrusted IPC sender");
         }
-        return handler(event, ...args);
+        return logFailure(channel, () => handler(event, ...args));
       });
     },
     /**
@@ -45,4 +58,4 @@ function broadcast(channel, payload, except = null) {
   }
 }
 
-module.exports = { createIpcRegistrar, broadcast };
+module.exports = { createIpcRegistrar, broadcast, logFailure };
