@@ -50,6 +50,30 @@ test("the change history reads as sentences and can go back to before a change",
     await panel.getByRole("combobox", { name: "誰が" }).selectOption({ index: 0 });
     await panel.getByRole("searchbox", { name: "履歴を探す" }).fill("nothing-like-this");
     await expect(panel.getByText("当てはまる変更はありません")).toBeVisible();
+    // 0 件のまま条件を変えても「読み込んでいます…」に戻らない（ちらつかない）。
+    await panel.evaluate((element) => {
+      const feed = /** @type {HTMLElement} */ (element.querySelector(".Feed"));
+      const seen = { loading: false, busy: false };
+      /** @type {any} */ (window).__historySeen = seen;
+      new MutationObserver(() => {
+        if (feed.getAttribute("aria-busy") === "true") seen.busy = true;
+        if (feed.textContent?.includes("読み込んでいます")) seen.loading = true;
+      }).observe(feed, { attributes: true, childList: true, subtree: true, characterData: true });
+    });
+    await panel.getByRole("searchbox", { name: "履歴を探す" }).fill("nothing-like-this-either");
+    await expect
+      .poll(() =>
+        panel.evaluate(
+          (element) =>
+            /** @type {any} */ (window).__historySeen.busy &&
+            element.querySelector(".Feed")?.getAttribute("aria-busy") === "false"
+        )
+      )
+      .toBe(true);
+    await expect(panel.getByText("当てはまる変更はありません")).toBeVisible();
+    expect(await panel.evaluate(() => /** @type {any} */ (window).__historySeen.loading)).toBe(
+      false
+    );
     await panel.getByRole("searchbox", { name: "履歴を探す" }).fill("");
 
     // この変更の前に戻す: いまから何が変わるかを見てから確かめる。

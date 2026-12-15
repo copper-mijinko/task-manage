@@ -40,6 +40,8 @@
   let more = $state(false);
   let cursor = $state(undefined);
   let loading = $state(true);
+  // 一度読み終えたら、読み直しの間も前の結果（0 件なら「ありません」）を出したままにする。
+  let loaded = $state(false);
   let loadingMore = $state(false);
   let error = $state("");
   let query = $state("");
@@ -93,7 +95,10 @@
 
   let loadGeneration = 0;
   async function load() {
-    if (!workspacePath) return;
+    if (!workspacePath) {
+      loading = false;
+      return;
+    }
     const mine = ++loadGeneration;
     loading = true;
     try {
@@ -110,7 +115,10 @@
       more = false;
       error = userErrorMessage(err);
     } finally {
-      if (mine === loadGeneration) loading = false;
+      if (mine === loadGeneration) {
+        loading = false;
+        loaded = true;
+      }
     }
   }
 
@@ -415,7 +423,7 @@
     <div class="Feed" bind:this={list} aria-busy={loading ? "true" : "false"}>
       {#if error}
         <p class="Empty" role="alert">{error}</p>
-      {:else if loading && !entries.length}
+      {:else if loading && !loaded}
         <p class="Empty">読み込んでいます…</p>
       {:else if !entries.length}
         <p class="Empty">
