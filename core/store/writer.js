@@ -215,12 +215,15 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     if (location) state.locations.set(id, location);
     else state.locations.delete(id);
   };
+  /** 戻せなかったもの（呼び出し元がログに書く）。 */
+  const unrolled = [];
   const rollback = async () => {
     for (const thunk of undoThunks.reverse()) {
       try {
         await thunk();
-      } catch {
+      } catch (error) {
         // できる範囲で戻す。読み込み時の修復が残りを受け止める。
+        unrolled.push(/** @type {any} */ (error)?.message ?? String(error));
       }
     }
     for (const [id, previous] of locationUndo.reverse()) {
@@ -387,6 +390,8 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     }
   } catch (error) {
     await rollback();
+    if (unrolled.length && error && typeof error === "object")
+      /** @type {any} */ (error).unrolled = unrolled;
     throw error;
   }
 
@@ -395,6 +400,8 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     fieldKeys,
     trashed,
     rollback,
+    /** 巻き戻しで戻せなかったもの。 */
+    unrolled,
     /** 確定後の後片付け。 */
     async finalize() {
       for (const id of removed) state.fileInfo.delete(id);

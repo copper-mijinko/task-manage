@@ -11,6 +11,14 @@ const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 
+/** これより長くかかった git はログに書く（ミリ秒）。 */
+const SLOW_MS = 5000;
+/** 遅い git の知らせ先（アプリはログに書く）。 */
+let slowHandler = (/** @type {string} */ _message) => {};
+function setSlowHandler(handler) {
+  slowHandler = typeof handler === "function" ? handler : () => {};
+}
+
 class GitError extends Error {
   constructor(message, { code = "ERROR", stderr = "", exitCode = null } = {}) {
     super(message);
@@ -20,20 +28,39 @@ class GitError extends Error {
   }
 }
 
-/** git の実行ファイル。 */
+/** 同梱の MinGit の置き場所（配布版）。無ければ null。 */
+function bundledMinGit() {
+  const resources = /** @type {any} */ (process).resourcesPath;
+  if (typeof resources !== "string") return null;
+  const root = path.join(resources, "mingit");
+  return fs.existsSync(root) ? root : null;
+}
+
+/**
+ * git の実行ファイル。Windows の同梱版は `cmd\git.exe`（中でもう 1 つ git.exe を起動する
+ * 入り口）を通さず、`mingw64\bin\git.exe` を直接呼ぶ（起動 1 回が重いので、プロセスを半分にする）。
+ */
 function resolveGitBinary() {
   if (process.env.TASK_MANAGE_GIT) return process.env.TASK_MANAGE_GIT;
-  const resources = /** @type {any} */ (process).resourcesPath;
-  if (typeof resources === "string") {
-    const exe = path.join(
-      resources,
-      "mingit",
-      "cmd",
-      process.platform === "win32" ? "git.exe" : "git"
-    );
-    if (fs.existsSync(exe)) return exe;
+  const root = bundledMinGit();
+  if (root) {
+    const candidates =
+      process.platform === "win32"
+        ? [path.join(root, "mingw64", "bin", "git.exe"), path.join(root, "cmd", "git.exe")]
+        : [path.join(root, "cmd", "git")];
+    for (const exe of candidates) if (fs.existsSync(exe)) return exe;
   }
   return "git";
+}
+
+/**
+ * 同梱の git を直接呼ぶときに PATH の先頭に足すフォルダー（`cmd\git.exe` が足すのと同じ）。
+ * @param {string} binary
+ */
+function bundledPath(binary) {
+  const root = bundledMinGit();
+  if (!root || !binary.startsWith(path.join(root, "mingw64"))) return null;
+  return [path.join(root, "mingw64", "bin"), path.join(root, "usr", "bin")].join(path.delimiter);
 }
 
 /**
@@ -84,6 +111,14 @@ function cleanEnv(gitDir, workTree, extra = {}) {
   };
 }
 
+/** 同梱の git を直接呼ぶなら、PATH の先頭にその置き場所を足す。 */
+function withBundledPath(env, binary) {
+  const prefix = bundledPath(binary);
+  if (!prefix) return env;
+  const key = Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  return { ...env, [key]: env[key] ? `${prefix}${path.delimiter}${env[key]}` : prefix };
+}
+
 /**
  * git を実行する。
  * @param {{ gitDir: string, workTree?: string }} repo
@@ -94,18 +129,37 @@ function cleanEnv(gitDir, workTree, extra = {}) {
  */
 function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8" } = {}) {
   const binary = resolveGitBinary();
+  const started = Date.now();
+  const label = `git ${args
+    .filter((arg) => !arg.startsWith("-"))
+    .slice(0, 2)
+    .join(" ")}`;
+  // 返ってこない git も分かるよう、遅ければ途中でも書く（打ち切りはしない。戻すなど長い処理がある）。
+  const waiting = setInterval(() => {
+    slowHandler(
+      `${label} が ${Math.round((Date.now() - started) / 1000)} 秒たっても終わりません（${repo.gitDir}）`
+    );
+  }, 60_000);
+  waiting.unref?.();
+  const done = () => {
+    clearInterval(waiting);
+    const ms = Date.now() - started;
+    if (ms >= SLOW_MS)
+      slowHandler(`${label} に ${(ms / 1000).toFixed(1)} 秒かかりました（${repo.gitDir}）`);
+  };
   return new Promise((resolve, reject) => {
     const child = execFile(
       binary,
       [...baseArgs(repo.gitDir), ...args],
       {
         cwd: repo.workTree ?? repo.gitDir,
-        env: cleanEnv(repo.gitDir, repo.workTree, env),
+        env: withBundledPath(cleanEnv(repo.gitDir, repo.workTree, env), binary),
         encoding: "buffer",
         maxBuffer: 512 * 1024 * 1024,
         windowsHide: true,
       },
       (error, stdout, stderr) => {
+        done();
         const exitCode = error ? (typeof error.code === "number" ? error.code : -1) : 0;
         const errText = Buffer.from(stderr ?? "").toString("utf8");
         if (error && !allowExit.includes(exitCode)) {
@@ -133,4 +187,14 @@ function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8"
   });
 }
 
-module.exports = { GitError, resolveGitBinary, runGit, baseArgs, cleanEnv };
+module.exports = {
+  GitError,
+  resolveGitBinary,
+  bundledPath,
+  withBundledPath,
+  runGit,
+  baseArgs,
+  cleanEnv,
+  setSlowHandler,
+  SLOW_MS,
+};

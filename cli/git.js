@@ -225,19 +225,17 @@ function createGitCommand(ctx) {
       const id = nodeId(text);
       let found = await history.nodePathspecs(repo, ["HEAD", ...revs], id);
       if (!found.length) {
+        // 親（%P）も一緒にもらう（記録ごとに git を呼ばない）。
         const { stdout } = await runGit(repo, [
           "log",
-          "--format=%H",
+          "--format=%H %P",
           `-Sid: ${id}`,
           history.BRANCH,
           "--",
         ]);
-        const commits = stdout.split("\n").filter(Boolean).slice(0, 5);
-        const parents = [];
-        for (const commit of commits) {
-          const parent = await history.parentOf(repo, commit);
-          if (parent) parents.push(parent);
-        }
+        const lines = stdout.split("\n").filter(Boolean).slice(0, 5);
+        const commits = lines.map((line) => line.split(" ")[0]);
+        const parents = lines.map((line) => line.split(" ")[1]).filter(Boolean);
         found = await history.nodePathspecs(repo, [...commits, ...parents], id);
       }
       if (!found.length) throw new GitCliError("NOT_FOUND", `記録にないノードです: ${text}`);
@@ -279,14 +277,30 @@ function createGitCommand(ctx) {
       if (!location.memo && location.dir) dirs.push(`${location.dir}/`);
     }
     const inside = (rel) => files.has(rel) || dirs.some((dir) => rel.startsWith(dir));
-    return async ({ hash, paths }) => {
+    const markdownOf = (paths) => paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+    /** 先に読んでおいた、記録ごとの前後の親（記録ごとに git を呼ばない）。 */
+    const around = new Map();
+    const touches = async ({ hash, paths, parent }) => {
       if (paths.some(inside)) return true;
-      const markdown = paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+      const markdown = markdownOf(paths);
       if (!markdown.length) return false;
-      const parents = await history.parentsAround(repo, hash, markdown);
-      for (const list of parents.values()) if (list.some((parent) => ids.has(parent))) return true;
+      const parents =
+        around.get(hash) ??
+        (await history.parentsAround(repo, hash, markdown, { split: true, parent }));
+      for (const { before, after } of parents.values())
+        if ([...before, ...after].some((parent) => ids.has(parent))) return true;
       return false;
     };
+    const prepare = async (commits) => {
+      const items = commits
+        .filter(({ hash, paths }) => !around.has(hash) && !paths.some(inside))
+        .map(({ hash, parent, paths }) => ({ commit: hash, parent, rels: markdownOf(paths) }))
+        .filter((item) => item.rels.length);
+      if (!items.length) return;
+      for (const [hash, parents] of await history.parentsAroundMany(repo, items))
+        around.set(hash, parents);
+    };
+    return { touches, prepare };
   }
 
   /** @type {Record<string, "flag" | "value">} */
@@ -321,7 +335,7 @@ function createGitCommand(ctx) {
       pickaxeRegex: options["-G"],
       range: start,
       paths: paths.length ? await pathspecsFor(repo, paths, start ? [start] : []) : [],
-      ...(options["--under"] ? { touches: underMatcher(repo, options["--under"]) } : {}),
+      ...(options["--under"] ? underMatcher(repo, options["--under"]) : {}),
     });
     return { repo, commits, oneline: Boolean(options["--oneline"]) };
   }
@@ -423,10 +437,16 @@ function createGitCommand(ctx) {
         };
       }
       const commit = await rev(repo, target);
-      const [info] = await history.log(repo, { limit: 1, range: commit });
-      const parent = await history.parentOf(repo, commit);
+      const [info] = await history.log(repo, { limit: 1, range: commit, withChanges: true });
+      const parent = info.parent;
       const base = parent ?? (await emptyTree(repo));
-      const diff = await history.diffNodes(repo, base, commit);
+      // 親との違いは log でもらっている（最初の記録は空と比べるので聞き直す）。
+      const diff = await history.diffNodes(
+        repo,
+        base,
+        commit,
+        parent ? { changes: info.changes } : {}
+      );
       const head = await headOf(repo);
       const header = [
         `commit ${info.hash}${decoration(info, head)}`,

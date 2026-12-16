@@ -186,9 +186,38 @@ function describeNode(entry, nameOf) {
  * @param {(id: string) => string | null} fallbackName いまのグラフでの名前
  */
 async function describeChanges(target, from, to, fallbackName = () => null) {
-  const key = `${target.gitDir}\0${from}\0${to}`;
-  const cached = cache.get(key);
-  const diff = cached ?? remember(key, await repo.diffNodes(target, from, to, { withNodes: true }));
+  const [described] = await describeChangesMany(target, [{ from, to }], fallbackName);
+  return described;
+}
+
+/**
+ * いくつもの記録の describeChanges を、まとめて作る（中身は 1 回で読む）。
+ * `changes` があれば、変わったファイルを git に聞き直さない（log でもらったもの）。
+ * @param {{ gitDir: string }} target
+ * @param {{ from: string, to: string, changes?: [string, string][] }[]} items
+ * @param {(id: string) => string | null} [fallbackName]
+ */
+async function describeChangesMany(target, items, fallbackName = () => null) {
+  const keyOf = ({ from, to }) => `${target.gitDir}\0${from}\0${to}`;
+  /** @type {Map<string, any>} */
+  const found = new Map();
+  for (const item of items)
+    if (cache.has(keyOf(item))) found.set(keyOf(item), cache.get(keyOf(item)));
+  const missing = items.filter((item) => !found.has(keyOf(item)));
+  if (missing.length) {
+    const ready = await Promise.all(
+      missing.map(async (item) => ({
+        ...item,
+        changes: item.changes ?? (await repo.changedFiles(target, item.from, item.to)),
+      }))
+    );
+    const diffs = await repo.diffNodesMany(target, ready, { withNodes: true });
+    ready.forEach((item, index) => found.set(keyOf(item), remember(keyOf(item), diffs[index])));
+  }
+  return items.map((item) => describeDiff(found.get(keyOf(item)), fallbackName));
+}
+
+function describeDiff(diff, fallbackName) {
   const known = new Map();
   for (const entry of diff.nodes) {
     if (entry.after?.name) known.set(entry.id, entry.after.name);
@@ -208,8 +237,8 @@ async function describeChanges(target, from, to, fallbackName = () => null) {
  */
 async function bodyChange(target, from, to, id) {
   const [before, after] = await Promise.all([
-    from ? repo.nodeAt(target, from, id) : null,
-    repo.nodeAt(target, to, id),
+    from ? repo.nodeAt(target, from, id, { files: false }) : null,
+    repo.nodeAt(target, to, id, { files: false }),
   ]);
   return {
     name: after?.node.name ?? before?.node.name ?? "",
@@ -256,12 +285,27 @@ function nodeMatcher(target, graph, locations, start, { descendants = true } = {
       dirs.push(`${location.dir}/assets/`, `${location.dir}/attachments/`);
   }
   const inside = (rel) => files.has(rel) || dirs.some((dir) => rel.startsWith(dir));
-  const matcher = async ({ hash, paths }) => {
+  const markdownOf = (paths) => paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+  /** 先に読んでおいた、記録ごとの前後の親（prepare）。 */
+  const around = new Map();
+  /** これから確かめる記録の分を、まとめて読んでおく（記録ごとに git を呼ばない）。 */
+  const prepare = async (commits) => {
+    const items = commits
+      .filter(({ hash, paths }) => !around.has(hash) && !paths.some(inside))
+      .map(({ hash, parent, paths }) => ({ commit: hash, parent, rels: markdownOf(paths) }))
+      .filter((item) => item.rels.length);
+    if (!items.length) return;
+    for (const [hash, parents] of await repo.parentsAroundMany(target, items))
+      around.set(hash, parents);
+  };
+  const matcher = async ({ hash, paths, parent }) => {
     if (paths.some(inside)) return true;
-    const markdown = paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+    const markdown = markdownOf(paths);
     if (!markdown.length) return false;
     // 子として入った・出たノード（親のつながりが変わったもの）。
-    const parents = await repo.parentsAround(target, hash, markdown, { split: true });
+    const parents =
+      around.get(hash) ??
+      (await repo.parentsAround(target, hash, markdown, { split: true, parent }));
     for (const { before, after } of parents.values()) {
       const was = new Set(before);
       const will = new Set(after);
@@ -270,7 +314,7 @@ function nodeMatcher(target, graph, locations, start, { descendants = true } = {
     }
     return false;
   };
-  return Object.assign(matcher, { ids });
+  return Object.assign(matcher, { ids, prepare });
 }
 
-module.exports = { describeChanges, bodyChange, lineDiff, nodeMatcher };
+module.exports = { describeChanges, describeChangesMany, bodyChange, lineDiff, nodeMatcher };

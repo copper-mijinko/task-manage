@@ -23,13 +23,18 @@
   let items = $state([]);
   let more = $state(false);
   let loading = $state(true);
+  // 一度読み終えたら、読み直しの間も前の結果（0 件なら「ありません」）を出したままにする。
+  let loaded = $state(false);
   let unavailable = $state("");
 
   let workspacePath = $derived($workspace_graph_store.workspacePath);
 
   let generation = 0;
   async function load() {
-    if (!workspacePath || !nodeId) return;
+    if (!workspacePath || !nodeId) {
+      loading = false;
+      return;
+    }
     const mine = ++generation;
     loading = true;
     try {
@@ -47,7 +52,10 @@
       items = [];
       unavailable = "履歴を読めません";
     } finally {
-      if (mine === generation) loading = false;
+      if (mine === generation) {
+        loading = false;
+        loaded = true;
+      }
     }
   }
   $effect(() => {
@@ -96,7 +104,7 @@
 
 <div class="NodeHistory">
   <h3>履歴</h3>
-  {#if loading && !items.length}
+  {#if loading && !loaded}
     <p class="Muted">読み込んでいます…</p>
   {:else if unavailable}
     <p class="Muted">{unavailable}</p>

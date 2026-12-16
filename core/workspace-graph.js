@@ -40,6 +40,7 @@ const { extensionFromMimeType, safeFileName, uniqueFileName } = require("./store
 const recorder = require("./history/recorder");
 const historyRepo = require("./history/repo");
 const historyFeed = require("./history/feed");
+const historyGit = require("./history/git");
 const { planSummary } = require("./plan/summary");
 
 const queues = new Map();
@@ -48,6 +49,22 @@ const states = new Map();
 
 /** @type {(message: string) => void} */
 let warnHandler = () => {};
+
+/** 書き込みの巻き戻しで戻せなかったものをログに書く（一部だけ書かれたまま残りうる）。 */
+function warnUnrolled(workspacePath, unrolled) {
+  if (unrolled?.length)
+    warnHandler(`${workspacePath}: 書き込みを途中で戻しきれませんでした: ${unrolled.join(" / ")}`);
+}
+
+/** applyToDisk を呼び、途中で失敗して戻しきれなかったものがあればログに書く。 */
+async function applyToDiskLogged(state, before, after, options) {
+  try {
+    return await applyToDisk(state, before, after, options);
+  } catch (error) {
+    warnUnrolled(state.workspacePath, /** @type {any} */ (error)?.unrolled);
+    throw error;
+  }
+}
 
 /** 読み込み時の警告（手で直したファイルの誤りなど）の出し先を決める。 */
 function setWarningHandler(handler) {
@@ -62,6 +79,8 @@ function setWarningHandler(handler) {
  */
 function setHistoryRoot(dir, options = {}) {
   recorder.configure(dir, { ...options, onWarn: (message) => warnHandler(message), enqueue });
+  historyGit.setSlowHandler((message) => warnHandler(`変更の記録: ${message}`));
+  historyRepo.setWarningHandler((message) => warnHandler(`変更の記録: ${message}`));
 }
 
 /** 記録できなかったときの、書き込みを止める誤り。 */
@@ -264,14 +283,20 @@ function forgetWorkspace(workspacePath) {
 
 /** 履歴から外れた段のごみ箱を片付ける（失敗しても操作には影響しない）。 */
 async function tidyHistory(state, droppedSeqs) {
+  const note = (error) =>
+    warnHandler(
+      `${state.workspacePath}: 古い「元に戻す」の段を片付けられませんでした: ${error.message}`
+    );
   for (const seq of droppedSeqs) {
-    await removeStep(state.workspacePath, "undo", seq).catch(() => {});
-    await removeStep(state.workspacePath, "redo", seq).catch(() => {});
+    await removeStep(state.workspacePath, "undo", seq).catch(note);
+    await removeStep(state.workspacePath, "redo", seq).catch(note);
   }
   await collectTrash(
     state.workspacePath,
     new Set([...state.history.undo, ...state.history.redo])
-  ).catch(() => {});
+  ).catch((error) =>
+    warnHandler(`${state.workspacePath}: ごみ箱を片付けられませんでした: ${error.message}`)
+  );
 }
 
 const BODY_READ_CONCURRENCY = 16;
@@ -396,12 +421,13 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, met
     const before = state.graph;
     const { after, selectedNodeIds = [], copiedFrom = {} } = await action(state);
     const seq = state.history.nextSeq;
-    const transaction = await applyToDisk(state, before, after, { seq, copiedFrom });
+    const transaction = await applyToDiskLogged(state, before, after, { seq, copiedFrom });
     try {
       const patch = patchFrom(before, transaction.changedIds, transaction.fieldKeys);
       await writeStep(workspacePath, "undo", makeStep(seq, patch, transaction.trashed, meta));
     } catch (error) {
       await transaction.rollback();
+      warnUnrolled(state.workspacePath, transaction.unrolled);
       throw error;
     }
     // ここから先は確定。
@@ -621,6 +647,9 @@ async function changeHistory(workspacePath, direction, expectedRevision, guard =
       step = await readStep(workspacePath, direction, seq);
     } catch (error) {
       // 読めない段は、いつまでも残すと毎回失敗するので捨てる。
+      warnHandler(
+        `${workspacePath}: 読めない「${direction === "undo" ? "元に戻す" : "やり直す"}」の段 ${seq} を捨てます: ${/** @type {any} */ (error)?.message}`
+      );
       await removeStep(workspacePath, direction, seq).catch(() => {});
       state.history[direction] = source.slice(0, -1);
       throw new Error(
@@ -647,7 +676,7 @@ async function changeHistory(workspacePath, direction, expectedRevision, guard =
     restored.revision = before.revision + 1;
     validateGraph(restored);
 
-    const transaction = await applyToDisk(state, before, restored, {
+    const transaction = await applyToDiskLogged(state, before, restored, {
       seq,
       trashedIn: step.trashed ?? {},
     });
@@ -658,6 +687,7 @@ async function changeHistory(workspacePath, direction, expectedRevision, guard =
     } catch (error) {
       await removeStep(workspacePath, other, seq).catch(() => {});
       await transaction.rollback();
+      warnUnrolled(state.workspacePath, transaction.unrolled);
       throw error;
     }
     await transaction.finalize();
@@ -797,13 +827,16 @@ const coded = (code, message, detail) =>
  *   body でその本文、plan で計画の id（trailer の Plan）
  */
 async function historyFor(workspacePath, { sync = true, cut = false, subject, body, plan } = {}) {
+  const asked = Date.now();
   return enqueue(workspacePath, async () => {
+    const timing = { queued: Date.now() - asked, synced: 0 };
     const key = workspaceQueueKey(workspacePath);
     const state = await getState(workspacePath);
     if (!recorder.enabled())
       throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
     let repo;
     let recorded = null;
+    const syncing = Date.now();
     try {
       if (sync || cut)
         recorded = await recorder.sync(key, state, {
@@ -816,8 +849,10 @@ async function historyFor(workspacePath, { sync = true, cut = false, subject, bo
     } catch (error) {
       throw historyError(error);
     }
+    timing.synced = Date.now() - syncing;
     if (!repo) throw coded("HISTORY_OFF", "変更の記録がありません");
     return {
+      timing,
       repo,
       graph: state.graph,
       locations: state.locations,
@@ -1175,18 +1210,31 @@ const SEARCH_NODE_LIMIT = 50;
  *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ
  */
 async function listWorkspaceHistory(workspacePath, options = {}) {
+  const started = Date.now();
   const {
     repo: target,
     graph,
     locations,
     pending,
+    timing,
   } = await historyFor(workspacePath, {
     sync: true,
   });
+  const report = (count) => {
+    const ms = Date.now() - started;
+    if (ms < historyGit.SLOW_MS) return;
+    const sec = (value) => `${(value / 1000).toFixed(1)} 秒`;
+    warnHandler(
+      `変更の記録: 履歴の一覧に ${sec(ms)}（順番待ち ${sec(timing.queued)}・取り込み ${sec(timing.synced)}・一覧づくり ${sec(ms - timing.queued - timing.synced)}、${count} 件）: ${workspacePath}`
+    );
+  };
   const limit = Math.min(Math.max(Number(options.limit) || HISTORY_PAGE, 1), 100);
   const nameNow = (id) => graph.nodes[id]?.name ?? null;
   const head = await historyRepo.headCommit(target);
-  if (!head) return { entries: [], more: false };
+  if (!head) {
+    report(0);
+    return { entries: [], more: false };
+  }
   if (options.cursor !== undefined && !OBJECT_ID.test(String(options.cursor)))
     throw coded("USAGE", "履歴の位置が正しくありません");
   let range;
@@ -1241,6 +1289,13 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
   const commits = await historyRepo.log(target, {
     limit: limit + 1,
     range,
+    head,
+    withChanges: true,
+    prepare: async (chunk) => {
+      const asked = chunk.filter((commit) => whoMatches(commit.origin, commit.actor));
+      if (named) await named.prepare(asked.filter((commit) => !found?.has(commit.hash)));
+      if (node) await node.prepare(asked);
+    },
     touches: async (commit) => {
       if (!whoMatches(commit.origin, commit.actor)) return false;
       // 「記録を始める」は中身を並べないので、文字やノードで絞るときは出さない。
@@ -1280,12 +1335,20 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
         total: described.nodes.length,
       });
   }
-  for (const commit of commits.slice(0, limit)) {
-    const parent = await historyRepo.parentOf(target, commit.hash);
-    const start = commit.origin === "start" || !parent;
-    const described = start
-      ? { nodes: [] }
-      : await historyFeed.describeChanges(target, parent, commit.hash, nameNow);
+  const page = commits.slice(0, limit);
+  const isStart = (commit) => commit.origin === "start" || !commit.parent;
+  // 記録ごとの変化は、中身をまとめて 1 回で読む（Windows では git の起動 1 回が重い）。
+  const describedAll = await historyFeed.describeChangesMany(
+    target,
+    page
+      .filter((commit) => !isStart(commit))
+      .map((commit) => ({ from: commit.parent, to: commit.hash, changes: commit.changes })),
+    nameNow
+  );
+  let describedAt = 0;
+  for (const commit of page) {
+    const parent = commit.parent;
+    const described = isStart(commit) ? { nodes: [] } : describedAll[describedAt++];
     entries.push({
       hash: commit.hash,
       from: parent ?? EMPTY_TREE,
@@ -1304,6 +1367,7 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
       total: described.nodes.length,
     });
   }
+  report(entries.length);
   return {
     entries,
     more,
@@ -1319,7 +1383,10 @@ async function planOf(target, commit, nameNow) {
   try {
     const note = await historyRepo.readNote(target, commit.hash);
     if (note) return { ...planSummary(JSON.parse(note), nameNow), id: commit.plan };
-  } catch {
+  } catch (error) {
+    warnHandler(
+      `変更の記録: 計画 ${commit.plan} のメモを読めませんでした: ${/** @type {any} */ (error)?.message}`
+    );
     // 読めない計画は、本文で代える。
   }
   return { id: commit.plan, missing: true, text: commit.body ?? "" };

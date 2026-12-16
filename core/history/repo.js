@@ -80,10 +80,26 @@ async function openRepo({ historyRoot, workspacePath, workspaceId, create = true
   return null;
 }
 
+/** 記録の作業ファイルが壊れていたときの知らせ先（アプリはログに書く）。 */
+let warnBroken = (/** @type {string} */ _message) => {};
+function setWarningHandler(handler) {
+  warnBroken = typeof handler === "function" ? handler : () => {};
+}
+
+/** 無いのは普通（まだ作っていない）。あるのに読めないときだけ知らせる。 */
+function noteBroken(file, error) {
+  if (/** @type {any} */ (error)?.code === "ENOENT") return;
+  warnBroken(
+    `${file} を読めないので、無いものとして扱います: ${/** @type {any} */ (error)?.message}`
+  );
+}
+
 async function readInfo(gitDir) {
+  const file = path.join(gitDir, REPO_INFO);
   try {
-    return JSON.parse(await fs.promises.readFile(path.join(gitDir, REPO_INFO), "utf8"));
-  } catch {
+    return JSON.parse(await fs.promises.readFile(file, "utf8"));
+  } catch (error) {
+    noteBroken(file, error);
     return null;
   }
 }
@@ -275,14 +291,15 @@ const PENDING_FILE = "tm-pending.json";
 
 /** @returns {Promise<Pending | null>} */
 async function readPending(repo) {
+  const file = path.join(repo.gitDir, PENDING_FILE);
   try {
-    const value = JSON.parse(
-      await fs.promises.readFile(path.join(repo.gitDir, PENDING_FILE), "utf8")
-    );
-    return value && typeof value.tree === "string" && typeof value.origin === "string"
-      ? value
-      : null;
-  } catch {
+    const value = JSON.parse(await fs.promises.readFile(file, "utf8"));
+    if (value && typeof value.tree === "string" && typeof value.origin === "string") return value;
+    // 記録を待っていた変更は、次の記録に「外の変更」として入る（変更そのものは失わない）。
+    if (value) warnBroken(`${file} の形が正しくないので、待っている変更の書き手と見出しを捨てます`);
+    return null;
+  } catch (error) {
+    noteBroken(file, error);
     return null;
   }
 }
@@ -386,18 +403,27 @@ function bodyOf(text) {
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {{ limit?: number, since?: string, until?: string, author?: string, grep?: string,
  *   pickaxe?: string, pickaxeRegex?: string, paths?: string[], range?: string,
- *   ignoreCase?: boolean,
+ *   ignoreCase?: boolean, head?: string, withChanges?: boolean,
+ *   prepare?: (commits: { hash: string, parent: string | null, paths: string[] }[]) => Promise<void>,
  *   touches?: (commit: { hash: string, paths: string[], origin: string | null,
  *     actor: string | null, message: string }) => boolean | Promise<boolean> }} [options]
  *   touches: これに当たる記録だけにする（ノードの配下で絞る）。paths は変わったファイル
+ *   head: いちばん新しい記録が分かっていれば渡す（聞き直さない）
+ *   withChanges: 各記録に changes（[状態, パス]）も付ける
+ *   prepare: touches の前に、記録 100 件ずつ渡す（絞り込みが中身をまとめて読むため）
  */
+/** 絞り込みのために中身をまとめて読む単位（記録の数）。 */
+const LOG_CHUNK = 100;
+
 async function log(repo, options = {}) {
-  const head = await headCommit(repo);
+  const head = options.head ?? (await headCommit(repo));
   if (!head) return [];
-  const format = ["%H", "%h", "%aI", "%an", "%s", "%(trailers:only,unfold)", "%D", "%b"].join(
+  // 親（%P）と変わったファイル（状態つき）も一緒にもらう。記録ごとに git を呼び直さない
+  // （Windows では git の起動 1 回が重い）。
+  const format = ["%H", "%h", "%aI", "%an", "%s", "%(trailers:only,unfold)", "%D", "%P", "%b"].join(
     "%x1f"
   );
-  const args = ["log", `--format=%x1e${format}%x1f`, "--name-only", "--no-renames", "-z"];
+  const args = ["log", `--format=%x1e${format}%x1f`, "--name-status", "--no-renames", "-z"];
   if (options.limit && !options.touches) args.push(`--max-count=${options.limit}`);
   if (options.since) args.push(`--since=${options.since}`);
   if (options.until) args.push(`--until=${options.until}`);
@@ -414,11 +440,20 @@ async function log(repo, options = {}) {
     .filter((chunk) => chunk.trim())
     .map((chunk) => {
       const parts = chunk.split("\x1f");
-      const [hash, short, at, author, subject, trailerText, decorations, bodyText] = parts;
-      const names = (parts.slice(8).join("\x1f") ?? "")
+      const [hash, short, at, author, subject, trailerText, decorations, parentText, bodyText] =
+        parts;
+      const fields = (parts.slice(9).join("\x1f") ?? "")
         .split(/[\0\n]/)
         .map((name) => name.trim())
         .filter(Boolean);
+      /** @type {[string, string][]} */
+      const changes = [];
+      for (let i = 0; i + 1 < fields.length; i += 2) changes.push([fields[i][0], fields[i + 1]]);
+      const names = changes.map(([, rel]) => rel);
+      const parent =
+        String(parentText ?? "")
+          .trim()
+          .split(/\s+/)[0] || null;
       const trailers = parseTrailers(trailerText ?? "");
       const tags = String(decorations ?? "")
         .split(",")
@@ -428,6 +463,8 @@ async function log(repo, options = {}) {
       const nodeFiles = new Set(names.filter((name) => name.toLowerCase().endsWith(".md")));
       return {
         paths: names,
+        changes,
+        parent,
         hash,
         short,
         at,
@@ -449,10 +486,16 @@ async function log(repo, options = {}) {
       };
     });
   const result = [];
-  for (const { paths, ...commit } of commits) {
-    if (options.touches && !(await options.touches({ ...commit, paths }))) continue;
-    result.push(commit);
-    if (options.limit && result.length >= options.limit) break;
+  for (let at = 0; at < commits.length; at += LOG_CHUNK) {
+    const chunk = commits.slice(at, at + LOG_CHUNK);
+    // 絞り込みが中身を読むなら、この先の記録の分をまとめて先に読ませる（1 件ずつ git を呼ばない）。
+    if (options.touches && options.prepare)
+      await options.prepare(chunk.map(({ changes: _changes, ...commit }) => commit));
+    for (const { paths, changes, ...commit } of chunk) {
+      if (options.touches && !(await options.touches({ ...commit, paths }))) continue;
+      result.push(options.withChanges ? { ...commit, changes } : commit);
+      if (options.limit && result.length >= options.limit) return result;
+    }
   }
   return result;
 }
@@ -462,17 +505,21 @@ async function log(repo, options = {}) {
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {string} commit
  * @param {string[]} rels
- * @param {{ split?: boolean }} [options] split: 前と後を分けて返す（{ before, after }）
+ * @param {{ split?: boolean, parent?: string | null, blobs?: Map<string, Buffer | null> }} [options]
+ *   split: 前と後を分けて返す（{ before, after }）。parent: 1 つ前の記録が分かっていれば渡す。
+ *   blobs: 中身を先に読んでいれば渡す
  * @returns {Promise<Map<string, any>>} パス → 前後の親の id
  */
-async function parentsAround(repo, commit, rels, { split = false } = {}) {
-  const parent = await parentOf(repo, commit);
-  const specs = [];
-  for (const rel of rels) {
-    specs.push(`${commit}:${rel}`);
-    if (parent) specs.push(`${parent}:${rel}`);
+async function parentsAround(repo, commit, rels, { split = false, parent, blobs } = {}) {
+  if (parent === undefined) parent = await parentOf(repo, commit);
+  if (!blobs) {
+    const specs = [];
+    for (const rel of rels) {
+      specs.push(`${commit}:${rel}`);
+      if (parent) specs.push(`${parent}:${rel}`);
+    }
+    blobs = await readBlobs(repo, specs);
   }
-  const blobs = await readBlobs(repo, specs);
   const idsAt = (rev, rel) => {
     const data = rev ? blobs.get(`${rev}:${rel}`) : null;
     try {
@@ -490,6 +537,26 @@ async function parentsAround(repo, commit, rels, { split = false } = {}) {
     const before = idsAt(parent, rel);
     result.set(rel, split ? { before, after } : [...after, ...before]);
   }
+  return result;
+}
+
+/**
+ * いくつもの記録の parentsAround を、中身を 1 回で読んで作る。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {{ commit: string, parent: string | null, rels: string[] }[]} items
+ * @returns {Promise<Map<string, Map<string, { before: string[], after: string[] }>>>} 記録 → パス → 前後の親
+ */
+async function parentsAroundMany(repo, items) {
+  const specs = [];
+  for (const { commit, parent, rels } of items)
+    for (const rel of rels) {
+      specs.push(`${commit}:${rel}`);
+      if (parent) specs.push(`${parent}:${rel}`);
+    }
+  const blobs = await readBlobs(repo, [...new Set(specs)]);
+  const result = new Map();
+  for (const { commit, parent, rels } of items)
+    result.set(commit, await parentsAround(repo, commit, rels, { split: true, parent, blobs }));
   return result;
 }
 
@@ -667,17 +734,43 @@ function changedFields(before, after) {
 
 /**
  * 2 つの時点を、ノードごとに比べる。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {string} from
+ * @param {string} to
+ * @param {{ withNodes?: boolean, changes?: [string, string][] }} [options]
+ *   changes: 変わったファイルが分かっていれば渡す（git に聞き直さない）
  * @returns {Promise<{ nodes: any[], files: any[], counts: Record<string, number> }>}
  */
-async function diffNodes(repo, from, to, { withNodes = false } = {}) {
-  const changes = await changedFiles(repo, from, to);
-  const md = changes.filter(([, rel]) => isMarkdown(rel));
+async function diffNodes(repo, from, to, { withNodes = false, changes } = {}) {
+  const [diff] = await diffNodesMany(
+    repo,
+    [{ from, to, changes: changes ?? (await changedFiles(repo, from, to)) }],
+    { withNodes }
+  );
+  return diff;
+}
+
+/**
+ * いくつもの記録の diffNodes を、中身を 1 回で読んで作る（`changes` は log でもらったもの）。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {{ from: string, to: string, changes: [string, string][] }[]} items
+ * @param {{ withNodes?: boolean }} [options]
+ */
+async function diffNodesMany(repo, items, { withNodes = false } = {}) {
   const specs = [];
-  for (const [status, rel] of md) {
-    if (status !== "A") specs.push(`${from}:${rel}`);
-    if (status !== "D") specs.push(`${to}:${rel}`);
-  }
-  const blobs = await readBlobs(repo, specs);
+  for (const { from, to, changes } of items)
+    for (const [status, rel] of changes) {
+      if (!isMarkdown(rel)) continue;
+      if (status !== "A") specs.push(`${from}:${rel}`);
+      if (status !== "D") specs.push(`${to}:${rel}`);
+    }
+  const blobs = await readBlobs(repo, [...new Set(specs)]);
+  return items.map(({ from, to, changes }) => buildDiff(changes, blobs, from, to, withNodes));
+}
+
+/** 変わったファイルと読んだ中身から、ノードごとの変化を作る。 */
+function buildDiff(changes, blobs, from, to, withNodes) {
+  const md = changes.filter(([, rel]) => isMarkdown(rel));
   /** @type {Map<string, { before?: any, after?: any, beforeRel?: string, afterRel?: string }>} */
   const byId = new Map();
   /** フォルダー → ノードの id（画像・添付の持ち主）。 */
@@ -820,9 +913,13 @@ async function nodePathspecs(repo, treeishes, id) {
 
 /**
  * その時点の、あるノードのファイル（Markdown・画像・添付）。
+ * @param {{ gitDir: string, workTree?: string }} repo
+ * @param {string} treeish
+ * @param {string} id
+ * @param {{ files?: boolean }} [options] files: false なら画像・添付を調べない（files は空）
  * @returns {Promise<{ rel: string, node: any, files: { path: string, size: number }[] } | null>}
  */
-async function nodeAt(repo, treeish, id) {
+async function nodeAt(repo, treeish, id, { files = true } = {}) {
   const candidates = await nodeFilesAt(repo, treeish, id);
   if (!candidates.length) return null;
   const blobs = await readBlobs(
@@ -838,6 +935,8 @@ async function nodeAt(repo, treeish, id) {
       parsed = null;
     }
     if (!parsed || parsed.node.id !== id) continue;
+    // 本文だけ要るときは、画像・添付の一覧と大きさを調べない（git を 2 回減らす）。
+    if (!files) return { rel, node: parsed.node, files: [] };
     const parts = rel.split("/");
     const own = [rel];
     if (FOLDER_FILES.has(parts.at(-1)) && parts.length > 1) {
@@ -1003,6 +1102,7 @@ async function compact(repo) {
 }
 
 module.exports = {
+  setWarningHandler,
   BRANCH,
   HistoryError,
   GitError,
@@ -1021,6 +1121,7 @@ module.exports = {
   resolveRev,
   log,
   parentsAround,
+  parentsAroundMany,
   listTags,
   addTag,
   removeTag,
@@ -1029,6 +1130,7 @@ module.exports = {
   changedFiles,
   extractMarkdown,
   diffNodes,
+  diffNodesMany,
   changedFields,
   nodePathspecs,
   nodeFilesAt,

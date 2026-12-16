@@ -367,4 +367,41 @@ describe("配布物の git（MinGit）", () => {
     const resolved = require("../../core/history/git.js").resolveGitBinary;
     expect(resolved()).toBe(process.env.TASK_MANAGE_GIT || "git");
   });
+
+  it("Windows では cmd\\git.exe を通さず mingw64\\bin\\git.exe を直接呼び、PATH にその置き場所を足す", () => {
+    const git = require("../../core/history/git.js");
+    const resources = fs.mkdtempSync(path.join(os.tmpdir(), "tm-mingit-"));
+    const root = path.join(resources, "mingit");
+    for (const rel of ["cmd/git.exe", "mingw64/bin/git.exe"]) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), "");
+    }
+    const saved = {
+      platform: Object.getOwnPropertyDescriptor(process, "platform"),
+      resourcesPath: /** @type {any} */ (process).resourcesPath,
+      override: process.env.TASK_MANAGE_GIT,
+    };
+    try {
+      delete process.env.TASK_MANAGE_GIT;
+      /** @type {any} */ (process).resourcesPath = resources;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      const binary = git.resolveGitBinary();
+      expect(binary).toBe(path.join(root, "mingw64", "bin", "git.exe"));
+      const env = git.withBundledPath({ Path: "C:\\Windows" }, binary);
+      expect(env.Path.split(path.delimiter).slice(0, 2)).toEqual([
+        path.join(root, "mingw64", "bin"),
+        path.join(root, "usr", "bin"),
+      ]);
+      expect(env.Path.endsWith("C:\\Windows")).toBe(true);
+      // 中の git.exe が無い古い同梱物なら、これまでどおり cmd\git.exe。
+      fs.rmSync(path.join(root, "mingw64"), { recursive: true });
+      expect(git.resolveGitBinary()).toBe(path.join(root, "cmd", "git.exe"));
+      expect(git.withBundledPath({ PATH: "x" }, git.resolveGitBinary())).toEqual({ PATH: "x" });
+    } finally {
+      if (saved.platform) Object.defineProperty(process, "platform", saved.platform);
+      /** @type {any} */ (process).resourcesPath = saved.resourcesPath;
+      if (saved.override !== undefined) process.env.TASK_MANAGE_GIT = saved.override;
+      fs.rmSync(resources, { recursive: true, force: true });
+    }
+  });
 });

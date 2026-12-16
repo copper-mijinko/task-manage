@@ -108,6 +108,115 @@ describe("変更の履歴（画面用の読み方）", () => {
     ]);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "一覧・絞り込み・本文の差分は、記録の数によらず git を数回だけ呼ぶ（Windows では起動 1 回が重い）",
+    async () => {
+      await workspaceGraph.readWorkspaceGraph(workspace);
+      for (let i = 0; i < 6; i += 1) {
+        // 本文の変更と、移動（親のつながりだけが変わる）を混ぜる。
+        await cli(update("t1", { body: `本文 ${i}` }), { actor: "Claude", reason: `直す ${i}` });
+        await workspaceGraph.historyFor(workspace, { cut: true });
+        await cli(
+          i % 2
+            ? { type: "move", childId: "t2", fromParentId: "p2", toParentId: "p1" }
+            : { type: "move", childId: "t2", fromParentId: "p1", toParentId: "p2" },
+          { actor: "Codex", reason: `移す ${i}` }
+        );
+        await workspaceGraph.historyFor(workspace, { cut: true });
+      }
+      const calls = path.join(base, "calls.log");
+      const wrapper = path.join(base, "git-wrap.sh");
+      fs.writeFileSync(wrapper, `#!/bin/sh\necho "$*" >> "${calls}"\nexec git "$@"\n`, {
+        mode: 0o755,
+      });
+      const saved = process.env.TASK_MANAGE_GIT;
+      process.env.TASK_MANAGE_GIT = wrapper;
+      /** その操作で呼んだ git の命令の名前。 */
+      const counted = async (run) => {
+        fs.writeFileSync(calls, "");
+        const result = await run();
+        const commands = fs
+          .readFileSync(calls, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => line.replace(/-c \S+ /g, "").split(" ")[0]);
+        return {
+          result,
+          commands,
+          count: (name) => commands.filter((item) => item === name).length,
+        };
+      };
+      try {
+        const all = await counted(() => list());
+        expect(all.result.entries.filter((entry) => !entry.first)).toHaveLength(12);
+        expect(all.result.entries[0].changes).toEqual([
+          expect.objectContaining({
+            id: "t2",
+            fields: [expect.objectContaining({ field: "parents" })],
+          }),
+        ]);
+        // 記録ごとの rev-parse（1 つ前）・diff-tree（変わったファイル）・cat-file（中身）はしない。
+        expect(all.count("diff-tree")).toBe(0);
+        expect(all.count("cat-file")).toBeLessThanOrEqual(1);
+        expect(all.commands.length).toBeLessThanOrEqual(8);
+
+        // 詳細ペインの「履歴」（そのノードだけ）・ノードと配下で絞る。p2 は t2 の出入りで当たる。
+        for (const options of [{ nodeId: "p2", descendants: false, limit: 3 }, { nodeId: "p2" }]) {
+          const byNode = await counted(() => list(options));
+          expect(byNode.result.entries.map((entry) => entry.subject)).toEqual(
+            expect.arrayContaining(["移す 5", "移す 4"])
+          );
+          expect(byNode.result.entries.every((entry) => entry.subject.startsWith("移す"))).toBe(
+            true
+          );
+          expect(byNode.count("cat-file")).toBeLessThanOrEqual(2);
+          expect(byNode.commands.length).toBeLessThanOrEqual(9);
+        }
+
+        // 文字で探す（ノード名に当たる記録も）。
+        const byText = await counted(() => list({ query: "請求書" }));
+        expect(byText.result.entries.length).toBeGreaterThan(0);
+        expect(byText.commands.length).toBeLessThanOrEqual(13);
+
+        // 本文を見る: 画像・添付を調べない。
+        const entry = all.result.entries.find((item) => item.subject === "直す 5");
+        const body = await counted(() =>
+          workspaceGraph.readHistoryBody(workspace, {
+            from: entry.from,
+            to: entry.to,
+            nodeId: "t1",
+          })
+        );
+        expect(body.result.lines).toEqual([
+          { type: "del", text: "本文 4" },
+          { type: "add", text: "本文 5" },
+        ]);
+        expect(body.count("ls-tree")).toBe(0);
+        expect(body.commands.length).toBeLessThanOrEqual(4);
+      } finally {
+        if (saved === undefined) delete process.env.TASK_MANAGE_GIT;
+        else process.env.TASK_MANAGE_GIT = saved;
+      }
+    }
+  );
+
+  it("記録の作業ファイルが壊れていたらログに書く（無いのは普通なので書かない）", async () => {
+    const warnings = [];
+    workspaceGraph.setWarningHandler((message) => warnings.push(message));
+    try {
+      await workspaceGraph.readWorkspaceGraph(workspace);
+      await list();
+      expect(warnings).toEqual([]);
+      const target = await repoOf();
+      fs.writeFileSync(path.join(target.gitDir, "tm-pending.json"), "{ 壊れた");
+      await list();
+      expect(warnings.some((message) => message.includes("tm-pending.json を読めない"))).toBe(true);
+    } finally {
+      workspaceGraph.setWarningHandler(null);
+    }
+  });
+
   it("誰が・文字・ノードで絞り、ページを送れる", async () => {
     await workspaceGraph.readWorkspaceGraph(workspace);
     await gui(update("t1", { name: "見積" }));
