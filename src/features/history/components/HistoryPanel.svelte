@@ -42,6 +42,17 @@
   let loading = $state(true);
   // 一度読み終えたら、読み直しの間も前の結果（0 件なら「ありません」）を出したままにする。
   let loaded = $state(false);
+  // 最初の読み込みが長いとき（はじめての取り込みなど）は、待っている理由を出す。
+  const SLOW_MS = 3000;
+  let slow = $state(false);
+  $effect(() => {
+    if (!loading || loaded) {
+      slow = false;
+      return;
+    }
+    const timer = setTimeout(() => (slow = true), SLOW_MS);
+    return () => clearTimeout(timer);
+  });
   let loadingMore = $state(false);
   let error = $state("");
   let query = $state("");
@@ -424,7 +435,12 @@
       {#if error}
         <p class="Empty" role="alert">{error}</p>
       {:else if loading && !loaded}
-        <p class="Empty">読み込んでいます…</p>
+        <p class="Empty">
+          読み込んでいます…{#if slow}<span class="Slow"
+              >はじめて開くときは、ワークスペースのファイルを記録に取り込みます。添付が多い・OneDrive
+              などの同期フォルダーにあると、数分かかることがあります。</span
+            >{/if}
+        </p>
       {:else if !entries.length}
         <p class="Empty">
           {settled.trim() || who || nodeId ? "当てはまる変更はありません" : "まだ変更はありません"}
@@ -659,6 +675,11 @@
     padding: var(--sp4) var(--sp3);
     color: var(--fg-muted);
     font-size: var(--font-body-sm);
+  }
+  .Slow {
+    display: block;
+    margin-top: var(--sp2);
+    max-width: 36em;
   }
   .Entries {
     margin: 0;

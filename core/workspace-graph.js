@@ -80,6 +80,7 @@ function setWarningHandler(handler) {
 function setHistoryRoot(dir, options = {}) {
   recorder.configure(dir, { ...options, onWarn: (message) => warnHandler(message), enqueue });
   historyGit.setSlowHandler((message) => warnHandler(`変更の記録: ${message}`));
+  historyRepo.setWarningHandler((message) => warnHandler(`変更の記録: ${message}`));
 }
 
 /** 記録できなかったときの、書き込みを止める誤り。 */
@@ -1290,6 +1291,11 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
     range,
     head,
     withChanges: true,
+    prepare: async (chunk) => {
+      const asked = chunk.filter((commit) => whoMatches(commit.origin, commit.actor));
+      if (named) await named.prepare(asked.filter((commit) => !found?.has(commit.hash)));
+      if (node) await node.prepare(asked);
+    },
     touches: async (commit) => {
       if (!whoMatches(commit.origin, commit.actor)) return false;
       // 「記録を始める」は中身を並べないので、文字やノードで絞るときは出さない。

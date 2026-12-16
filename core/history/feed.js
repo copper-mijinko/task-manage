@@ -237,8 +237,8 @@ function describeDiff(diff, fallbackName) {
  */
 async function bodyChange(target, from, to, id) {
   const [before, after] = await Promise.all([
-    from ? repo.nodeAt(target, from, id) : null,
-    repo.nodeAt(target, to, id),
+    from ? repo.nodeAt(target, from, id, { files: false }) : null,
+    repo.nodeAt(target, to, id, { files: false }),
   ]);
   return {
     name: after?.node.name ?? before?.node.name ?? "",
@@ -285,12 +285,27 @@ function nodeMatcher(target, graph, locations, start, { descendants = true } = {
       dirs.push(`${location.dir}/assets/`, `${location.dir}/attachments/`);
   }
   const inside = (rel) => files.has(rel) || dirs.some((dir) => rel.startsWith(dir));
-  const matcher = async ({ hash, paths }) => {
+  const markdownOf = (paths) => paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+  /** 先に読んでおいた、記録ごとの前後の親（prepare）。 */
+  const around = new Map();
+  /** これから確かめる記録の分を、まとめて読んでおく（記録ごとに git を呼ばない）。 */
+  const prepare = async (commits) => {
+    const items = commits
+      .filter(({ hash, paths }) => !around.has(hash) && !paths.some(inside))
+      .map(({ hash, parent, paths }) => ({ commit: hash, parent, rels: markdownOf(paths) }))
+      .filter((item) => item.rels.length);
+    if (!items.length) return;
+    for (const [hash, parents] of await repo.parentsAroundMany(target, items))
+      around.set(hash, parents);
+  };
+  const matcher = async ({ hash, paths, parent }) => {
     if (paths.some(inside)) return true;
-    const markdown = paths.filter((rel) => rel.toLowerCase().endsWith(".md"));
+    const markdown = markdownOf(paths);
     if (!markdown.length) return false;
     // 子として入った・出たノード（親のつながりが変わったもの）。
-    const parents = await repo.parentsAround(target, hash, markdown, { split: true });
+    const parents =
+      around.get(hash) ??
+      (await repo.parentsAround(target, hash, markdown, { split: true, parent }));
     for (const { before, after } of parents.values()) {
       const was = new Set(before);
       const will = new Set(after);
@@ -299,7 +314,7 @@ function nodeMatcher(target, graph, locations, start, { descendants = true } = {
     }
     return false;
   };
-  return Object.assign(matcher, { ids });
+  return Object.assign(matcher, { ids, prepare });
 }
 
 module.exports = { describeChanges, describeChangesMany, bodyChange, lineDiff, nodeMatcher };
