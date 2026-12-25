@@ -4,7 +4,6 @@ import { saveStatus } from "@stores/save_status";
 import { toUserError, userErrorMessage } from "@lib/utils/error_messages";
 import { showNotice } from "@stores/notice";
 import { describeHistoryStep } from "@features/workspace/utils/graph_change";
-import { filter } from "@features/search/stores/search";
 import type {
   GraphCommandOrigin,
   WorkspaceGraph,
@@ -30,114 +29,9 @@ const state = writable<GraphStoreState>({
 let operation = Promise.resolve<unknown>(undefined);
 let generation = 0;
 
-/**
- * 全ノードの本文。読み込みでは本文を読まない（`bodyLoaded: false`）ので、本文の検索や
- * 全メモの形式変換のように、全ノードの本文が要るときだけまとめて読んで、ここに置く。
- * 1 つのノードの本文は、開いたときに `application.loadBody` が読む。
- */
-export interface NodeBody {
-  body: unknown;
-  format: string;
-}
-export const node_bodies = writable<Record<string, NodeBody>>({});
-/**
- * 全ノードの本文を読んでいる最中か（`loading`）、読めなかったか（`error`）。本文の検索は、
- * 読み終わるまで結果（件数）が確定しないので、画面に出して知らせる。
- */
-export const bodies_status = writable<"idle" | "loading" | "error">("idle");
-/**
- * 読み込みが `BODIES_SLOW_MS` を超えて続いているか。速い読み込みで「読み込み中」の表示が
- * 一瞬だけ出て消える（ちらつく）のを避けるため、表示はこちらを使う。
- */
-export const BODIES_SLOW_MS = 250;
-export const bodies_slow = writable(false);
-let slowTimer: ReturnType<typeof setTimeout> | undefined;
-function stopSlowTimer() {
-  clearTimeout(slowTimer);
-  slowTimer = undefined;
-  bodies_slow.set(false);
-}
 /** 読んだ本文が古くなった（ワークスペースを読み込み直した）ときに増える。 */
 export const bodies_epoch = writable(0);
-let bodiesKey = "";
-let bodiesPending: Promise<Record<string, NodeBody>> | undefined;
-
-function clearNodeBodies() {
-  stopSlowTimer();
-  bodies_status.set("idle");
-  bodies_epoch.update((epoch) => epoch + 1);
-  node_bodies.set({});
-  bodiesKey = "";
-  bodiesPending = undefined;
-}
-
-/** 全ノードの本文を読む（読んだものは、ワークスペースを読み直すまで持つ）。 */
-export function ensureAllBodies(): Promise<Record<string, NodeBody>> {
-  const workspacePath = get(state).workspacePath;
-  if (!workspacePath) return Promise.resolve({});
-  const key = `${workspacePath}\0${generation}`;
-  if (bodiesKey === key && bodiesPending) return bodiesPending;
-  bodiesKey = key;
-  bodies_status.set("loading");
-  clearTimeout(slowTimer);
-  slowTimer = setTimeout(() => {
-    if (bodiesKey === key && get(bodies_status) === "loading") bodies_slow.set(true);
-  }, BODIES_SLOW_MS);
-  const pending = platform
-    .wsReadAllNodeBodies(workspacePath)
-    .then((bodies) => {
-      if (bodiesKey === key) {
-        node_bodies.set(bodies);
-        stopSlowTimer();
-        bodies_status.set("idle");
-      }
-      return bodies;
-    })
-    .catch((error) => {
-      // 読めなかったら、次に必要になったときにもう一度読む。
-      if (bodiesKey === key) {
-        bodiesKey = "";
-        stopSlowTimer();
-        bodies_status.set("error");
-      }
-      throw error;
-    });
-  bodiesPending = pending;
-  return pending;
-}
-
-/** 本文の検索がオンか。 */
-const bodySearchOn = () => (get(filter)?.search_memo?.length ?? 0) > 0;
-
-/**
- * 差分で本文を持つノード（編集の結果）は、本文を読んだものを捨てる。本文を持たない
- * ノードが増えたとき（作成の取り消しなど）は、本文の検索がオンなら読み直す。
- */
-function syncBodiesWithDelta(delta: WorkspaceGraphDelta) {
-  const dropped: string[] = [];
-  let unread = false;
-  for (const [id, node] of Object.entries(delta.nodes)) {
-    if (node === null || node.bodyLoaded !== false) dropped.push(id);
-    else unread = true;
-  }
-  if (dropped.length > 0) {
-    const current = get(node_bodies);
-    if (dropped.some((id) => id in current)) {
-      const next = { ...current };
-      for (const id of dropped) delete next[id];
-      node_bodies.set(next);
-    }
-  }
-  if (unread && bodySearchOn()) {
-    bodiesKey = "";
-    void ensureAllBodies().catch(() => {});
-  }
-}
-
-// 本文の検索をオンにしたら、全ノードの本文を読む。
-filter.subscribe(() => {
-  if (bodySearchOn() && get(state).graph) void ensureAllBodies().catch(() => {});
-});
+const forgetBodies = () => bodies_epoch.update((epoch) => epoch + 1);
 
 /**
  * 条件を満たすときだけ状態を置き換える。
@@ -202,7 +96,6 @@ function graphFromPayload(
   // もう持っている（自分の操作の結果が、通知より先に届いたときなど）。
   if (delta.revision <= current.revision) return current;
   if (delta.baseRevision !== current.revision) return undefined;
-  syncBodiesWithDelta(delta);
   return applyGraphDelta(current, delta);
 }
 
@@ -231,10 +124,7 @@ platform.onWorkspaceGraphUpdated((event) => {
   const next = graphFromPayload(current.graph, event);
   // 全体が届いた（スナップショットへ戻したなど）。ファイルが入れ替わったので、読んでいた
   // 本文は古い。
-  if (event.graph && next) {
-    clearNodeBodies();
-    if (bodySearchOn()) void ensureAllBodies().catch(() => {});
-  }
+  if (event.graph && next) forgetBodies();
   if (!next) {
     // 読み込み中なら、読み込みが最新を取ってくる。読み込み済みで抜けがあれば読み直す。
     if (current.graph) void resync(event.workspacePath, generation);
@@ -357,7 +247,7 @@ export const workspace_graph_store = {
   subscribe: state.subscribe,
   async load(workspacePath: string) {
     const loadGeneration = ++generation;
-    clearNodeBodies();
+    forgetBodies();
     state.set({ graph: null, workspacePath, loading: true, error: null });
     try {
       const graph = await platform.wsReadGraph(workspacePath);
@@ -422,8 +312,7 @@ export const workspace_graph_store = {
         : null
     );
     // ディスクの内容に置き換わったので、読んでいた本文は古い。
-    clearNodeBodies();
-    if (bodySearchOn()) void ensureAllBodies().catch(() => {});
+    forgetBodies();
     return graph;
   },
   /**

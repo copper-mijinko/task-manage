@@ -108,6 +108,8 @@ export interface HistoryQuery {
   who?: { origin: "gui" | "cli" | "external"; actor?: string };
   nodeId?: string;
   descendants?: boolean;
+  /** 頼まれずに出す一覧（詳細の右の欄）。外の変更を探しに全体を調べ直さない。 */
+  passive?: boolean;
 }
 
 export interface HistoryBodyChange {

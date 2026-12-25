@@ -16,6 +16,11 @@ import type {
 } from "./workspace_graph";
 
 /** ノードのフォルダーへ保存するファイルの種類（本文に貼る画像 / 添付）。 */
+export interface BodySearchResult {
+  hits: Record<string, string[]>;
+  bodies?: Record<string, { body: unknown; format: string }>;
+}
+
 export type GraphAssetKind = "image" | "attachment";
 
 /** ほかのウィンドウの変更の通知。差分（`delta`）か、読み直した全体（`graph`）。 */
@@ -170,6 +175,12 @@ export interface ElectronAPI {
   wsReadAllNodeBodies: (
     workspacePath: string
   ) => Promise<Record<string, { body: unknown; format: string }>>;
+  /** 本文に語を含むノード（語 → id）。`read` なら、当たったノードの本文も。 */
+  wsSearchBodies: (
+    workspacePath: string,
+    words: string[],
+    read?: boolean
+  ) => Promise<BodySearchResult>;
   wsSaveGraphAsset: (
     workspacePath: string,
     nodeId: string,

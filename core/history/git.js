@@ -30,7 +30,10 @@ class GitError extends Error {
 
 /** 同梱の MinGit の置き場所（配布版）。無ければ null。 */
 function bundledMinGit() {
-  const resources = /** @type {any} */ (process).resourcesPath;
+  // `tm.cmd` は Electron を Node として動かす。そのとき resourcesPath が無くても、asar の隣を見る。
+  const [beforeAsar, inAsar] = __dirname.split(`${path.sep}app.asar${path.sep}`);
+  const resources =
+    /** @type {any} */ (process).resourcesPath ?? (inAsar === undefined ? null : beforeAsar);
   if (typeof resources !== "string") return null;
   const root = path.join(resources, "mingit");
   return fs.existsSync(root) ? root : null;
@@ -77,6 +80,10 @@ function baseArgs(gitDir) {
     ["core.symlinks", "false"],
     ["core.longpaths", "true"],
     ["core.fsmonitor", "false"],
+    // ファイルの日時・大きさをフォルダーごとにまとめて、並べて調べる（fscache は Windows の
+    // git だけの設定。システムの設定を読まないので、ここで付ける）。
+    ["core.fscache", "true"],
+    ["core.preloadIndex", "true"],
     ["core.untrackedCache", "false"],
     ["core.hooksPath", path.join(gitDir, "tm-no-hooks")],
     ["core.pager", "cat"],
@@ -124,10 +131,10 @@ function withBundledPath(env, binary) {
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {string[]} args
  * @param {{ input?: string | Buffer, env?: Record<string, string>, allowExit?: number[],
- *   encoding?: "utf8" | "buffer" }} [options]
+ *   encoding?: "utf8" | "buffer", signal?: AbortSignal }} [options] signal: 途中で止める
  * @returns {Promise<{ stdout: any, stderr: string, exitCode: number }>}
  */
-function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8" } = {}) {
+function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8", signal } = {}) {
   const binary = resolveGitBinary();
   const started = Date.now();
   const label = `git ${args
@@ -157,6 +164,7 @@ function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8"
         encoding: "buffer",
         maxBuffer: 512 * 1024 * 1024,
         windowsHide: true,
+        signal,
       },
       (error, stdout, stderr) => {
         done();
@@ -182,6 +190,8 @@ function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8"
         });
       }
     );
+    // 止めた・先に終わった git に書いても、失敗は上の結果で伝わる。
+    child.stdin?.on("error", () => {});
     if (input !== undefined) child.stdin?.end(input);
     else child.stdin?.end();
   });

@@ -26,6 +26,8 @@ core/                            # 共通コア（Electron に依存しない。
 │   ├── history.js / trash.js    # 元に戻す履歴（1 段 1 ファイル）・削除したノードのごみ箱
 │   ├── layout.js                # グラフビューの座標（.task-manage/layout.json）
 │   ├── files.js                 # 画像・添付のファイル名と安全なパス
+│   ├── file-index.js            # 読み込みと検索の索引（SQLite。docs/performance.md § 3.1）
+│   ├── search.js                # 全文検索（索引をグラフにそろえて探す）
 │   ├── convert-legacy.js        # 旧形式のワークスペースの変換
 │   └── migrate-graph-json.js    # 旧 graph-v1.json から Markdown への一度きりの変換
 ├── workspace-graph-engine.js    # グラフのコマンド適用（純粋関数）
@@ -34,7 +36,7 @@ core/                            # 共通コア（Electron に依存しない。
 cli/                             # CLI（docs/cli.md）。core/ だけを使う
 ├── tm.js                        # コマンドの解釈と出力（node cli/tm.js でも動く）
 ├── write.js                     # 書く操作の実行（--dry-run・アプリへ渡す・直接書く）
-└── tm.cmd                       # 配布版に同梱する Windows 用の入口（task-manage.exe --cli）
+└── tm.cmd                       # 配布版に同梱する Windows 用の入口（同梱の Node.js で tm.js を動かす）
 
 electron/                        # main プロセス（Electron に依存する部分）
 ├── main.js                      # 入口。--cli なら CLI を実行して終わり、それ以外はアプリ（index.js）
@@ -224,6 +226,7 @@ import LocalComponent from "./LocalComponent.svelte";
 | `ganttVisible` / `ganttScale` 等                                | `@features/gantt/stores/gantt`                   | Gantt 表示設定                                          |
 | `inbox_count`                                                   | `@features/inbox/stores/inbox`                   | Inbox ノード直下の未アーカイブ件数（グラフから派生）    |
 | `filter` / `pageSearchQuery`                                    | `@features/search/stores/search`                 | フィルター条件 / 画面内検索クエリ                       |
+| `applied_filter` / `body_search_status`                         | `@features/search/stores/body_search`            | いま一覧・カラム・日ごと・マップに掛かっているフィルター条件と、本文の当たり / 本文を探している途中か |
 | `pageSearchMatchCount` / `pageSearchCurrentIndex`               | `@features/search/utils/page_search_highlighter` | 画面内検索の件数と現在位置（readable store）            |
 | `selected_id` / `table_selected_id` / `active_row_path` / `selected_ids` / `show_archived` / `show_completed` / `sidebarCollapsed` 等 | `@stores/ui`                                     | UI 状態。`active_row_path` はいま操作している行（辺）。`show_archived` / `show_completed` はスコープごとに `meta.json` へ保存 |
 | `saveStatus`                                                    | `@stores/save_status`                            | グラフ保存の状態（`@stores/ui` からも再エクスポート）   |
@@ -426,8 +429,8 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 
 起動時（と「ディスクから読み込み直す」）は、`store/loader.js` がフォルダーを読んでグラフを組み立てる。
 ノードのファイルは frontmatter までしか読まない（本文は `bodyLoaded: false`）。本文は、詳細を
-開いたとき（`ws:read-node-body`）、本文の検索・全メモの形式変換のとき（`ws:read-all-node-bodies`）
-に読む。本文を使うコマンド（本文の変更・コピー）は、実行の前に main がそのノードの本文を読み、
+開いたとき（`ws:read-node-body`）と、全メモの形式変換のとき（`ws:read-all-node-bodies`）に読む。
+本文の検索は main が索引で探し（`ws:search-bodies`）、画面には当たったノードの id だけを返す。本文を使うコマンド（本文の変更・コピー）は、実行の前に main がそのノードの本文を読み、
 読んでいないノードの書き戻しは、ディスクの本文を残す（`store/writer.js`）。
 ファイルの読み込み（非同期 I/O）と、組み立て・修復（純粋関数）を分けてあり、組み立ての部分は
 ファイルなしでテストできる。読み込んだグラフはメモリに持ち続け、ファイルの監視はしない。
@@ -442,7 +445,7 @@ CI（`.github/workflows/`）と同じ `npm run lint` / `npm run check` / `npm te
 | アプリケーション層 | `electron/workspace-application.js` | ワークスペースの認可済みパスでの読込とコマンド実行、更新の通知 |
 | IPC | `electron/ipc/workspace-ipc.js` | `ws:*` チャネルの登録。登録済みでないワークスペースへのアクセスは拒否する |
 | renderer ストア | `src/features/workspace/stores/graph.ts` | グラフの写し、差分の適用（`applyGraphDelta`）、`execute` / `undo` / `redo` / `reload`、`saveStatus` の更新 |
-| 本文の読み込み（renderer） | `graph.ts` の `node_bodies` / `ensureAllBodies`、`application.loadBody`、`TaskDetail.svelte` | 本文を読んでいないノード（`bodyLoaded: false`）の本文。詳細を開いたとき 1 つだけ読み、本文の検索・全メモの形式変換のときは全ノード分をまとめて読む。読むまでは、本文のエディターを出さない（空の本文を保存させない） |
+| 本文の読み込み（renderer） | `application.loadBody` / `loadAllBodies`、`TaskDetail.svelte` | 本文を読んでいないノード（`bodyLoaded: false`）の本文。詳細を開いたとき 1 つだけ読み、全メモの形式変換のときは全ノード分をまとめて読む。読むまでは、本文のエディターを出さない（空の本文を保存させない） |
 
 #### 保存状態
 

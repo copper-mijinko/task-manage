@@ -12,8 +12,12 @@
 const fs = require("fs");
 const path = require("path");
 const { appDataDirectory } = require("../core/paths");
-const { loadWorkspace } = require("../core/store/loader");
-const { readBody, absoluteDir } = require("../core/store/body");
+const { loadWorkspace, WORKSPACE_FILE } = require("../core/store/loader");
+const { parseNodeFile } = require("../core/store/node-file");
+const { readBody, absoluteDir, plainText } = require("../core/store/body");
+const { setIndexRoot } = require("../core/store/file-index");
+const { searchNodes, searchText } = require("../core/store/search");
+const { READ_CONCURRENCY, mapLimit } = require("../core/concurrency");
 const query = require("../core/query");
 const linkQuery = require("../core/query/links");
 const { applyOps, changeHistory, syncHistory, changeRevision, WriteError } = require("./write");
@@ -80,9 +84,11 @@ const HELP = `tm — task-manage のワークスペースを読む・整理す�
 ■ 読む
   info                      概要（ワークスペース・Inbox・ナレッジ・件数・読み込み時の警告）
   find [語...]              探す。既定はアーカイブ済みを除き、名前順・50 件まで
-      語                    名前・タグ・本文のどれかに、すべての語を含むもの（全文検索）。
+      語                    名前・タグ・本文・添付ファイル名のどれかに、すべての語を含むもの
+                            （全文検索）。
                             "…" で空白を含む語（シェルでは '"A B"' のように渡す）
-      --match name,tags,body  語を探す項目を選ぶ（例: --match name で名前だけ）
+      --match name,tags,body,attachments
+                              語を探す項目を選ぶ（例: --match name で名前だけ）
       --name <語>           名前に含む（語とは別の条件。両方なら両方を満たす）
       --tag <タグ>          タグを持つ（複数はすべて）
       --status <状態>       いずれかの状態（複数可）。active は終わっていないもの全部
@@ -447,14 +453,6 @@ function resolveWorkspace(options, env, runtime) {
   };
 }
 
-/** 本文を文字列にする（Quill の形式は文字だけを取り出す）。 */
-function bodyText(body) {
-  if (typeof body === "string") return body;
-  if (body && Array.isArray(body.ops))
-    return body.ops.map((op) => (typeof op.insert === "string" ? op.insert : "")).join("");
-  return "";
-}
-
 /**
  * ノードの本文のリンク（行き先の id。無ければ null）。行き先の決め方は画面と同じ。
  * @returns {Promise<{ text: string, id: string | null, line: number }[]>}
@@ -471,8 +469,16 @@ async function outLinks(ctx, id) {
   }));
 }
 
-async function openContext(options, env, runtime) {
+/** 対象のワークスペースを決めて、索引の置き場所を決める。 */
+function locateWorkspace(options, env, runtime) {
   const workspace = resolveWorkspace(options, env, runtime);
+  setIndexRoot(
+    env.TASK_MANAGE_INDEX === "off" ? null : path.join(workspace.dataDirectory, "index")
+  );
+  return workspace;
+}
+
+async function openContext(workspace, env) {
   // 読むだけ。アプリの読み込み（openWorkspace）と違い、修復を書き戻さない。
   const loaded = await loadWorkspace(workspace.path, { lazy: true });
   const { graph, locations } = loaded;
@@ -480,12 +486,30 @@ async function openContext(options, env, runtime) {
     const location = locations.get(id);
     return location ? [location.dir, location.file].filter(Boolean).join("/") : undefined;
   };
+  /** 先に読んでおいた本文（`preload`）。 */
+  const loadedBodies = new Map();
   const bodyOf = async (id) => {
+    if (loadedBodies.has(id)) return loadedBodies.get(id);
     const node = graph.nodes[id];
     const location = locations.get(id);
     if (!location) return "";
-    if (node.bodyLoaded !== false) return bodyText(node.body);
-    return bodyText((await readBody(workspace.path, node, location)).body);
+    if (node.bodyLoaded !== false) return plainText(node.body);
+    return plainText((await readBody(workspace.path, node, location)).body);
+  };
+  /** いくつもの本文を使う前に、並べて読んでおく（1 件ずつ待たない）。 */
+  const preload = (ids) =>
+    mapLimit([...new Set(ids)], READ_CONCURRENCY, async (id) => {
+      if (graph.nodes[id] && !loadedBodies.has(id)) loadedBodies.set(id, await bodyOf(id));
+    });
+  /** 索引で探す（語 → ノード）。使えなければ null。 */
+  const search = (words, columns) =>
+    searchNodes({ ...loaded, workspacePath: workspace.path }, words, { columns });
+  /** 本文に `[[` を含むノード（索引を使えなければ全部）。本文も読んでおく。 */
+  const linkSources = async () => {
+    const hits = await search(["[["], ["body"]);
+    const ids = Object.keys(graph.nodes).filter((id) => !hits || hits.get("[[").has(id));
+    await preload(ids);
+    return ids;
   };
   const ref = (text) => {
     try {
@@ -516,7 +540,19 @@ async function openContext(options, env, runtime) {
       })
       .filter(Boolean);
   };
-  return { workspace, graph, loaded, relFile, bodyOf, ref, env, attachmentsOf };
+  return {
+    workspace,
+    graph,
+    loaded,
+    relFile,
+    bodyOf,
+    preload,
+    search,
+    linkSources,
+    ref,
+    env,
+    attachmentsOf,
+  };
 }
 
 /** 書く操作の共通（`--dry-run`・`--reason`・`--actor`）。 */
@@ -647,9 +683,11 @@ const commands = {
     const { graph } = ctx;
     const text = args.join(" ");
     const match = list(options.match);
-    const unknownMatch = match.filter((item) => !["name", "tags", "body"].includes(item));
+    const unknownMatch = match.filter(
+      (item) => !["name", "tags", "body", "attachments"].includes(item)
+    );
     if (unknownMatch.length)
-      throw new CliError("USAGE", "--match は name・tags・body の組み合わせです");
+      throw new CliError("USAGE", "--match は name・tags・body・attachments の組み合わせです");
     const without = list(options.without);
     if (without.some((item) => !["due", "start", "status", "tags"].includes(item)))
       throw new CliError("USAGE", "--without は due・start・status・tags の組み合わせです");
@@ -682,20 +720,30 @@ const commands = {
     if (filter.sort && !["name", "created", "completed", "updated", "due"].includes(filter.sort))
       throw new CliError("USAGE", "--sort は name・created・completed・updated・due のどれかです");
     let bodies;
+    let hits = null;
     if (text.trim() && (!match.length || match.includes("body"))) {
-      // 本文まで探す。名前やタグで決まらないノードだけ、本文を読む。
+      // 本文まで探す。索引で探せば、変わったノードのほかは本文を開かない。
+      const columns = { name: "title", body: "body", attachments: "files" };
+      hits = await ctx.search(
+        query.tokenize(text).map(query.normalize).filter(Boolean),
+        (match.length ? match : Object.keys(columns)).map((item) => columns[item]).filter(Boolean)
+      );
+    }
+    if (!hits && text.trim() && (!match.length || match.includes("body"))) {
       bodies = {};
       const candidates = query.findIds(graph, { ...filter, text: "", limit: undefined });
-      for (const id of candidates) bodies[id] = await ctx.bodyOf(id);
+      await ctx.preload(candidates);
+      for (const id of candidates) bodies[id] = searchText(await ctx.bodyOf(id));
     }
     const fields = list(options.fields);
-    const all = query.findIds(graph, { ...filter, limit: undefined }, bodies);
+    const all = query.findIds(graph, { ...filter, limit: undefined }, bodies, hits);
     const ids = all.slice(0, filter.limit);
     if (ids.length < all.length)
       ctx.warn(
         `${all.length} 件のうち ${ids.length} 件で打ち切りました。--limit で増やすか、条件で絞ってください`
       );
     const items = [];
+    if (options.body) await ctx.preload(ids);
     for (const id of ids)
       items.push(
         pick(
@@ -719,9 +767,9 @@ const commands = {
     const id = ctx.ref(required(args, "ノード"));
     // 並び順（order）と、この親の下だけのアーカイブ（edgeArchived）も添える。
     const items = [];
-    for (const { node, link } of query.childrenOf(ctx.graph, id, {
-      archived: Boolean(options.archived),
-    }))
+    const children = query.childrenOf(ctx.graph, id, { archived: Boolean(options.archived) });
+    if (options.body) await ctx.preload(children.map(({ node }) => node.id));
+    for (const { node, link } of children)
       items.push(
         pick(
           await withBody(ctx, options, node.id, {
@@ -790,6 +838,15 @@ const commands = {
       throw new CliError("USAGE", `--with は ${allowed.join("・")} の組み合わせです`);
     if (!extra.length) return tree;
     const max = integer(options["body-max"], "body-max");
+    if (extra.includes("body") || extra.includes("links")) {
+      const ids = [];
+      const collect = (item) => {
+        ids.push(item.id);
+        item.children.forEach(collect);
+      };
+      collect(tree);
+      await ctx.preload(ids);
+    }
     const fill = async (item) => {
       if (!item.repeat && !item.cycle) {
         const summary = query.summarize(ctx.graph, item.id, { fileOf: ctx.relFile });
@@ -812,7 +869,7 @@ const commands = {
   async links(args, options, ctx) {
     if (options.broken) {
       // 行き先の無いリンクを、ワークスペース全体から（ノードを挙げればその本文だけ）。
-      const ids = args.length ? [ctx.ref(args[0])] : Object.keys(ctx.graph.nodes);
+      const ids = args.length ? [ctx.ref(args[0])] : await ctx.linkSources();
       const broken = [];
       for (const id of ids)
         for (const link of await outLinks(ctx, id))
@@ -828,7 +885,7 @@ const commands = {
     const id = ctx.ref(required(args, "ノード"));
     const out = await outLinks(ctx, id);
     const incoming = [];
-    for (const other of Object.keys(ctx.graph.nodes)) {
+    for (const other of await ctx.linkSources()) {
       if (other === id) continue;
       for (const link of await outLinks(ctx, other))
         if (link.id === id)
@@ -1127,6 +1184,16 @@ function prettyLine(item) {
   return parts;
 }
 
+/** `_workspace.md` だけから分かるワークスペースの id。読めなければ null（全体を読んで決める）。 */
+function workspaceIdOf(workspacePath) {
+  try {
+    const text = fs.readFileSync(path.join(workspacePath, WORKSPACE_FILE), "utf8");
+    return parseNodeFile(text, { lazy: true })?.node.id.replace(/^workspace-/, "") || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * `tm git …`。tm 全体のオプション（--ws・--json・--encoding・--actor・--reason）だけを
  * 取り出し、残りは git の書き方として `cli/git.js` が読む。
@@ -1144,14 +1211,28 @@ async function runGit(argv, env, runtime, io, setEncoding) {
     const { GIT_HELP } = require("./git");
     return GIT_HELP;
   }
-  const ctx = await openContext(options, env, runtime);
-  ctx.io = { readStdin: io.readStdin ?? (() => decodeInput(fs.readFileSync(0))) };
+  const workspace = locateWorkspace(options, env, runtime);
+  /** @type {Promise<any> | undefined} */
+  let loading;
+  /** @type {any} */
+  const ctx = {
+    workspace,
+    env,
+    /** ノードの指定・配下を調べるときだけ、ワークスペースを読む。 */
+    load: () =>
+      (loading ??= openContext(workspace, env).then((opened) => Object.assign(ctx, opened))),
+  };
+  let workspaceId = workspaceIdOf(workspace.path);
+  if (!workspaceId) {
+    await ctx.load();
+    workspaceId = ctx.graph.workspaceId;
+  }
   const dataDirectory = ctx.workspace.dataDirectory;
   const actor = options.actor ?? env.TM_ACTOR;
   const repoOptions = {
     historyRoot: historyRootOf(dataDirectory),
     workspacePath: ctx.workspace.path,
-    workspaceId: ctx.graph.workspaceId,
+    workspaceId,
     create: false,
   };
   const source = {
@@ -1223,7 +1304,8 @@ async function run(argv, io = {}) {
     }
     const command = Object.hasOwn(commands, name) ? commands[name] : null;
     if (!command) throw new CliError("USAGE", `知らないコマンドです: ${name}（tm help で一覧）`);
-    const ctx = await openContext(options, env, runtime);
+    /** @type {any} */
+    const ctx = await openContext(locateWorkspace(options, env, runtime), env);
     ctx.io = { readStdin: io.readStdin ?? (() => decodeInput(fs.readFileSync(0))) };
     /** @type {string[]} */
     const warnings = [];
@@ -1266,7 +1348,11 @@ async function run(argv, io = {}) {
 module.exports = { run, parseArgs, EXIT };
 
 if (require.main === module) {
-  run(process.argv.slice(2)).then((code) => {
+  // 配布版（`tm.cmd`）は、画面の部分を起動せずに asar の中のこのファイルを直接動かす。
+  run(process.argv.slice(2), {
+    isPackaged: __dirname.split(path.sep).includes("app.asar"),
+    execPath: process.execPath,
+  }).then((code) => {
     process.exitCode = code;
   });
 }

@@ -138,6 +138,12 @@ describe("見出し・誰が・名前", () => {
       entryHeadline(entry({ origin: "cli", actor: "Claude", subject: "CLI での変更", total: 4 }))
     ).toBe("が 4 か所を変えた");
     expect(entryHeadline(entry({ origin: "start", subject: "" }))).toBe("履歴をとり始めた");
+    expect(entryHeadline(entry({ origin: "start", subject: "添付と画像の記録を始める" }))).toBe(
+      "添付と画像の履歴をとり始めた"
+    );
+    expect(entryHeadline(entry({ subject: "添付と画像の変更", total: 0 }))).toBe(
+      "で 添付と画像を変えた"
+    );
   });
 
   it("名前（確認・知らせ）: 1 か所だけの画面の変更はその文、件名は「誰: 件名」", () => {

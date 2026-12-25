@@ -4,13 +4,12 @@ import {
   workspace_graph,
   can_undo_graph,
   can_redo_graph,
-  node_bodies,
   bodies_epoch,
-  ensureAllBodies,
 } from "../stores/graph";
 import { createExpansionState } from "./expansion";
 import { projectTreeGrid, nodeChanges } from "./tree_projection";
 import { filter } from "@features/search/stores/search";
+import { applied_filter } from "@features/search/stores/body_search";
 import { list_filter_mode } from "@features/search/stores/filter_mode";
 import { sort_state } from "@features/tasks/stores/sort";
 import { active_tag } from "@features/memos/stores/tags";
@@ -64,7 +63,7 @@ function hidesSettled(filters, completed) {
  * （完了にした直後・辿ってきたノード）。
  *
  * @param {any} project
- * @param {any} filters
+ * @param {import("@features/search/stores/body_search").AppliedFilter} applied
  * @param {boolean} archived
  * @param {string | null} tag
  * `pinned` は絞り込みの条件に合わなくても残すノード（絞り込み中に追加したもの）。
@@ -76,7 +75,7 @@ function hidesSettled(filters, completed) {
  */
 function filterProject(
   project,
-  filters,
+  { filter: filters, bodyHits },
   archived,
   tag,
   { completed = true, keep, pinned = new Set(), dim = false } = {}
@@ -100,7 +99,7 @@ function filterProject(
       node,
       hiddenSettled,
       shownSettled,
-      matchStates: filterMatchStates(node, filters, pinned),
+      matchStates: filterMatchStates(node, filters, pinned, bodyHits),
     };
   }
   if (tag && node) {
@@ -115,7 +114,7 @@ function filterProject(
     node = prune(node);
   }
   return {
-    node: node ? filterTree(node, filters, [], pinned) : null,
+    node: node ? filterTree(node, filters, [], pinned, bodyHits) : null,
     hiddenSettled,
     shownSettled,
     matchStates: null,
@@ -142,8 +141,8 @@ export function createTreeGridApplication(workspacePath) {
   list_filter_mode.load();
   const scope = writable("");
   const error = writable("");
-  const tree = derived([workspace_graph, scope, node_bodies], ([graph, root, bodies]) =>
-    projectTreeGrid(graph, root || graph?.rootId, bodies)
+  const tree = derived([workspace_graph, scope], ([graph, root]) =>
+    projectTreeGrid(graph, root || graph?.rootId)
   );
   const closed_row_paths = createExpansionState(tree, scope, workspacePath);
   /**
@@ -160,7 +159,7 @@ export function createTreeGridApplication(workspacePath) {
   const projected = derived(
     [
       tree,
-      filter,
+      applied_filter,
       sort_state,
       show_archived,
       active_tag,
@@ -169,10 +168,10 @@ export function createTreeGridApplication(workspacePath) {
       pinned,
       list_filter_mode,
     ],
-    ([project, filters, sort, archived, tag, completed, keep, pinnedIds, mode]) => {
+    ([project, applied, sort, archived, tag, completed, keep, pinnedIds, mode]) => {
       const { node, hiddenSettled, shownSettled, matchStates } = filterProject(
         project,
-        filters,
+        applied,
         archived,
         tag,
         { completed, keep, pinned: pinnedIds, dim: mode === "dim" }
@@ -508,7 +507,7 @@ export function createTreeGridApplication(workspacePath) {
     if (["Completed", "Canceled"].includes(graph.nodes[id].status)) keepVisible(id);
     const visibleUnderFilter = () =>
       findPath(
-        filterProject(targetProject, get(filter), get(show_archived), get(active_tag), {
+        filterProject(targetProject, get(applied_filter), get(show_archived), get(active_tag), {
           completed: get(show_completed),
           keep: get(lingering),
           pinned: get(pinned),
@@ -653,8 +652,6 @@ export function createTreeGridApplication(workspacePath) {
       const node = graphNow()?.nodes[id];
       if (!node) return undefined;
       if (node.bodyLoaded !== false) return { body: node.body ?? "", format: node.format };
-      const cached = get(node_bodies)[id];
-      if (cached) return cached;
       try {
         return await platform.wsReadNodeBody(workspacePath, id);
       } catch (e) {
@@ -662,11 +659,33 @@ export function createTreeGridApplication(workspacePath) {
         return undefined;
       }
     },
-    /** 全ノードの本文（`id` → `{ body, format }`）。全メモの形式変換のとき。 */
     bodiesEpoch: bodies_epoch,
+    /** 全ノードの本文（`id` → `{ body, format }`）。全メモの形式変換のとき。 */
     async loadAllBodies() {
       try {
-        return await ensureAllBodies();
+        return await platform.wsReadAllNodeBodies(workspacePath);
+      } catch (e) {
+        error.set(e.message);
+        return undefined;
+      }
+    },
+    /**
+     * 本文に語を含むノード（語 → id の集合）。本文は main が索引で探し、画面には読み込まない。
+     * 失敗したら `undefined`。
+     */
+    async searchBodies(words) {
+      try {
+        const { hits } = await platform.wsSearchBodies(workspacePath, words);
+        return new Map(Object.entries(hits).map(([word, found]) => [word, new Set(found)]));
+      } catch (e) {
+        error.set(e.message);
+        return undefined;
+      }
+    },
+    /** 本文に `[[` を含むノードの本文（リンク元を探すため）。 */
+    async loadLinkBodies() {
+      try {
+        return (await platform.wsSearchBodies(workspacePath, ["[["], true)).bodies;
       } catch (e) {
         error.set(e.message);
         return undefined;

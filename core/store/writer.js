@@ -13,7 +13,8 @@ const fs = require("fs");
 const path = require("path");
 const { atomicWriteFile } = require("../workspace");
 const { extraBlocksOf, renderNodeFile } = require("./node-file");
-const { sha1, contentHashes, STORE_DIR, LAYOUT_FILE, NODE_FILE } = require("./loader");
+const { mapLimit } = require("../concurrency");
+const { sha1, contentHashes, statKey, STORE_DIR, LAYOUT_FILE, NODE_FILE } = require("./loader");
 const { splitFrontmatterRaw } = require("./frontmatter");
 const { absoluteDir, fileOfLocation, bodyFromText } = require("./body");
 const { assignLocations, nodeDirName, projectOf } = require("./layout");
@@ -132,6 +133,47 @@ async function runAll(items, limit, fn) {
 const absolute = absoluteDir;
 const fileOf = fileOfLocation;
 
+const relOf = (location) => (location.dir ? `${location.dir}/${location.file}` : location.file);
+
+/** ファイルの大きさと更新日時。無ければ null。 */
+async function statOf(filePath) {
+  try {
+    return statKey(await fs.promises.stat(filePath));
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+/**
+ * 書くファイルが挙げきれて、どれもアプリが最後に見たときのままか（変更の記録で、
+ * ワークスペース全体を調べずに済むか）。フォルダーを動かす・写す操作は false。
+ *
+ * @param {{ workspacePath: string, locations: Map<string, any>, stats?: Map<string, string> }} state
+ * @param {any} before
+ * @param {any} after
+ * @param {{ copiedFrom?: Record<string, string>, trashedIn?: Record<string, any> }} [options]
+ */
+async function onlyKnownFiles(state, before, after, { copiedFrom = {}, trashedIn = {} } = {}) {
+  if (Object.keys(copiedFrom).length || Object.keys(trashedIn).length) return false;
+  if (before.inboxId !== after.inboxId || before.knowledgeId !== after.knowledgeId) return false;
+  const files = [];
+  for (const id of changedNodeIds(before, after)) {
+    if (!after.nodes[id]) return false;
+    if (!before.nodes[id]) continue;
+    const location = state.locations.get(id);
+    if (!location || location.memo) return false;
+    files.push(location);
+  }
+  let known = true;
+  await mapLimit(files, WRITE_CONCURRENCY, async (location) => {
+    if (!known) return;
+    const last = state.stats?.get(relOf(location));
+    if (!last || (await statOf(fileOf(state.workspacePath, location))) !== last) known = false;
+  });
+  return known;
+}
+
 async function readTextIfExists(filePath) {
   try {
     return await fs.promises.readFile(filePath, "utf8");
@@ -236,6 +278,10 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
   const fieldKeys = changedFields(before, after);
   for (const id of changedIds)
     if (after.nodes[id]) after.nodes[id] = normalizeNode(after.nodes[id]);
+  /** 書いたファイル。フォルダーを動かした・写したときは、挙げきれないので null にする。 @type {string[] | null} */
+  let files = [];
+  /** 書いたあとの大きさと更新日時。 @type {Map<string, string | null>} */
+  const written = new Map();
   const removed = changedIds.filter((id) => !after.nodes[id] && before.nodes[id]);
   const added = changedIds.filter((id) => after.nodes[id] && !before.nodes[id]);
 
@@ -246,6 +292,7 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
       const recorded = trashedIn[id];
       const restored = recorded ? await restoreFromTrash(workspacePath, recorded, id, seq) : null;
       if (restored) {
+        files = null;
         undoThunks.push(async () => void (await moveToTrash(workspacePath, restored, id, seq)));
         setLocation(id, restored);
       } else needLocation.push(id);
@@ -283,6 +330,7 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
       if (location.memo) {
         // 旧メモは、保存するときに自分のフォルダーへ移る（元のファイルは確定後に消す）。
         migrateFrom = location.dir;
+        files = null;
         const moved = { dir: `${projectOf(location)}/${nodeDirName(id)}`, file: NODE_FILE };
         oldMemoFile = fileOf(workspacePath, location);
         setLocation(id, moved);
@@ -319,6 +367,9 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
       }
       if (existing !== text) {
         await atomicWriteFile(file, text, "utf8");
+        const rel = relOf(location);
+        files?.push(rel);
+        written.set(rel, await statOf(file));
         undoThunks.push(async () => {
           if (existing === null) await fs.promises.rm(file, { force: true });
           else await atomicWriteFile(file, existing, "utf8");
@@ -344,6 +395,7 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     for (const id of removed) {
       const location = state.locations.get(id);
       if (!location) continue;
+      files = null;
       await moveToTrash(workspacePath, location, id, seq);
       undoThunks.push(async () => void (await restoreFromTrash(workspacePath, location, id, seq)));
       trashed[id] = location;
@@ -355,6 +407,7 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
       const from = state.locations.get(sourceId);
       const to = state.locations.get(copyId);
       if (!from || !to || !after.nodes[copyId]) continue;
+      files = null;
       const fromDir = absolute(workspacePath, from);
       const toDir = absolute(workspacePath, to);
       const existedAssets = await exists(path.join(toDir, "assets"));
@@ -399,6 +452,7 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     changedIds,
     fieldKeys,
     trashed,
+    files,
     rollback,
     /** 巻き戻しで戻せなかったもの。 */
     unrolled,
@@ -406,6 +460,9 @@ async function applyToDisk(state, before, after, { seq, trashedIn = {}, copiedFr
     async finalize() {
       for (const id of removed) state.fileInfo.delete(id);
       for (const [id, info] of pendingInfo) state.fileInfo.set(id, info);
+      for (const [rel, stat] of written)
+        if (stat) state.stats?.set(rel, stat);
+        else state.stats?.delete(rel);
     },
   };
 }
@@ -451,6 +508,7 @@ module.exports = {
   patchFrom,
   applyGraphPatch,
   applyToDisk,
+  onlyKnownFiles,
   rewriteNodes,
   absolute,
   fileOf,

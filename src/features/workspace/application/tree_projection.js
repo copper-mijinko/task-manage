@@ -2,9 +2,9 @@ import { projectGraphTree } from "../utils/graph_projection";
 
 /**
  * グラフのノードを、一覧の行が持つ値（列の名前で引ける形）にする。一覧の行と、マップの
- * 絞り込み（一覧と同じ条件で当たりを見る）が使う。`read` はまとめて読んだ本文。
+ * 絞り込み（一覧と同じ条件で当たりを見る）が使う。
  */
-export function nodeRowData(node, read) {
+export function nodeRowData(node) {
   return {
     name: node.name,
     status: node.status ?? "",
@@ -20,19 +20,16 @@ export function nodeRowData(node, read) {
     today: node.today,
     // グラフの値をそのまま渡す（下流では書き換えない）。深く複製すると、
     // 変更のたびに全ノードの本文と添付を写すことになる。
-    body: read ? read.body : node.body,
+    body: node.body,
     format: node.format,
-    bodyLoaded: node.bodyLoaded !== false || Boolean(read),
+    bodyLoaded: node.bodyLoaded !== false,
     tags: node.tags || [],
     attachments: node.attachments || [],
   };
 }
 
 // A disposable view model. Domain records never become mutable TreeTable objects.
-//
-// 読み込みでは本文を読まない（`bodyLoaded: false`）。`bodies` は、本文の検索などで
-// まとめて読んだ本文（`node_bodies`）で、あればそれを本文として渡す。
-export function projectTreeGrid(graph, rootId, bodies) {
+export function projectTreeGrid(graph, rootId) {
   if (!graph?.nodes[rootId]) return undefined;
   const rows = projectGraphTree(graph, { rootId });
   const occurrences = new Map();
@@ -44,13 +41,12 @@ export function projectTreeGrid(graph, rootId, bodies) {
     const edge = row.parentId
       ? (node.parents || []).find((parent) => parent.id === row.parentId)
       : undefined;
-    const read = node.bodyLoaded === false ? bodies?.[node.id] : undefined;
     const item = {
       id: node.id,
       archived: node.archived || edge?.archived || undefined,
       archivedEdge: edge?.archived || undefined,
       cycleReference: row.cycleReference,
-      data: nodeRowData(node, read),
+      data: nodeRowData(node),
       children: [],
     };
     occurrences.set(row.occurrenceId, item);

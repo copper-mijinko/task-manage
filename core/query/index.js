@@ -232,13 +232,13 @@ const STATUS_ALIASES = {
  *
  * @param {any} graph
  * @param {object} filter
- * @param {string} [filter.text] 名前・タグ・本文（`bodies` があれば）に、すべての語を含む
+ * @param {string} [filter.text] 名前・タグ・本文（`bodies` があれば）・添付ファイル名に、すべての語を含む
  * @param {string} [filter.name] 名前に含む
  * @param {string[]} [filter.tags] すべてのタグを持つ
  * @param {string[]} [filter.status] いずれかのステータス（日本語の名前も可。`active`・`未完了` は終わっていないもの全部）
  * @param {string | string[]} [filter.in] これらの id のどれかの子孫に限る
  * @param {string[]} [filter.notIn] これらの id と、その子孫を除く
- * @param {("name" | "tags" | "body")[]} [filter.match] `text` を探す項目（既定はすべて）
+ * @param {("name" | "tags" | "body" | "attachments")[]} [filter.match] `text` を探す項目（既定はすべて）
  * @param {Record<"due" | "start" | "created" | "completed" | "updated", { after?: string, before?: string }>} [filter.dates]
  *   日付の範囲（両端を含む。YYYY-MM-DD）。その日付が無いノードは外す
  * @param {("due" | "start" | "status" | "tags")[]} [filter.without] その項目が空のものに限る
@@ -249,10 +249,14 @@ const STATUS_ALIASES = {
  * @param {"name" | "created" | "completed" | "updated" | "due"} [filter.sort]
  * @param {number} [filter.limit]
  * @param {Record<string, string>} [bodies] id → 本文の文字列
+ * @param {Map<string, Set<string>> | null} [hits] 索引で探した結果（語 → 名前・本文・添付ファイル名の
+ *   うち `match` のどれかに含むノード）。あれば `bodies` は要らない
  */
-function findIds(graph, filter = {}, bodies) {
+function findIds(graph, filter = {}, bodies, hits) {
   const words = tokenize(filter.text).map(normalize).filter(Boolean);
-  const match = new Set(filter.match?.length ? filter.match : ["name", "tags", "body"]);
+  const match = new Set(
+    filter.match?.length ? filter.match : ["name", "tags", "body", "attachments"]
+  );
   const nameWord = normalize(filter.name);
   const tags = (filter.tags ?? []).map(normalize).filter(Boolean);
   const statuses = (filter.status ?? []).map((value) => {
@@ -306,12 +310,17 @@ function findIds(graph, filter = {}, bodies) {
         if (!hit) return false;
       }
       if (words.length) {
+        const tagText = match.has("tags") ? nodeTags.join(" ") : "";
         const haystack = [
           match.has("name") ? name : "",
-          match.has("tags") ? nodeTags.join(" ") : "",
+          tagText,
+          ...(match.has("attachments")
+            ? (node.attachments ?? []).map((item) => normalize(item.name))
+            : []),
           match.has("body") ? normalize(bodies?.[node.id] ?? "") : "",
         ].join("\n");
-        if (!words.every((word) => haystack.includes(word))) return false;
+        if (!words.every((word) => haystack.includes(word) || hits?.get(word)?.has(node.id)))
+          return false;
       }
       return true;
     })
@@ -525,6 +534,7 @@ module.exports = {
   descendantsOf,
   findIds,
   tokenize,
+  normalize,
   isStale,
   STALE_DAYS,
   treeOf,

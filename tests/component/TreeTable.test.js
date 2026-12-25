@@ -30,7 +30,7 @@ import {
 } from "@stores/ui";
 import { dismissNotice, notice } from "@stores/notice";
 import { filter, pageSearchCountIsPartial, pageSearchQuery } from "@features/search/stores/search";
-import { bodies_slow, bodies_status } from "@features/workspace/stores/graph";
+import { body_search_slow, body_search_status } from "@features/search/stores/body_search";
 import { renderWithGraph, settle } from "../helpers/render_with_graph.js";
 
 let project;
@@ -606,31 +606,31 @@ describe("TreeTable", () => {
   });
 });
 
-describe("TreeTable while the bodies are read for the body search", () => {
+describe("TreeTable while the bodies are searched", () => {
   afterEach(() => {
     filter.set({});
-    bodies_status.set("idle");
-    bodies_slow.set(false);
+    body_search_status.set("idle");
+    body_search_slow.set(false);
   });
 
-  // 本文の検索は、全ノードの本文を読み終えるまで確定しない。読む間に「一致するノードが
+  // 本文の検索は、探し終えるまで確定しない。探す間に「一致するノードが
   // ありません」と出すと、まだ探し終えていないだけなのに、無いと言ってしまう。
-  test("says the bodies are loading, not that nothing matches, while they are read", async () => {
+  test("says the bodies are being searched, not that nothing matches, until it is done", async () => {
     project = createProjectData();
     filter.set({ full_text: ["no-such-word-anywhere"], search_memo: ["1"] });
     await renderTree();
-    // ワークスペースの読み込みが状態を戻すので、描画のあとに「読み込み中」にする。
-    bodies_status.set("loading");
-    // 速く終わる読み込みでは、何も出さずに待つ（表示が一瞬出て消えて、画面がちらつかないように）。
+    // 読み込みで本文を探し終えるので、描画のあとに「探している途中」にする。
+    body_search_status.set("loading");
+    // 速く探せるときは、何も出さずに待つ（表示が一瞬出て消えて、画面がちらつかないように）。
     await settle();
     expect(screen.queryByTestId("tree-body-loading")).toBeNull();
     expect(screen.queryByText("一致するノードがありません")).toBeNull();
-    bodies_slow.set(true);
+    body_search_slow.set(true);
     await settle();
-    expect(screen.getByTestId("tree-body-loading")).toHaveTextContent("本文を読み込み中です");
+    expect(screen.getByTestId("tree-body-loading")).toHaveTextContent("本文を探しています");
     expect(screen.queryByText("一致するノードがありません")).toBeNull();
 
-    bodies_status.set("idle");
+    body_search_status.set("idle");
     await settle();
     expect(screen.queryByTestId("tree-body-loading")).toBeNull();
     expect(screen.getByText("一致するノードがありません")).toBeInTheDocument();
@@ -640,7 +640,7 @@ describe("TreeTable while the bodies are read for the body search", () => {
     project = createProjectData();
     filter.set({ full_text: ["no-such-word-anywhere"] });
     await renderTree();
-    bodies_status.set("loading");
+    body_search_status.set("loading");
     await settle();
     expect(screen.queryByTestId("tree-body-loading")).toBeNull();
     expect(screen.getByText("一致するノードがありません")).toBeInTheDocument();

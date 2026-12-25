@@ -131,6 +131,13 @@ async function headCommit(repo) {
   return exitCode === 0 ? stdout.trim() : null;
 }
 
+/** いちばん新しい記録と、その tree（1 回で聞く）。まだ無ければ null。 */
+async function headInfo(repo) {
+  const { stdout } = await runGit(repo, ["for-each-ref", "--format=%(objectname) %(tree)", BRANCH]);
+  const [commit, tree] = stdout.trim().split(" ");
+  return commit && tree ? { commit, tree } : null;
+}
+
 async function treeOf(repo, rev) {
   return (await runGit(repo, ["rev-parse", "--verify", `${rev}^{tree}`])).stdout.trim();
 }
@@ -147,6 +154,8 @@ async function worktreeTree(repo) {
       // 索引がまだ無い。空から作る。
     }
     const env = { GIT_INDEX_FILE: temp };
+    // アプリが裏で添付を読んでいる間は、その中身を待たない。
+    if (readByOther(await readLate(repo))) return (await snapshotText(repo, { env })).tree;
     await runGit(repo, ["add", "--all", "--", "."], { env });
     return (await runGit(repo, ["write-tree"], { env })).stdout.trim();
   } finally {
@@ -172,6 +181,224 @@ async function snapshotTree(repo) {
 }
 
 /**
+ * 挙げたファイルだけを索引に取り込んで tree にする（ワークスペース全体を調べない）。
+ * ほかのファイルが前に取り込んだ姿のままなのは、呼ぶ側が確かめておく。
+ * @param {{ gitDir: string, workTree: string }} repo
+ * @param {string[]} files 作業ツリーからの相対（無くなったものは外す）
+ */
+async function snapshotFiles(repo, files) {
+  if (files.length)
+    await runGit(repo, ["update-index", "--add", "--remove", "-z", "--stdin"], {
+      input: files.map((file) => `${file}\0`).join(""),
+    });
+  return (await runGit(repo, ["write-tree"])).stdout.trim();
+}
+
+// ── 添付・画像をあとから取り込む（画面） ─────────────────────────────────────
+
+/** 先に取り込むもの（ノードのファイル）。ほかは大きいことがあるので、あとから裏で取り込む。 */
+const TEXT_SPEC = ":(top,icase,glob)**/*.md";
+/** 裏で読み終えた分を控える、別の索引。途中で閉じても、次はここから続ける。 */
+const ASSETS_INDEX = "tm-assets-index";
+/** 裏で一度に読む量（ここまでごとに控える）。 */
+const ASSETS_BATCH_FILES = 200;
+const ASSETS_BATCH_BYTES = 32 * 1024 * 1024;
+
+const nulList = (stdout) => stdout.split("\0").filter(Boolean);
+
+/**
+ * 索引と違う、ノードのファイル以外のもの。中身は読まない（大きさと日時だけで見る）。
+ * @returns {Promise<{ late: string[], deleted: string[] }>} late: 増えた・変わった
+ */
+async function assetChanges(repo, options = {}) {
+  const [changed, others] = await Promise.all([
+    runGit(repo, ["diff-files", "--name-status", "--no-renames", "-z"], options),
+    runGit(repo, ["ls-files", "--others", "--exclude-standard", "-z"], options),
+  ]);
+  const parts = nulList(changed.stdout);
+  const late = nulList(others.stdout).filter((file) => !isMarkdown(file));
+  const deleted = [];
+  for (let i = 0; i + 1 < parts.length; i += 2)
+    if (!isMarkdown(parts[i + 1])) (parts[i] === "D" ? deleted : late).push(parts[i + 1]);
+  return { late, deleted };
+}
+
+/**
+ * ノードのファイルと、消えたものだけを取り込んで tree にする。添付・画像の中身は読まず、
+ * まだ取り込んでいないものを `late` に挙げる。
+ * @param {{ gitDir: string, workTree: string }} repo
+ * @param {{ env?: Record<string, string> }} [options] env: 別の索引を使うとき
+ * @returns {Promise<{ tree: string, late: string[] }>}
+ */
+async function snapshotText(repo, options = {}) {
+  await runGit(repo, ["add", "--all", "--", TEXT_SPEC], options);
+  const { late, deleted } = await assetChanges(repo, options);
+  if (deleted.length)
+    await runGit(repo, ["update-index", "--force-remove", "-z", "--stdin"], {
+      ...options,
+      input: deleted.map((file) => `${file}\0`).join(""),
+    });
+  return { tree: (await runGit(repo, ["write-tree"], options)).stdout.trim(), late };
+}
+
+/**
+ * 添付・画像の中身を読み、別の索引に控える（記録の索引には触らないので、書き込みの列の外で
+ * 行える）。`signal` で止められ、次に呼ぶと続きから読む。
+ * @param {{ gitDir: string, workTree: string }} repo
+ * @param {AbortSignal} signal
+ */
+async function readAssets(repo, signal) {
+  const index = path.join(repo.gitDir, ASSETS_INDEX);
+  // 前に途中で止まったときの鍵。ここを使うのはアプリだけ。
+  await fs.promises.rm(`${index}.lock`, { force: true });
+  if (!fs.existsSync(index)) {
+    const source = path.join(repo.gitDir, "index");
+    const temp = `${index}.tmp`;
+    const stat = await fs.promises.stat(source);
+    await fs.promises.copyFile(source, temp);
+    // git は索引の日時で、控えた直後の書き換えを疑う。写しても新しくしない。
+    const time = (stat.mtimeMs - 1) / 1000;
+    await fs.promises.utimes(temp, time, time);
+    await fs.promises.rename(temp, index);
+  }
+  const options = { env: { GIT_INDEX_FILE: index }, signal };
+  const add = (files) =>
+    runGit(repo, ["update-index", "--add", "--remove", "-z", "--stdin"], {
+      ...options,
+      input: files.map((file) => `${file}\0`).join(""),
+    });
+  const addBatch = async (files) => {
+    try {
+      await add(files);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // 読めないファイル（ほかのアプリが開いているなど）だけを飛ばす。次に調べたときに試す。
+      for (const file of files)
+        await add([file]).catch((failed) => {
+          if (signal.aborted) throw failed;
+          warnBroken(`添付を記録できませんでした（${file}）: ${failed.message}`);
+        });
+    }
+  };
+  let batch = [];
+  let bytes = 0;
+  for (const file of (await assetChanges(repo, options)).late) {
+    signal.throwIfAborted();
+    const stat = await fs.promises.stat(path.join(repo.workTree, file)).catch(() => null);
+    if (
+      batch.length &&
+      (batch.length >= ASSETS_BATCH_FILES || bytes + (stat?.size ?? 0) > ASSETS_BATCH_BYTES)
+    ) {
+      await addBatch(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(file);
+    bytes += stat?.size ?? 0;
+  }
+  if (batch.length) await addBatch(batch);
+}
+
+/**
+ * `readAssets` の結果を、記録の索引にする（書き込みの列の中で呼ぶ）。読んでいる間に編集された
+ * ノードを取り込んでから入れ替えるので、同時に動く CLI が古い本文を見ない。
+ */
+async function adoptAssets(repo) {
+  const index = path.join(repo.gitDir, ASSETS_INDEX);
+  try {
+    // 控えた中身が残っていないとき（長く途中のままだと、git が片付けることがある）も、ここで分かる。
+    await snapshotText(repo, { env: { GIT_INDEX_FILE: index } });
+  } catch (error) {
+    await fs.promises.rm(index, { force: true });
+    throw error;
+  }
+  await fs.promises.rename(index, path.join(repo.gitDir, "index"));
+}
+
+/**
+ * `from` → `to` の違いのうち、選んだファイルだけを `base` に重ねた tree。
+ * @param {(file: string) => boolean} pick
+ */
+async function overlayTree(repo, base, from, to, pick) {
+  const { stdout } = await runGit(repo, ["diff-tree", "-r", "-z", "--no-renames", from, to]);
+  const parts = nulList(stdout);
+  let input = "";
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, mode, , id] = parts[i].split(" ");
+    if (pick(parts[i + 1])) input += `${mode} ${id}\t${parts[i + 1]}\0`;
+  }
+  if (!input) return base;
+  const temp = path.join(repo.gitDir, `tm-index-${process.pid}-${crypto.randomUUID()}`);
+  const env = { GIT_INDEX_FILE: temp };
+  try {
+    await runGit(repo, ["read-tree", base], { env });
+    await runGit(repo, ["update-index", "-z", "--index-info"], { env, input });
+    return (await runGit(repo, ["write-tree"], { env })).stdout.trim();
+  } finally {
+    await fs.promises.rm(temp, { force: true });
+  }
+}
+
+const LATE_FILE = "tm-late.json";
+
+/**
+ * まだ取り込んでいない添付・画像と、誰が足したか（null は外の変更）。閉じても次に続ける。
+ * pid は、それを裏で読むアプリのプロセス。
+ * @typedef {{ initial: boolean, pid?: number,
+ *   files: Record<string, { origin: string, actor: string } | null> }} Late
+ * @returns {Promise<Late>}
+ */
+async function readLate(repo) {
+  try {
+    const value = JSON.parse(await fs.promises.readFile(path.join(repo.gitDir, LATE_FILE), "utf8"));
+    return { initial: Boolean(value.initial), pid: value.pid, files: { ...value.files } };
+  } catch {
+    return { initial: false, files: {} };
+  }
+}
+
+/** ほかのプロセス（アプリ）が、いま裏で読んでいるか。 */
+function readByOther(late) {
+  if (!late.pid || late.pid === process.pid || !Object.keys(late.files).length) return false;
+  try {
+    process.kill(late.pid, 0);
+    return true;
+  } catch (error) {
+    return /** @type {any} */ (error).code === "EPERM";
+  }
+}
+
+/** 記録を始めたときの添付・画像をあとから足した記録に付ける trailer。 */
+const LATE_START = "Late-Assets";
+
+/**
+ * 記録を始めたときの添付・画像を、`rev` よりあとに足した記録（`rev` には、あったのに
+ * 入っていない）。無ければ null。
+ */
+async function lateAssetsOf(repo, rev) {
+  const { stdout } = await runGit(repo, [
+    "log",
+    "-1",
+    "--format=%H",
+    `--grep=^${LATE_START}: start$`,
+    `${rev}..${BRANCH}`,
+  ]);
+  return stdout.trim() || null;
+}
+
+/** @param {Late} late */
+async function writeLate(repo, late) {
+  const file = path.join(repo.gitDir, LATE_FILE);
+  if (!Object.keys(late.files).length) {
+    await fs.promises.rm(file, { force: true });
+    return;
+  }
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.promises.writeFile(temp, JSON.stringify(late));
+  await fs.promises.rename(temp, file);
+}
+
+/**
  * tree を 1 件の記録にする。前の記録と同じ tree なら記録せず null。
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {string} tree
@@ -180,8 +407,9 @@ async function snapshotTree(repo) {
  *   at: 変更の日時（まとめた記録は最後の変更の日時。無ければいま）
  */
 async function commitTree(repo, tree, meta) {
-  const head = await headCommit(repo);
-  if (head && (await treeOf(repo, head)) === tree) return null;
+  const info = await headInfo(repo);
+  if (info?.tree === tree) return null;
+  const head = info?.commit;
   const origin = ORIGINS.has(meta.origin) ? meta.origin : "cli";
   const subject = clean(meta.subject || meta.reason || DEFAULT_SUBJECT[origin], 300);
   const trailers = {
@@ -1108,9 +1336,21 @@ module.exports = {
   GitError,
   openRepo,
   headCommit,
+  headInfo,
   treeOf,
   worktreeTree,
   snapshotTree,
+  snapshotFiles,
+  isMarkdown,
+  snapshotText,
+  readAssets,
+  adoptAssets,
+  overlayTree,
+  lateAssetsOf,
+  readLate,
+  writeLate,
+  readByOther,
+  LATE_START,
   commitTree,
   commitAll,
   addNote,

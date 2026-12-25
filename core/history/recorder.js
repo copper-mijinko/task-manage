@@ -16,6 +16,9 @@
  *
  * 記録は、ワークスペースの書き込みの列（`core/workspace-graph.js` の enqueue）の中で
  * 行う。ファイルを書いている途中の姿を記録しない。
+ *
+ * 画面（`assetsLater`）では、添付・画像の中身を列の外で読む。列の中ではノードのファイルだけを
+ * 取り込み、読み終えた添付は、短い 1 回の仕事で記録に足す（編集を待たせない）。
  */
 const repo = require("./repo");
 
@@ -32,6 +35,7 @@ let historyRoot = null;
 let warn = () => {};
 let idleMs = IDLE_MS;
 let maxMs = MAX_MS;
+let assetsLater = false;
 /** いまの時刻（テストで差し替える）。 */
 let now = () => Date.now();
 
@@ -41,6 +45,11 @@ let now = () => Date.now();
  * @property {ReturnType<typeof setTimeout> | null} timer
  * @property {number} commits
  * @property {boolean} waiting 記録を待っている変更がある（このプロセスが知っている限り）
+ * @property {number | null} scannedAt 全体を取り込み終えた時刻。null なら、次は全体を取り込む
+ *   （まだ取り込んでいない・途中で失敗した）
+ * @property {import("./repo").Late} late まだ取り込んでいない添付・画像（`assetsLater` のとき）
+ * @property {{ stop: AbortController, done: Promise<void> } | null} job 添付・画像の読み込み
+ * @property {Set<string>} tried 前の読み込みで試したもの（読めないものを、くり返し試さない）
  */
 
 /** @type {Map<string, Recording>} */
@@ -53,7 +62,8 @@ let enqueue = async (_path, operation) => operation();
  * 記録の置き場所を決める。null なら記録しない（テストや、記録を使わない呼び出し）。
  * @param {string | null} dir
  * @param {{ onWarn?: (message: string) => void, enqueue?: typeof enqueue,
- *   idleMs?: number, maxMs?: number, now?: () => number }} [options]
+ *   idleMs?: number, maxMs?: number, now?: () => number, assetsLater?: boolean }} [options]
+ *   assetsLater: 添付・画像はあとから裏で記録する（続けて動いているアプリだけ）
  */
 function configure(dir, options = {}) {
   historyRoot = dir && process.env.TASK_MANAGE_HISTORY !== "off" ? dir : null;
@@ -61,6 +71,7 @@ function configure(dir, options = {}) {
   if (options.enqueue) enqueue = options.enqueue;
   idleMs = options.idleMs ?? IDLE_MS;
   maxMs = options.maxMs ?? MAX_MS;
+  assetsLater = options.assetsLater ?? false;
   now = options.now ?? (() => Date.now());
 }
 
@@ -71,7 +82,15 @@ function enabled() {
 function recordingOf(key) {
   let entry = recordings.get(key);
   if (!entry) {
-    entry = { timer: null, commits: 0, waiting: false };
+    entry = {
+      timer: null,
+      commits: 0,
+      waiting: false,
+      scannedAt: null,
+      late: { initial: false, files: {} },
+      job: null,
+      tried: new Set(),
+    };
     recordings.set(key, entry);
   }
   return entry;
@@ -91,6 +110,137 @@ async function repoFor(key, state) {
     workspaceId: state.graph.workspaceId,
   });
   return entry.repo;
+}
+
+// ── 添付・画像をあとから記録する ─────────────────────────────────────────────
+
+/**
+ * いまの姿を tree にする。`assetsLater` のとき（と、アプリが裏で読んでいる間の CLI）は、添付・
+ * 画像の中身を読まない。ふだんの CLI は、アプリが途中で閉じて残した分も含めて、すべて読む。
+ * @param {Recording} entry
+ * @returns {Promise<{ tree: string, late: string[] | null }>} late: まだ取り込んでいないもの
+ *   （null は、あとに残すものがもともと無い）
+ */
+async function snapshot(entry, target) {
+  entry.late = await repo.readLate(target);
+  if (assetsLater || repo.readByOther(entry.late)) return repo.snapshotText(target);
+  const some = Object.keys(entry.late.files).length > 0;
+  return { tree: await repo.snapshotTree(target), late: some ? [] : null };
+}
+
+/**
+ * まだ取り込んでいないものを覚える。前から覚えているものの書いた人は変えない。
+ * @param {(file: string) => Author | null} authorOfFile 新しく見つけたものを書いた人
+ */
+async function rememberLate(entry, target, late, authorOfFile) {
+  if (!late) return;
+  const known = entry.late.files;
+  const files = Object.fromEntries(
+    late.map((file) => [file, Object.hasOwn(known, file) ? known[file] : authorOfFile(file)])
+  );
+  entry.late = {
+    initial: entry.late.initial && late.length > 0,
+    pid: assetsLater ? process.pid : entry.late.pid,
+    files,
+  };
+  await repo.writeLate(target, entry.late);
+}
+
+/** 添付・画像を裏で読み、読み終えたら列の中で記録に足す。 */
+function readAssetsLater(key, state, target) {
+  const entry = recordingOf(key);
+  const files = Object.keys(entry.late.files);
+  if (!assetsLater || entry.job || !files.some((file) => !entry.tried.has(file))) return;
+  const stop = new AbortController();
+  entry.tried = new Set(files);
+  const work = async () => {
+    await repo.readAssets(target, stop.signal);
+    await enqueue(state.workspacePath, async () => {
+      if (stop.signal.aborted) return;
+      await repo.adoptAssets(target);
+      await sync(key, state);
+    });
+  };
+  const done = work()
+    .catch((error) => {
+      if (!stop.signal.aborted) warn(`添付を記録できませんでした: ${error.message}`);
+    })
+    .then(() => {
+      entry.job = null;
+      // 読んでいる間に増えた分。
+      if (!stop.signal.aborted) readAssetsLater(key, state, target);
+    });
+  entry.job = { stop, done };
+}
+
+/** 添付・画像の読み込みを止める（アプリを閉じる前）。続きは次に開いたときに読む。 */
+async function stopAssets() {
+  const jobs = [...recordings.values()].map((entry) => entry.job).filter((job) => job !== null);
+  for (const job of jobs) job.stop.abort();
+  await Promise.all(jobs.map((job) => job.done));
+}
+
+/** 添付・画像の読み込みが終わるまで待つ。 */
+async function assetsIdle() {
+  for (;;) {
+    const jobs = [...recordings.values()].flatMap((entry) => (entry.job ? [entry.job.done] : []));
+    if (!jobs.length) return;
+    await Promise.all(jobs);
+  }
+}
+
+/**
+ * 読み終えた添付・画像を、書いた人ごとに記録へ足す。いま待っている変更と同じ人の分は、
+ * その変更に含める。待っている変更は切らない。
+ * @returns {Promise<{ pending: import("./repo").Pending | null, last: any }>}
+ */
+async function settleAssets(key, state, target, { head, pending, current }) {
+  const { late } = recordingOf(key);
+  const expected = pending ? pending.tree : head.tree;
+  const arrived =
+    current === expected
+      ? []
+      : (await repo.changedFiles(target, expected, current))
+          .filter(([status, file]) => status !== "D" && Object.hasOwn(late.files, file))
+          .map(([, file]) => file);
+  if (!arrived.length) return { pending, last: null };
+  /** @type {Map<string, { author: Author | null, files: Set<string> }>} */
+  const groups = new Map();
+  for (const file of arrived) {
+    const author = /** @type {Author | null} */ (late.files[file]);
+    if (pending && author && sameAuthor(pending, author)) continue;
+    const id = JSON.stringify(author);
+    if (!groups.has(id)) groups.set(id, { author, files: new Set() });
+    groups.get(id)?.files.add(file);
+  }
+  let last = null;
+  let tree = head.tree;
+  for (const { author, files } of groups.values()) {
+    tree = await repo.overlayTree(target, tree, expected, current, (file) => files.has(file));
+    const meta = author
+      ? { ...author, subject: "添付と画像の変更" }
+      : late.initial
+        ? {
+            origin: "start",
+            subject: "添付と画像の記録を始める",
+            trailers: { [repo.LATE_START]: "start" },
+          }
+        : { origin: "external", actor: "外の変更", subject: "アプリの外での変更を取り込み" };
+    const result = await repo.commitTree(target, tree, meta);
+    if (result) {
+      afterCommit(key, state, target);
+      last = result;
+    }
+  }
+  if (pending) {
+    const all = new Set(arrived);
+    const whole = await repo.overlayTree(target, expected, expected, current, (file) =>
+      all.has(file)
+    );
+    pending = { ...pending, tree: whole };
+    await repo.writePending(target, pending);
+  }
+  return { pending, last };
 }
 
 /**
@@ -159,7 +309,7 @@ async function commitWaiting(key, state, target, options = {}) {
   if (!pending) return null;
   let tree = pending.tree;
   // 詰めたときに消えていたら（とても古い待ち）、いまの姿で記録する。
-  if (!(await repo.hasObject(target, tree))) tree = await repo.snapshotTree(target);
+  if (!(await repo.hasObject(target, tree))) tree = (await snapshot(recordingOf(key), target)).tree;
   const result = await repo.commitTree(target, tree, {
     origin: pending.origin,
     actor: pending.actor,
@@ -199,11 +349,60 @@ async function sync(key, state, options = {}) {
   const entry = recordingOf(key);
   const target = await repoFor(key, state);
   if (!target) return null;
-  const before = await repo.headCommit(target);
+  entry.scannedAt = null;
+  const result = await scan(key, state, target, options);
+  entry.scannedAt = Date.now();
+  return result;
+}
+
+/**
+ * 画面のふつうの操作で書く前（全体は調べない）。書くファイルが外で変わっていないことは、
+ * 呼ぶ側が確かめておく。書いた人が変わった・時間切れなら、待っている変更を記録する。
+ * ほかのファイルの外の変更は、次に全体を取り込むとき（`sync`）に分けて記録する。
+ * @param {string} key
+ * @param {{ workspacePath: string, graph: any }} state
+ * @param {Author} author
+ */
+async function syncLight(key, state, author) {
+  const entry = recordingOf(key);
+  const target = await repoFor(key, state);
+  if (!target) return;
+  const pending = await repo.readPending(target);
+  if (!pending || (!overdue(pending, now()) && sameAuthor(pending, author))) return;
+  const { scannedAt } = entry;
+  entry.scannedAt = null;
+  await commitWaiting(key, state, target);
+  entry.scannedAt = scannedAt;
+  clearTimer(entry);
+}
+
+/** 全体を取り込み終えていて、そのあと失敗していないか。`maxAge` ならその時間内に。 */
+function scanned(key, maxAge = Infinity) {
+  const at = recordings.get(key)?.scannedAt;
+  return enabled() && at != null && Date.now() - at <= maxAge;
+}
+
+/**
+ * `sync` の本体。
+ * @param {string} key
+ * @param {{ workspacePath: string, graph: any }} state
+ * @param {{ gitDir: string, workTree: string }} target
+ * @param {Parameters<typeof sync>[2]} options
+ */
+async function scan(key, state, target, options = {}) {
+  const entry = recordingOf(key);
+  let before = await repo.headInfo(target);
   if (!before) {
     await repo.writePending(target, null);
-    const started = await repo.commitAll(target, { origin: "start", subject: "記録を始める" });
+    const { tree, late } = await snapshot(entry, target);
+    const started = await repo.commitTree(target, tree, {
+      origin: "start",
+      subject: "記録を始める",
+    });
     if (started) afterCommit(key, state, target);
+    entry.late = { initial: true, files: {} };
+    await rememberLate(entry, target, late, () => null);
+    readAssetsLater(key, state, target);
     return started;
   }
   let last = null;
@@ -214,10 +413,23 @@ async function sync(key, state, options = {}) {
     last = (await commitWaiting(key, state, target)) ?? last;
     pending = null;
   }
-  const current = await repo.snapshotTree(target);
+  const { tree: current, late } = await snapshot(entry, target);
   // 待っている変更を記録したときだけ、いちばん新しい記録が変わりうる。
-  const head = waited ? /** @type {string} */ (await repo.headCommit(target)) : before;
-  const expected = pending ? pending.tree : await repo.treeOf(target, head);
+  if (waited) before = (await repo.headInfo(target)) ?? before;
+  if (late) {
+    const settled = await settleAssets(key, state, target, { head: before, pending, current });
+    pending = settled.pending;
+    if (settled.last) {
+      last = settled.last;
+      before = (await repo.headInfo(target)) ?? before;
+    }
+    const staged = new Set(options.staged ?? []);
+    await rememberLate(entry, target, late, (file) =>
+      staged.has(file) ? (options.author ?? null) : null
+    );
+    readAssetsLater(key, state, target);
+  }
+  const expected = pending ? pending.tree : before.tree;
   // CLI がこの変更のために先に置いたファイル（統合の画像のコピーなど）だけが増えているなら、
   // 外の変更にせず、これから書く変更に含める（書いたあとの姿に入る）。
   const onlyStaged =
@@ -260,7 +472,9 @@ async function sync(key, state, options = {}) {
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
  * @param {Author} author
- * @param {{ names?: string[], kind?: string, reason?: string, seq?: number }} [change]
+ * @param {{ names?: string[], kind?: string, reason?: string, seq?: number,
+ *   files?: string[] | null }} [change] files: 書いたファイル（作業ツリーからの相対）。
+ *   それだけを取り込む。null なら（フォルダーを動かしたときなど）全体を取り込む
  */
 async function noteWrite(key, state, author, change = {}) {
   if (!enabled()) return;
@@ -268,7 +482,35 @@ async function noteWrite(key, state, author, change = {}) {
   const target = await repoFor(key, state);
   if (!target) return;
   const at = new Date(now()).toISOString();
-  const tree = await repo.snapshotTree(target);
+  const { scannedAt } = entry;
+  // 途中で失敗したら、索引がどこまで進んだか分からないので、次は全体を取り込む。
+  entry.scannedAt = null;
+  const assets = assetsLater ? (change.files ?? []).filter((file) => !repo.isMarkdown(file)) : [];
+  if (assets.length) {
+    entry.late = { ...(await repo.readLate(target)), pid: process.pid };
+    for (const file of assets) {
+      entry.late.files[file] = author;
+      entry.tried.delete(file);
+    }
+    await repo.writeLate(target, entry.late);
+  }
+  let tree = null;
+  if (change.files && scannedAt !== null)
+    try {
+      tree = await repo.snapshotFiles(
+        target,
+        change.files.filter((file) => !assets.includes(file))
+      );
+    } catch (error) {
+      warn(`書いたファイルだけを取り込めないので、全体を取り込みます: ${error.message}`);
+    }
+  if (!tree) {
+    const whole = await snapshot(entry, target);
+    tree = whole.tree;
+    // 書く前に全体を調べてあるので、新しく見つかったものは、この操作で写した・戻したもの。
+    await rememberLate(entry, target, whole.late, () => author);
+  }
+  readAssetsLater(key, state, target);
   const previous = await repo.readPending(target);
   /** @type {import("./repo").Pending} */
   const pending =
@@ -298,6 +540,7 @@ async function noteWrite(key, state, author, change = {}) {
     pending.reasons.push(change.reason);
   if (Number.isFinite(change.seq)) pending.seqs.push(/** @type {number} */ (change.seq));
   await repo.writePending(target, pending);
+  entry.scannedAt = scannedAt;
   entry.waiting = true;
   armTimer(key, state, pending);
 }
@@ -313,8 +556,14 @@ async function commitOperation(key, state, meta) {
   if (!enabled()) return null;
   const target = await repoFor(key, state);
   if (!target) return null;
-  const result = await repo.commitAll(target, meta);
+  const { tree, late } = await snapshot(recordingOf(key), target);
+  const result = await repo.commitTree(target, tree, meta);
   if (result) afterCommit(key, state, target);
+  await rememberLate(recordingOf(key), target, late, () => ({
+    origin: meta.origin === "cli" ? "cli" : "gui",
+    actor: meta.actor ?? "",
+  }));
+  readAssetsLater(key, state, target);
   return result;
 }
 
@@ -363,9 +612,9 @@ function afterCommit(key, state, target) {
   }, 1000).unref?.();
 }
 
-/** 記録を待っている変更があるか（このプロセスが知っている限り）。 */
+/** 記録を待っている変更・裏で読んでいる添付があるか（このプロセスが知っている限り）。 */
 function hasPending() {
-  for (const entry of recordings.values()) if (entry.waiting) return true;
+  for (const entry of recordings.values()) if (entry.waiting || entry.job) return true;
   return false;
 }
 
@@ -393,6 +642,7 @@ async function flushAll(stateOf) {
 function forget(key) {
   const entry = recordings.get(key);
   if (entry) clearTimer(entry);
+  entry?.job?.stop.abort();
   recordings.delete(key);
 }
 
@@ -406,11 +656,15 @@ module.exports = {
   configure,
   enabled,
   sync,
+  syncLight,
+  scanned,
   noteWrite,
   commitOperation,
   pendingOf,
   hasPending,
   flushAll,
+  stopAssets,
+  assetsIdle,
   forget,
   repoOf,
   subjectOf,

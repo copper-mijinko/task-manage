@@ -535,7 +535,7 @@ test("help opens from the sidebar, F1, a pane's ? and settings, and closes one l
     // F1 は前に見ていた章（直前のクイック追加の「?」）で開く。
     await expect(chapter()).toHaveText("クイック追加");
     await help.getByRole("button", { name: "ショートカットキー", exact: true }).click();
-    await expect(help).toContainText("名前・タグ・本文から探す");
+    await expect(help).toContainText("名前・タグ・本文・添付ファイル名から探す");
   });
 });
 

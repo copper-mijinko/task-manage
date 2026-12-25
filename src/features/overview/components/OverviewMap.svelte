@@ -39,6 +39,7 @@
     NO_STATUS,
   } from "@features/tasks/utils/tree_control";
   import { filter } from "@features/search/stores/search";
+  import { applied_filter } from "@features/search/stores/body_search";
   import SearchBox from "@lib/primitives/SearchBox.svelte";
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
   import DateRangePanel from "@features/search/components/DateRangePanel.svelte";
@@ -117,13 +118,22 @@
       return next;
     });
   }
-  let filtering = $derived(hasActiveFilter($filter));
+  let filtering = $derived(hasActiveFilter($applied_filter.filter));
   /**
    * 一覧（ツリー）と同じ当たり方でノードが当たるかを見る。名前・文字で合ったノードの子孫も
    * 合う扱い（一覧と同じ `filterMatchStates`）。本文は「本文」を入れたときだけ見る。
    */
   const projectTree = application.tree;
-  let matchStates = $derived(filtering ? filterMatchStates($projectTree?.data, $filter) : null);
+  let matchStates = $derived(
+    filtering
+      ? filterMatchStates(
+          $projectTree?.data,
+          $applied_filter.filter,
+          undefined,
+          $applied_filter.bodyHits
+        )
+      : null
+  );
   let predicate = $derived(
     matchStates ? (/** @type {string} */ id) => matchStates.get(id) === "match" : undefined
   );

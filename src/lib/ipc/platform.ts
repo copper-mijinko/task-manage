@@ -1,4 +1,5 @@
 import type {
+  BodySearchResult,
   ElectronAPI,
   FindInPageResult,
   GraphAssetKind,
@@ -320,6 +321,17 @@ export function wsReadAllNodeBodies(
   const fn = api()?.wsReadAllNodeBodies;
   if (!fn) return Promise.reject(new Error("Workspace graph API unavailable"));
   return fn(workspacePath);
+}
+
+/** 本文に語を含むノード（「探す」・リンク元）。 */
+export function wsSearchBodies(
+  workspacePath: string,
+  words: string[],
+  read = false
+): Promise<BodySearchResult> {
+  const fn = api()?.wsSearchBodies;
+  if (!fn) return Promise.reject(new Error("Workspace graph API unavailable"));
+  return fn(workspacePath, words, read);
 }
 
 export function wsSaveGraphAsset(

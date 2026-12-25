@@ -18,6 +18,9 @@ const path = require("path");
 const { executeGraphCommand, validateGraph } = require("./workspace-graph-engine");
 const { STORE_DIR, WORKSPACE_FILE, loadWorkspace, sha1 } = require("./store/loader");
 const { readBody, bodyHashSource } = require("./store/body");
+const { searchNodes, searchText } = require("./store/search");
+const { READ_CONCURRENCY, mapLimit } = require("./concurrency");
+const { normalize } = require("./query");
 const {
   HISTORY_LIMIT,
   loadHistoryIndex,
@@ -31,6 +34,7 @@ const {
   ExternalChangeError,
   applyGraphPatch,
   applyToDisk,
+  onlyKnownFiles,
   patchFrom,
   rewriteNodes,
   absolute,
@@ -44,6 +48,8 @@ const historyGit = require("./history/git");
 const { planSummary } = require("./plan/summary");
 
 const queues = new Map();
+/** グラフやファイルを変えうる操作のうち、最後に並べたものの結果が出るまで（読む側が待つ）。 */
+const changes = new Map();
 /** 読み込み済みのワークスペース（プロセスの間は持ち続ける）。 */
 const states = new Map();
 
@@ -75,10 +81,15 @@ function setWarningHandler(handler) {
  * 変更の記録（`core/history/`）の置き場所を決める。null なら記録しない。
  * アプリと CLI は、アプリのデータの置き場所の `history/` を渡す。
  * @param {string | null} dir
- * @param {{ idleMs?: number, maxMs?: number, now?: () => number }} [options] 記録の切れ目（テスト用）
+ * @param {{ idleMs?: number, maxMs?: number, now?: () => number, assetsLater?: boolean }} [options]
+ *   記録の切れ目（テスト用）。assetsLater: 添付・画像はあとから裏で記録する（アプリ）
  */
 function setHistoryRoot(dir, options = {}) {
-  recorder.configure(dir, { ...options, onWarn: (message) => warnHandler(message), enqueue });
+  recorder.configure(dir, {
+    ...options,
+    onWarn: (message) => warnHandler(message),
+    enqueue: (workspacePath, operation) => enqueue(workspacePath, operation, RECORD_ONLY),
+  });
   historyGit.setSlowHandler((message) => warnHandler(`変更の記録: ${message}`));
   historyRepo.setWarningHandler((message) => warnHandler(`変更の記録: ${message}`));
 }
@@ -109,20 +120,58 @@ function workspaceQueueKey(workspacePath) {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function enqueue(workspacePath, operation) {
+/**
+ * ワークスペースごとの列に並べる。`operation` には、結果を返したあとも列を占めたまま続ける
+ * 仕事（変更の記録）を渡す関数が来る。次の操作は、それが終わってから始まる。
+ *
+ * @template T
+ * @param {string} workspacePath
+ * @param {(followUp: (work: () => Promise<any>) => void) => T | Promise<T>} operation
+ * @param {{ recordOnly?: boolean }} [options] recordOnly: 記録を読み書きするだけで、グラフも
+ *   ファイルも変えない（読む側を待たせない）
+ * @returns {Promise<T>}
+ */
+function enqueue(workspacePath, operation, { recordOnly = false } = {}) {
   const key = workspaceQueueKey(workspacePath);
   const previous = queues.get(key) || Promise.resolve();
-  const next = previous.catch(() => {}).then(operation);
-  const tail = next.then(
-    () => undefined,
-    () => undefined
-  );
+  /** @type {(() => Promise<any>) | undefined} */
+  let rest;
+  const next = previous
+    .catch(() => {})
+    .then(() =>
+      operation((work) => {
+        rest = work;
+      })
+    );
+  const tail = next
+    .then(
+      () => rest?.(),
+      () => undefined
+    )
+    .then(
+      () => undefined,
+      () => undefined
+    );
+  if (!recordOnly) {
+    const change = next.then(
+      () => undefined,
+      () => undefined
+    );
+    changes.set(key, change);
+    change.finally(() => {
+      if (changes.get(key) === change) changes.delete(key);
+    });
+  }
   queues.set(key, tail);
   tail.finally(() => {
     if (queues.get(key) === tail) queues.delete(key);
   });
   return next;
 }
+
+const RECORD_ONLY = { recordOnly: true };
+/** 読み込んでから、結果を索引に控えるまで（画面が出るのを邪魔しない）。 */
+const SAVE_INDEX_AFTER_MS = 3000;
 
 /**
  * @typedef {object} WorkspaceState
@@ -131,6 +180,13 @@ function enqueue(workspacePath, operation) {
  * @property {Map<string, { dir: string, file: string, memo?: boolean }>} locations
  * @property {Map<string, { fmHash?: string, bodyHash?: string, attachmentKey: boolean }>} fileInfo
  * @property {{ undo: number[], redo: number[], nextSeq: number }} history
+ * @property {Map<string, string>} stats ファイルごとの、最後に見た大きさと更新日時
+ * @property {Map<string, string | null>} [signatures] 読み込んだときの、索引と比べる印
+ * @property {{ now: () => Promise<any>, cancel: () => void } | null} indexSave まだ索引に
+ *   控えていない、読み込みの結果
+ * @property {{ ready: boolean, dirty: Set<string>, texts: Map<string, string> | null,
+ *   last: Promise<any> }} search 検索。ready: 読み込んだノードを全部登録した。dirty: そのあと
+ *   変わったノード。texts: 索引を使えないときの本文
  */
 
 /**
@@ -199,10 +255,28 @@ async function ensureStoreGitignore(workspacePath) {
 }
 
 /** ワークスペースを開く（旧形式からの変換・読み込み・修復・履歴の読み込み）。 */
-async function openWorkspace(workspacePath, revision = 0) {
+/**
+ * 読み込みの結果を、画面が出てから索引に控える（初めて開くときは全ノード分で、書く間は
+ * ほかの処理が止まる）。その前に検索するときは、先に控える（`now`）。
+ */
+function saveIndexLater(save) {
+  let running;
+  const now = () => {
+    clearTimeout(timer);
+    running ??= save().catch((error) =>
+      warnHandler(`索引に控えられませんでした: ${error.message}`)
+    );
+    return running;
+  };
+  const timer = setTimeout(now, SAVE_INDEX_AFTER_MS);
+  timer.unref?.();
+  return { now, cancel: () => clearTimeout(timer) };
+}
+
+async function openWorkspace(workspacePath, { revision = 0, fresh = false } = {}) {
   await migrateGraphJson(workspacePath, { onWarn: warnHandler });
   // frontmatter までしか読まない。本文は、選んだとき・書き戻すときに読む（`bodyLoaded: false`）。
-  const loaded = await loadWorkspace(workspacePath, { lazy: true });
+  const loaded = await loadWorkspace(workspacePath, { lazy: true, fresh, saveLater: true });
   /** @type {WorkspaceState} */
   const state = {
     workspacePath,
@@ -210,13 +284,25 @@ async function openWorkspace(workspacePath, revision = 0) {
     locations: loaded.locations,
     fileInfo: loaded.fileInfo,
     history: { undo: [], redo: [], nextSeq: 1 },
+    stats: loaded.stats ?? new Map(),
+    signatures: loaded.signatures,
+    indexSave: loaded.saveIndex ? saveIndexLater(loaded.saveIndex) : null,
+    search: { ready: false, dirty: new Set(), texts: null, last: Promise.resolve() },
   };
   for (const message of loaded.warnings) warnHandler(`${workspacePath}: ${message}`);
 
   // 読み込みで直したもの（新しいワークスペースのルート・重複 id の振り直し）をファイルに残す。
   const repairs = new Set(loaded.dirtyIds);
   if (loaded.rootCreated) repairs.add(state.graph.rootId);
-  if (repairs.size > 0) await rewriteNodes(state, [...repairs]);
+  if (repairs.size > 0) {
+    // 読み直しでは、外の変更を、アプリが直した分と分けて記録する。
+    if (fresh)
+      await recordQuietly("変更を記録できませんでした", () =>
+        recorder.sync(workspaceQueueKey(workspacePath), state)
+      );
+    await rewriteNodes(state, [...repairs]);
+    for (const id of repairs) state.search.dirty.add(id);
+  }
 
   const index = await loadHistoryIndex(workspacePath);
   state.history.undo = index.undo;
@@ -225,12 +311,18 @@ async function openWorkspace(workspacePath, revision = 0) {
   await collectTrash(workspacePath, new Set([...index.undo, ...index.redo]));
   await ensureStoreGitignore(workspacePath);
   // 前回の記録から外で変わった分を記録する（初めてなら「記録を始める」）。開くのを
-  // 待たせないよう、列の次の仕事にする（次の操作より前に行う）。
+  // 待たせないよう、列の次の仕事にする（次の操作より前に行う）。開いたのと同じ操作の中で
+  // もう取り込んでいれば（CLI の 1 回の実行）、くり返さない。読み直しでは必ず取り込む（読み込みの前に
+  // 取り込んだだけだと、その間の外の変更が、次の画面の変更に混ざる）。
+  const key = workspaceQueueKey(workspacePath);
   if (recorder.enabled())
-    enqueue(workspacePath, () =>
-      recordQuietly("変更を記録できませんでした", () =>
-        recorder.sync(workspaceQueueKey(workspacePath), state)
-      )
+    enqueue(
+      workspacePath,
+      async () => {
+        if (repairs.size === 0 && !fresh && recorder.scanned(key)) return;
+        await recordQuietly("変更を記録できませんでした", () => recorder.sync(key, state));
+      },
+      RECORD_ONLY
     );
   return state;
 }
@@ -246,6 +338,18 @@ async function getState(workspacePath) {
   return state;
 }
 
+/**
+ * 読むだけの操作のための状態。先に並んだ変更の結果は待つが、変更の記録（git）は待たない
+ * （開いた直後の全体の取り込みの間も、ノードの本文を開けるように）。
+ */
+async function stateForRead(workspacePath) {
+  const key = workspaceQueueKey(workspacePath);
+  const open = () => enqueue(workspacePath, () => getState(workspacePath));
+  if (!states.has(key)) return open();
+  await changes.get(key);
+  return states.get(key) ?? open();
+}
+
 function checkRevision(state, expectedRevision) {
   if (Number.isFinite(expectedRevision) && state.graph.revision !== expectedRevision) {
     throw new Error(
@@ -255,7 +359,7 @@ function checkRevision(state, expectedRevision) {
 }
 
 async function readWorkspaceGraph(workspacePath) {
-  return enqueue(workspacePath, async () => withHistoryDepth(await getState(workspacePath)));
+  return withHistoryDepth(await stateForRead(workspacePath));
 }
 
 /**
@@ -266,10 +370,11 @@ async function reloadWorkspaceGraph(workspacePath) {
   return enqueue(workspacePath, async () => {
     const key = workspaceQueueKey(workspacePath);
     const previous = states.get(key);
-    // 外の変更を、アプリが書いた変更と分けて記録する。
-    if (previous)
-      await recordQuietly("変更を記録できませんでした", () => recorder.sync(key, previous));
-    const state = await openWorkspace(workspacePath, (previous?.graph.revision ?? 0) + 1);
+    const state = await openWorkspace(workspacePath, {
+      revision: (previous?.graph.revision ?? 0) + 1,
+      fresh: true,
+    });
+    previous?.indexSave?.cancel();
     states.set(key, state);
     return withHistoryDepth(state);
   });
@@ -277,6 +382,7 @@ async function reloadWorkspaceGraph(workspacePath) {
 
 /** 読み込み済みの状態を捨てる（次に読むときにディスクから開き直す）。 */
 function forgetWorkspace(workspacePath) {
+  states.get(workspaceQueueKey(workspacePath))?.indexSave?.cancel();
   states.delete(workspaceQueueKey(workspacePath));
   recorder.forget(workspaceQueueKey(workspacePath));
 }
@@ -299,21 +405,6 @@ async function tidyHistory(state, droppedSeqs) {
   );
 }
 
-const BODY_READ_CONCURRENCY = 16;
-
-/** 同時に `limit` 個まで走らせて、全部の結果を待つ。 */
-async function mapLimit(items, limit, fn) {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const item = items[next];
-      next += 1;
-      await fn(item);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-}
-
 /**
  * 本文を読んでいないノードの本文を読み、グラフのそのノードを本文つきにする（リビジョンは
  * 変えない）。操作の前に呼ぶ。読めなければ投げて、操作ごと止める（本文が空のまま
@@ -327,7 +418,7 @@ async function hydrateBodies(state, ids) {
   if (targets.length === 0) return;
   /** @type {Map<string, { body: any, text: string }>} */
   const loaded = new Map();
-  await mapLimit(targets, BODY_READ_CONCURRENCY, async (id) => {
+  await mapLimit(targets, READ_CONCURRENCY, async (id) => {
     const location = state.locations.get(id);
     if (!location) throw new Error(`本文を読めませんでした（置き場所が分かりません）: ${id}`);
     loaded.set(id, await readBody(state.workspacePath, state.graph.nodes[id], location));
@@ -404,7 +495,7 @@ function bodiesNeededBy(graph, command) {
  *   operation: それだけで 1 件の記録にする（戻す・取り消す。見出しは commit）
  */
 async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, meta, hooks = {}) {
-  return enqueue(workspacePath, async () => {
+  return enqueue(workspacePath, async (followUp) => {
     const key = workspaceQueueKey(workspacePath);
     const state = await getState(workspacePath);
     checkRevision(state, expectedRevision);
@@ -412,14 +503,17 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, met
     const author = authorOf(meta);
     // 戻す・取り消すは、待っている変更を先に記録し、それだけで 1 件の記録にする。
     const operation = Boolean(hooks.operation || hooks.commit);
-    await recordBefore(key, state, author, {
-      strict: fromCli,
-      cut: operation,
-      staged: hooks.staged,
-    });
+    const whole = fromCli || operation;
+    if (whole)
+      await recordBefore(key, state, author, {
+        strict: fromCli,
+        cut: operation,
+        staged: hooks.staged,
+      });
     if (bodiesNeeded) await hydrateBodies(state, await bodiesNeeded(state));
     const before = state.graph;
     const { after, selectedNodeIds = [], copiedFrom = {} } = await action(state);
+    if (!whole) await recordBeforeEdit(key, state, author, before, after, { copiedFrom });
     const seq = state.history.nextSeq;
     const transaction = await applyToDiskLogged(state, before, after, { seq, copiedFrom });
     try {
@@ -432,6 +526,7 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, met
     }
     // ここから先は確定。
     await transaction.finalize();
+    noteChangedBodies(state, transaction.changedIds);
     const droppedRedo = state.history.redo;
     state.graph = after;
     state.history.undo = [...state.history.undo, seq];
@@ -450,12 +545,13 @@ async function mutate(workspacePath, expectedRevision, action, bodiesNeeded, met
           warnHandler(`${workspacePath}: ファイルの一部を戻せませんでした: ${error.message}`)
         );
     const names = changedNames(before, after, transaction.changedIds);
+    const change = { names, reason: meta?.reason, seq, files: transaction.files };
     const commit = operation
       ? await recordOperation(key, state, author, {
           ...hooks.commit,
           trailers: { "Undo-Seq": seq, ...hooks.commit?.trailers },
         })
-      : await recordAfter(key, state, author, { names, reason: meta?.reason, seq });
+      : await recordWritten(followUp, key, state, author, change);
     return {
       selectedNodeIds,
       graph: withHistoryDepth(state),
@@ -500,6 +596,32 @@ async function recordBefore(key, state, author, { strict = false, cut = false, s
     if (strict) throw historyError(error);
     warnHandler(`${state.workspacePath}: 変更を記録できませんでした: ${error.message}`);
   }
+}
+
+/**
+ * 画面の操作で書く前。書くファイルが、アプリが最後に見たときのままなら、ワークスペース全体は
+ * 調べない（OneDrive などでは、全ファイルの日時を調べるだけでも遅い）。
+ * @param {string} key
+ * @param {WorkspaceState} state
+ * @param {{ origin: "gui" | "cli", actor: string }} author
+ * @param {any} before
+ * @param {any} after
+ * @param {Parameters<typeof onlyKnownFiles>[3]} [options]
+ */
+async function recordBeforeEdit(key, state, author, before, after, options) {
+  if (!recorder.enabled()) return;
+  if (!recorder.scanned(key) || !(await onlyKnownFiles(state, before, after, options)))
+    return recordBefore(key, state, author);
+  await recordQuietly(`${state.workspacePath}: 変更を記録できませんでした`, () =>
+    recorder.syncLight(key, state, author)
+  );
+}
+
+/** 書いたあとの記録。画面は待たせず、列を占めたまま続ける。CLI は終わるまで待つ。 */
+async function recordWritten(followUp, key, state, author, change) {
+  if (author.origin === "cli") return recordAfter(key, state, author, change);
+  followUp(() => recordAfter(key, state, author, change));
+  return null;
 }
 
 /** 書いたあと: 記録を待っている変更に足す（切れ目まで記録しない）。 */
@@ -589,7 +711,7 @@ function stagedFiles(files) {
  * ディスクから読む。グラフは変えない。
  */
 async function readNodeBody(workspacePath, nodeId) {
-  const state = await enqueue(workspacePath, () => getState(workspacePath));
+  const state = await stateForRead(workspacePath);
   const node = state.graph.nodes[nodeId];
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
   if (node.bodyLoaded !== false)
@@ -606,7 +728,7 @@ async function readNodeBody(workspacePath, nodeId) {
  * @returns {Promise<Record<string, { body: any, format: string }>>}
  */
 async function readAllNodeBodies(workspacePath) {
-  const state = await enqueue(workspacePath, () => getState(workspacePath));
+  const state = await stateForRead(workspacePath);
   /** @type {Record<string, { body: any, format: string }>} */
   const bodies = {};
   const unloaded = [];
@@ -614,13 +736,93 @@ async function readAllNodeBodies(workspacePath) {
     if (node.bodyLoaded === false) unloaded.push(node);
     else bodies[node.id] = { body: node.body ?? "", format: node.format ?? "markdown" };
   }
-  await mapLimit(unloaded, BODY_READ_CONCURRENCY, async (node) => {
+  await mapLimit(unloaded, READ_CONCURRENCY, async (node) => {
     const location = state.locations.get(node.id);
     if (!location) return;
     const { body, format } = await readBody(workspacePath, node, location);
     bodies[node.id] = { body, format };
   });
   return bodies;
+}
+
+/** 書いたノードを、次の検索で登録し直す。 */
+function noteChangedBodies(state, ids) {
+  for (const id of ids) {
+    state.search.dirty.add(id);
+    state.search.texts?.delete(id);
+  }
+}
+
+/**
+ * 本文に語を含むノード（画面の「探す」・リンク元）。索引で探し、使えなければ全部の本文を
+ * 読んで探す。グラフは変えない。
+ *
+ * @param {string} workspacePath
+ * @param {string[]} words
+ * @param {{ read?: boolean }} [options] read: 当たったノードの本文も返す
+ * @returns {Promise<{ hits: Record<string, string[]>,
+ *   bodies?: Record<string, { body: any, format: string }> }>}
+ */
+async function searchNodeBodies(workspacePath, words, { read = false } = {}) {
+  const state = await stateForRead(workspacePath);
+  const found = state.search.last.then(() => findInBodies(state, words));
+  state.search.last = found.catch(() => {});
+  const hits = await found;
+  if (!read) return { hits };
+  /** @type {Record<string, { body: any, format: string }>} */
+  const bodies = {};
+  await mapLimit([...new Set(Object.values(hits).flat())], READ_CONCURRENCY, async (id) => {
+    // 探したあとで消えたノードは飛ばす。
+    if (state.graph.nodes[id]) bodies[id] = await readNodeBody(workspacePath, id);
+  });
+  return { hits, bodies };
+}
+
+/** @param {WorkspaceState} state @param {string[]} words */
+async function findInBodies(state, words) {
+  const { search, graph, workspacePath } = state;
+  // 前後の空白も語のうち（`"…"` で囲んだ語）なので、`normalize` は使わない。
+  const wanted = new Map(words.map((word) => [String(word), String(word).toLocaleLowerCase()]));
+  await state.indexSave?.now();
+  const { signatures } = state;
+  const source = { workspacePath, graph, locations: new Map(state.locations), signatures };
+  const changed = search.dirty;
+  search.dirty = new Set();
+  // 前の検索で読んでいる間に書かれたものを、残さない。
+  for (const id of changed) search.texts?.delete(id);
+  let found = null;
+  try {
+    found = await searchNodes(source, [...wanted.values()], {
+      columns: ["body"],
+      changed,
+      whole: !search.ready,
+    });
+  } finally {
+    if (found) search.ready = true;
+    else for (const id of changed) search.dirty.add(id);
+  }
+  found ??= await scanBodies(state, source, [...wanted.values()]);
+  return Object.fromEntries([...wanted].map(([word, key]) => [word, [...(found.get(key) ?? [])]]));
+}
+
+/** 索引を使えないとき: 本文を全部読んで探す（読んだ文字は、変わるまで持つ）。 */
+async function scanBodies(state, { workspacePath, graph, locations }, words) {
+  state.search.texts ??= new Map();
+  const texts = state.search.texts;
+  await mapLimit(Object.values(graph.nodes), READ_CONCURRENCY, async (node) => {
+    if (node.bodyLoaded !== false) texts.set(node.id, normalize(searchText(node.body)));
+    else if (!texts.has(node.id) && locations.has(node.id)) {
+      const { body } = await readBody(workspacePath, node, locations.get(node.id));
+      texts.set(node.id, normalize(searchText(body)));
+    }
+  });
+  const ids = Object.keys(graph.nodes);
+  return new Map(
+    words.map((word) => [
+      word,
+      new Set(word ? ids.filter((id) => texts.get(id)?.includes(word)) : []),
+    ])
+  );
 }
 
 /**
@@ -632,13 +834,13 @@ async function readAllNodeBodies(workspacePath) {
  *   どちらも、順番待ちの列の中で確かめる（確かめてから戻すまでに、ほかの操作が入らない）
  */
 async function changeHistory(workspacePath, direction, expectedRevision, guard = {}) {
-  return enqueue(workspacePath, async () => {
+  return enqueue(workspacePath, async (followUp) => {
     const key = workspaceQueueKey(workspacePath);
     const state = await getState(workspacePath);
     checkRevision(state, expectedRevision);
     const fromCli = Boolean(guard.cliOnly || guard.source);
     const author = authorOf(fromCli ? { origin: "cli", actor: guard.source?.actor } : undefined);
-    await recordBefore(key, state, author, { strict: fromCli });
+    if (fromCli) await recordBefore(key, state, author, { strict: true });
     const source = state.history[direction];
     if (source.length === 0) return { graph: withHistoryDepth(state), changed: false, delta: null };
     const seq = source[source.length - 1];
@@ -675,10 +877,12 @@ async function changeHistory(workspacePath, direction, expectedRevision, guard =
     const inverse = applyGraphPatch(restored, step.patch);
     restored.revision = before.revision + 1;
     validateGraph(restored);
+    const trashedIn = step.trashed ?? {};
+    if (!fromCli) await recordBeforeEdit(key, state, author, before, restored, { trashedIn });
 
     const transaction = await applyToDiskLogged(state, before, restored, {
       seq,
-      trashedIn: step.trashed ?? {},
+      trashedIn,
     });
     const other = direction === "undo" ? "redo" : "undo";
     try {
@@ -691,13 +895,15 @@ async function changeHistory(workspacePath, direction, expectedRevision, guard =
       throw error;
     }
     await transaction.finalize();
+    noteChangedBodies(state, transaction.changedIds);
     state.graph = restored;
     state.history[direction] = source.slice(0, -1);
     state.history[other] = [...state.history[other], seq];
     const names = changedNames(before, restored, transaction.changedIds);
-    await recordAfter(key, state, author, {
+    await recordWritten(followUp, key, state, author, {
       names,
       kind: direction,
+      files: transaction.files,
       reason: fromCli
         ? `${direction === "undo" ? "元に戻す" : "やり直す"}: ${
             step.meta?.reason || (names.length ? `「${names[0].slice(0, 40)}」` : `${seq} 番`)
@@ -725,14 +931,15 @@ const ASSET_KINDS = { image: "assets", attachment: "attachments" };
  */
 async function saveNodeAsset(workspacePath, nodeId, fileName, bytes, kind = "attachment") {
   // 記録と順番をそろえるため、書き込みの列の中で書く（書く前に外の変更を分ける）。
-  return enqueue(workspacePath, async () => {
+  return enqueue(workspacePath, async (followUp) => {
     const key = workspaceQueueKey(workspacePath);
     const state = await getState(workspacePath);
     if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
     const location = state.locations.get(nodeId);
     if (!location) throw new Error("Unknown node");
     const author = authorOf(undefined);
-    await recordBefore(key, state, author);
+    // 新しいファイルを置くだけなので、ほかのファイルは調べない。
+    await recordBeforeEdit(key, state, author, state.graph, state.graph);
     const folder = ASSET_KINDS[kind] ?? ASSET_KINDS.attachment;
     const dir = path.join(absolute(workspacePath, location), folder);
     await fs.promises.mkdir(dir, { recursive: true });
@@ -744,18 +951,19 @@ async function saveNodeAsset(workspacePath, nodeId, fileName, bytes, kind = "att
     }
     const unique = await uniqueFileName(dir, name);
     await fs.promises.writeFile(path.join(dir, unique), Buffer.from(bytes));
-    await recordAfter(key, state, author, { names: [state.graph.nodes[nodeId]?.name ?? ""] });
+    await recordWritten(followUp, key, state, author, {
+      names: [state.graph.nodes[nodeId]?.name ?? ""],
+      files: [[location.dir, folder, unique].filter(Boolean).join("/")],
+    });
     return { relativePath: `./${folder}/${unique}` };
   });
 }
 
 /** 本文・添付が指すファイルの、ディスク上の場所。ノードのフォルダーの外は拒否する。 */
 async function resolveNodeAsset(workspacePath, nodeId, relativePath) {
-  const { location } = await enqueue(workspacePath, async () => {
-    const state = await getState(workspacePath);
-    if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
-    return { location: state.locations.get(nodeId) };
-  });
+  const state = await stateForRead(workspacePath);
+  if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
+  const location = state.locations.get(nodeId);
   if (!location) throw new Error("Unknown node");
   const base = path.resolve(absolute(workspacePath, location));
   const raw = String(relativePath || "");
@@ -800,11 +1008,9 @@ async function resolveInside(base, relativePath) {
  * （「フォルダを開く」を押したときに、空でも開けるように）。
  */
 async function nodeAssetFolder(workspacePath, nodeId, kind = "attachment") {
-  const { location } = await enqueue(workspacePath, async () => {
-    const state = await getState(workspacePath);
-    if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
-    return { location: state.locations.get(nodeId) };
-  });
+  const state = await stateForRead(workspacePath);
+  if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
+  const location = state.locations.get(nodeId);
   if (!location) throw new Error("Unknown node");
   const folder = ASSET_KINDS[kind] ?? ASSET_KINDS.attachment;
   const dir = path.join(absolute(workspacePath, location), folder);
@@ -821,46 +1027,55 @@ const coded = (code, message, detail) =>
  * 変更の記録のリポジトリ（`tm git` の読むだけの操作）。`sync` なら、まだ記録して
  * いない変更を先に記録する（いまのファイルと記録をそろえる）。
  * @param {string} workspacePath
- * @param {{ sync?: boolean, cut?: boolean, subject?: string, body?: string, plan?: string }} [options]
+ * @param {{ sync?: boolean, maxAge?: number, cut?: boolean, subject?: string, body?: string, plan?: string }} [options]
  *   sync: 記録をいまのファイルにそろえる（外の変更・時間切れの待ち）。
+ *   maxAge: この時間（ms）のうちに全体を取り込んでいれば、取り込まない。
  *   cut: 記録を待っている変更も、いま記録する（tag・tm git commit）。subject でその見出し、
  *   body でその本文、plan で計画の id（trailer の Plan）
  */
-async function historyFor(workspacePath, { sync = true, cut = false, subject, body, plan } = {}) {
+async function historyFor(
+  workspacePath,
+  { sync = true, maxAge = 0, cut = false, subject, body, plan } = {}
+) {
   const asked = Date.now();
-  return enqueue(workspacePath, async () => {
-    const timing = { queued: Date.now() - asked, synced: 0 };
-    const key = workspaceQueueKey(workspacePath);
-    const state = await getState(workspacePath);
-    if (!recorder.enabled())
-      throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
-    let repo;
-    let recorded = null;
-    const syncing = Date.now();
-    try {
-      if (sync || cut)
-        recorded = await recorder.sync(key, state, {
-          cut,
-          subject,
-          ...(cut && body ? { body } : {}),
-          ...(cut && plan ? { trailers: { Plan: plan } } : {}),
-        });
-      repo = await recorder.repoOf(key, state);
-    } catch (error) {
-      throw historyError(error);
-    }
-    timing.synced = Date.now() - syncing;
-    if (!repo) throw coded("HISTORY_OFF", "変更の記録がありません");
-    return {
-      timing,
-      repo,
-      graph: state.graph,
-      locations: state.locations,
-      workspacePath,
-      recorded,
-      pending: await recorder.pendingOf(key, state),
-    };
-  });
+  return enqueue(
+    workspacePath,
+    async () => {
+      const timing = { queued: Date.now() - asked, synced: 0 };
+      const key = workspaceQueueKey(workspacePath);
+      const state = await getState(workspacePath);
+      if (!recorder.enabled())
+        throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
+      let repo;
+      let recorded = null;
+      const syncing = Date.now();
+      try {
+        // 列の中で決める（外で決めると、前の編集を記録している途中が「まだ」に見える）。
+        if (cut || (sync && !(maxAge && recorder.scanned(key, maxAge))))
+          recorded = await recorder.sync(key, state, {
+            cut,
+            subject,
+            ...(cut && body ? { body } : {}),
+            ...(cut && plan ? { trailers: { Plan: plan } } : {}),
+          });
+        repo = await recorder.repoOf(key, state);
+      } catch (error) {
+        throw historyError(error);
+      }
+      timing.synced = Date.now() - syncing;
+      if (!repo) throw coded("HISTORY_OFF", "変更の記録がありません");
+      return {
+        timing,
+        repo,
+        graph: state.graph,
+        locations: state.locations,
+        workspacePath,
+        recorded,
+        pending: await recorder.pendingOf(key, state),
+      };
+    },
+    RECORD_ONLY
+  );
 }
 
 /** その時点のワークスペースを読む（Markdown を一時フォルダーへ書き出して読む）。 */
@@ -1030,24 +1245,35 @@ function computeRevision(state, plan, kind) {
 
 /** 戻したノードの画像・添付のうち、いま無いものをその時点から書き戻す。 */
 async function restoreAssets(state, plan, applied) {
-  const pairs = [];
-  /** @type {string[] | null} */
-  let files = null;
+  /** @type {Map<string, [string, string][]>} */
+  const pairs = new Map();
+  /** @type {[string, string[]][] | null} 時点と、そのファイルの一覧 */
+  let sources = null;
   for (const entry of applied) {
     if (entry.change === "removed") continue;
     const from = plan.source.locations.get(entry.id);
     const to = state.locations.get(entry.id);
     if (!from || !to || from.memo || to.memo || !from.dir) continue;
-    files ??= await historyRepo.listFiles(plan.repo, plan.sourceRev);
-    const prefix = `${from.dir}/`;
-    for (const rel of files) {
-      if (!rel.startsWith(prefix)) continue;
-      const inner = rel.slice(prefix.length);
-      if (!/^(assets|attachments)\//.test(inner)) continue;
-      pairs.push([rel, path.join(absolute(state.workspacePath, to), ...inner.split("/"))]);
+    if (!sources) {
+      sources = [];
+      // 記録を始めたときの添付は、少しあとの記録に入っている。
+      const late = await historyRepo.lateAssetsOf(plan.repo, plan.sourceRev);
+      for (const rev of [plan.sourceRev, late])
+        if (rev) sources.push([rev, await historyRepo.listFiles(plan.repo, rev)]);
     }
+    const prefix = `${from.dir}/`;
+    for (const [rev, files] of sources)
+      for (const rel of files) {
+        if (!rel.startsWith(prefix)) continue;
+        const inner = rel.slice(prefix.length);
+        if (!/^(assets|attachments)\//.test(inner)) continue;
+        if (!pairs.has(rev)) pairs.set(rev, []);
+        pairs
+          .get(rev)
+          ?.push([rel, path.join(absolute(state.workspacePath, to), ...inner.split("/"))]);
+      }
   }
-  if (pairs.length) await historyRepo.restoreMissingFiles(plan.repo, plan.sourceRev, pairs);
+  for (const [rev, list] of pairs) await historyRepo.restoreMissingFiles(plan.repo, rev, list);
 }
 
 /**
@@ -1205,9 +1431,10 @@ const SEARCH_NODE_LIMIT = 50;
  * @param {string} workspacePath
  * @param {{ cursor?: string, limit?: number, query?: string,
  *   who?: { origin: "gui" | "cli" | "external", actor?: string },
- *   nodeId?: string, descendants?: boolean }} [options]
+ *   nodeId?: string, descendants?: boolean, passive?: boolean }} [options]
  *   cursor: この記録より前を読む（前のページの最後）。query: 件名・ノード名・本文の文字。
- *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ
+ *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ。passive: 頼まれずに出す
+ *   一覧（詳細の右の欄）。一度取り込んでいれば、外の変更を探しに全体を調べ直さない
  */
 async function listWorkspaceHistory(workspacePath, options = {}) {
   const started = Date.now();
@@ -1218,7 +1445,9 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
     pending,
     timing,
   } = await historyFor(workspacePath, {
-    sync: true,
+    // 続きのページと、取り込んだばかりのときは、ワークスペースを調べ直さない。
+    sync: !options.cursor,
+    maxAge: options.passive ? Infinity : FRESH_MS,
   });
   const report = (count) => {
     const ms = Date.now() - started;
@@ -1418,6 +1647,9 @@ async function markWorkspaceHistory(workspacePath, { commit, name, remove = fals
   return historyRepo.addTag(target, label, commit, { actor: "画面", message: label });
 }
 
+/** 履歴を続けて見る間は、この時間のうちに取り込んでいれば、もう一度は調べない。 */
+const FRESH_MS = 30 * 1000;
+
 /** 書き込み待ちのグラフ操作（と、記録を待っている変更）があるか。 */
 function hasPendingWrites() {
   return queues.size > 0 || recorder.hasPending();
@@ -1426,11 +1658,26 @@ function hasPendingWrites() {
 /**
  * いま待ち行列にあるグラフ操作がすべて終わるまで待つ。
  * `record` のとき、記録を待っている変更もいま記録する（アプリを閉じる前）。
- * @param {{ record?: boolean }} [options]
+ * 裏で読んでいる添付は待たずに止め、次に開いたときに続ける。`assets` なら読み終えるまで待つ。
+ * @param {{ record?: boolean, assets?: boolean }} [options]
  */
-async function whenIdle({ record = false } = {}) {
-  if (record) await recorder.flushAll((key) => states.get(key));
-  while (queues.size) await Promise.all([...queues.values()]);
+async function whenIdle({ record = false, assets = false } = {}) {
+  const drain = async () => {
+    while (queues.size) await Promise.all([...queues.values()]);
+  };
+  // 書いたあとの記録は結果を返したあとに続くので、それを待ってから、待っている変更を記録する。
+  await drain();
+  if (assets) {
+    await recorder.assetsIdle();
+    await drain();
+  }
+  for (const state of [...states.values()]) await state.indexSave?.now();
+  if (!record) return;
+  await recorder.stopAssets();
+  await recorder.flushAll((key) => states.get(key));
+  await drain();
+  // 上の記録で、また読み始めていることがある。
+  await recorder.stopAssets();
 }
 
 /**
@@ -1453,6 +1700,7 @@ module.exports = {
   executeWorkspaceGraphCommand,
   readNodeBody,
   readAllNodeBodies,
+  searchNodeBodies,
   undoWorkspaceGraph: (workspacePath, revision, guard) =>
     changeHistory(workspacePath, "undo", revision, guard),
   redoWorkspaceGraph: (workspacePath, revision, guard) =>

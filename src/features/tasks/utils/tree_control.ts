@@ -1,5 +1,4 @@
 import { type MemoFormat } from "@features/memos/utils/memo_utils";
-import { bodySearchText } from "@features/search/utils/search_text";
 import type { SortState } from "@app-types/app";
 
 export type TaskStatus = "Open" | "Pending" | "In Progress" | "Completed" | "Canceled";
@@ -169,12 +168,20 @@ export function tokenizeFullTextQuery(input: string): string[] {
   return tokens;
 }
 
+/** 本文にその語（小文字）を含むノード。画面に本文は無く、main が索引で探す。 */
+export type BodyHits = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** 全文の絞り込みの語（小文字）。すべてを含むものが当たる。 */
+export function fullTextTokens(keywords: string[]): string[] {
+  return keywords.flatMap(tokenizeFullTextQuery).map((token) => token.toLowerCase());
+}
+
 function fullTextMatches(
   data: TreeNodeData,
   ancestorNames: string[],
   keywords: string[],
-  includeBody: boolean,
-  id?: string
+  id?: string,
+  bodyHits?: BodyHits
 ): boolean {
   const pathText = ancestorNames.filter(Boolean).join(" ");
   // 本文は別枠で扱う（本文まで探すかは絞り込みの切り替えで決まる）。メモは
@@ -183,12 +190,10 @@ function fullTextMatches(
     .filter(([key]) => key !== "memo" && key !== "body")
     .map(([, value]) => valueForFullText(value))
     .join(" ");
-  // 本文の文字は「探す」・マップと共有して、ノードごとに覚えておく（入力のたびに作らない）。
-  const bodyText = includeBody ? bodySearchText(id, data.body).lower : "";
-  const text = `${`${pathText} ${fieldText}`.toLowerCase()} ${bodyText}`;
-  const tokens = keywords.flatMap((keyword) => tokenizeFullTextQuery(keyword));
-  if (tokens.length === 0) return true;
-  return tokens.every((token) => text.includes(token.toLowerCase()));
+  const text = `${pathText} ${fieldText}`.toLowerCase();
+  return fullTextTokens(keywords).every(
+    (token) => text.includes(token) || (id !== undefined && Boolean(bodyHits?.get(token)?.has(id)))
+  );
 }
 
 /** 絞り込みの条件を何か掛けているか（「本文も探す」のような印だけのキーは数えない）。 */
@@ -207,12 +212,14 @@ export function hasActiveFilter(filter: Record<string, string[]> | null | undefi
  *
  * `ancestorNames` は根から親までの名前。一覧では文字が祖先の名前にも当たる
  * （「仕事」で仕事の下のノードも残る）。マップは道ではなくノードそのものを見るので空。
+ * `bodyHits` は、本文の検索がオンのときの本文の当たり（`applied_filter`）。
  */
 export function evaluateFilter(
   data: TreeNodeData,
   id: string | undefined,
   filter: Record<string, string[]>,
-  ancestorNames: string[] = []
+  ancestorNames: string[] = [],
+  bodyHits?: BodyHits
 ): { all: boolean; inherit: boolean } {
   let allFiltersMatch = true;
   let nameFilterMatch = false;
@@ -226,13 +233,7 @@ export function evaluateFilter(
 
     let keyMatch = false;
     if (key === "full_text") {
-      keyMatch = fullTextMatches(
-        data,
-        ancestorNames,
-        keywords,
-        (filter["search_memo"]?.length ?? 0) > 0,
-        id
-      );
+      keyMatch = fullTextMatches(data, ancestorNames, keywords, id, bodyHits);
       fullTextFilterMatch = keyMatch;
     } else if (key === "name") {
       // In case of name filter: match against the node's own name OR any
@@ -303,12 +304,13 @@ export function filterTree(
   ancestorNames: string[] = [],
   // 条件に合わなくても残すノード（絞り込み中に追加したばかりのもの）。
   // 残すノードの祖先も、そこへの経路として残る。
-  keepIds: ReadonlySet<string> = new Set()
+  keepIds: ReadonlySet<string> = new Set(),
+  bodyHits?: BodyHits
 ): TreeData | null | undefined {
   if (!tree || !filter) return tree;
   if (!hasActiveFilter(filter)) return tree; // Return tree as is if no filters
 
-  const { all, inherit } = evaluateFilter(tree.data, tree.id, filter, ancestorNames);
+  const { all, inherit } = evaluateFilter(tree.data, tree.id, filter, ancestorNames, bodyHits);
 
   // Process child nodes
   const childAncestorNames = [...ancestorNames, tree.data.name ?? ""];
@@ -321,7 +323,7 @@ export function filterTree(
     } else {
       // Otherwise filter recursively, extending the ancestor-name chain by
       // this node's own name so descendants can match on the full path.
-      const filteredChild = filterTree(child, filter, childAncestorNames, keepIds);
+      const filteredChild = filterTree(child, filter, childAncestorNames, keepIds, bodyHits);
       if (filteredChild) {
         matchedChildren.push(filteredChild);
       }
@@ -348,7 +350,8 @@ export type FilterMatchState = "match" | "path";
 export function filterMatchStates(
   tree: TreeData | null | undefined,
   filter: Record<string, string[]> | null | undefined,
-  keepIds: ReadonlySet<string> = new Set()
+  keepIds: ReadonlySet<string> = new Set(),
+  bodyHits?: BodyHits
 ): Map<string, FilterMatchState> {
   const states = new Map<string, FilterMatchState>();
   if (!tree || !filter || !hasActiveFilter(filter)) return states;
@@ -357,7 +360,7 @@ export function filterMatchStates(
     for (const child of node.children || []) markAll(child);
   };
   const visit = (node: TreeData, ancestorNames: string[]): boolean => {
-    const { all, inherit } = evaluateFilter(node.data, node.id, filter, ancestorNames);
+    const { all, inherit } = evaluateFilter(node.data, node.id, filter, ancestorNames, bodyHits);
     if (inherit) {
       markAll(node);
       return true;

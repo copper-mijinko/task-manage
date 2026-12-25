@@ -9,6 +9,7 @@ const { performance } = require("perf_hooks");
 const log = require("electron-log/main");
 const { startCrashLog } = require("./crash-log");
 const workspaceGraph = require("../core/workspace-graph");
+const { setIndexRoot } = require("../core/store/file-index");
 const { startEarlyWorkspaceRead } = require("./early-read");
 
 // Electron が起動しきる（ready）のを待たずに、開いているワークスペースを読み始める。
@@ -17,7 +18,13 @@ startCrashLog();
 workspaceGraph.setWarningHandler((message) => log.warn(message));
 // 変更の記録（内部の git リポジトリ。`docs/history.md`）は、アプリのデータの置き場所に置く。
 // ワークスペースのフォルダーには置かない（利用者の .git と混ざらないように）。
-workspaceGraph.setHistoryRoot(path.join(path.dirname(resolveAppDataPath("meta.json")), "history"));
+workspaceGraph.setHistoryRoot(path.join(path.dirname(resolveAppDataPath("meta.json")), "history"), {
+  assetsLater: true,
+});
+// 索引（読み込みと検索を速くする。`docs/performance.md`）も同じ。OneDrive などに置かない。
+setIndexRoot(path.join(path.dirname(resolveAppDataPath("meta.json")), "index"), {
+  onWarn: (message) => log.warn(message),
+});
 startEarlyWorkspaceRead({
   metaPath: resolveAppDataPath("meta.json"),
   read: (workspacePath) => workspaceGraph.readWorkspaceGraph(workspacePath),

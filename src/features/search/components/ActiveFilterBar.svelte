@@ -3,7 +3,11 @@
   import { active_tag } from "@features/memos/stores/tags";
   import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
   import { statusLabel } from "@lib/utils/status_labels";
-  import { bodies_slow, bodies_status, ensureAllBodies } from "@features/workspace/stores/graph";
+  import {
+    body_search_slow,
+    body_search_status,
+    retryBodySearch,
+  } from "@features/search/stores/body_search";
   import {
     list_filter_mode,
     type FilterMode,
@@ -115,20 +119,18 @@
       {/each}
     </span>
     <button type="button" class="ClearAll" onclick={clearAll}>すべてクリア</button>
-    {#if $filter.search_memo?.length && $bodies_status === "loading" && $bodies_slow}
-      <!-- 本文は読み込みでは読まないので、本文の検索は全ノードの本文を読み終えるまで確定しない。
-           途中の件数は少なく見えるので、そう伝える。 -->
+    {#if $filter.search_memo?.length && $body_search_status === "loading" && $body_search_slow}
+      <!-- 本文を探し終えるまで、件数は確定しない（少なく見える）ので、そう伝える。初めて探す
+           ときは、本文を索引に登録するので時間がかかる。 -->
       <span
         class="BodyStatus"
         data-testid="body-search-loading"
-        title="検索結果は、本文の読み込み後に確定します">本文を読み込み中…</span
+        title="検索結果は、本文を探し終えると確定します">本文を探しています…</span
       >
-    {:else if $filter.search_memo?.length && $bodies_status === "error"}
+    {:else if $filter.search_memo?.length && $body_search_status === "error"}
       <span class="BodyStatus BodyError" data-testid="body-search-error"
-        >本文を読めませんでした
-        <button type="button" class="ClearAll" onclick={() => ensureAllBodies().catch(() => {})}
-          >再読み込み</button
-        ></span
+        >本文を探せませんでした
+        <button type="button" class="ClearAll" onclick={retryBodySearch}>もう一度探す</button></span
       >
     {/if}
   </div>
