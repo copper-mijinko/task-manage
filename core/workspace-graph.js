@@ -48,6 +48,8 @@ const historyGit = require("./history/git");
 const { planSummary } = require("./plan/summary");
 
 const queues = new Map();
+/** グラフやファイルを変えうる操作のうち、最後に並べたものの結果が出るまで（読む側が待つ）。 */
+const changes = new Map();
 /** 読み込み済みのワークスペース（プロセスの間は持ち続ける）。 */
 const states = new Map();
 
@@ -82,7 +84,11 @@ function setWarningHandler(handler) {
  * @param {{ idleMs?: number, maxMs?: number, now?: () => number }} [options] 記録の切れ目（テスト用）
  */
 function setHistoryRoot(dir, options = {}) {
-  recorder.configure(dir, { ...options, onWarn: (message) => warnHandler(message), enqueue });
+  recorder.configure(dir, {
+    ...options,
+    onWarn: (message) => warnHandler(message),
+    enqueue: (workspacePath, operation) => enqueue(workspacePath, operation, RECORD_ONLY),
+  });
   historyGit.setSlowHandler((message) => warnHandler(`変更の記録: ${message}`));
   historyRepo.setWarningHandler((message) => warnHandler(`変更の記録: ${message}`));
 }
@@ -120,9 +126,11 @@ function workspaceQueueKey(workspacePath) {
  * @template T
  * @param {string} workspacePath
  * @param {(followUp: (work: () => Promise<any>) => void) => T | Promise<T>} operation
+ * @param {{ recordOnly?: boolean }} [options] recordOnly: 記録を読み書きするだけで、グラフも
+ *   ファイルも変えない（読む側を待たせない）
  * @returns {Promise<T>}
  */
-function enqueue(workspacePath, operation) {
+function enqueue(workspacePath, operation, { recordOnly = false } = {}) {
   const key = workspaceQueueKey(workspacePath);
   const previous = queues.get(key) || Promise.resolve();
   /** @type {(() => Promise<any>) | undefined} */
@@ -143,12 +151,24 @@ function enqueue(workspacePath, operation) {
       () => undefined,
       () => undefined
     );
+  if (!recordOnly) {
+    const change = next.then(
+      () => undefined,
+      () => undefined
+    );
+    changes.set(key, change);
+    change.finally(() => {
+      if (changes.get(key) === change) changes.delete(key);
+    });
+  }
   queues.set(key, tail);
   tail.finally(() => {
     if (queues.get(key) === tail) queues.delete(key);
   });
   return next;
 }
+
+const RECORD_ONLY = { recordOnly: true };
 
 /**
  * @typedef {object} WorkspaceState
@@ -249,6 +269,11 @@ async function openWorkspace(workspacePath, { revision = 0, fresh = false } = {}
   const repairs = new Set(loaded.dirtyIds);
   if (loaded.rootCreated) repairs.add(state.graph.rootId);
   if (repairs.size > 0) {
+    // 読み直しでは、外の変更を、アプリが直した分と分けて記録する。
+    if (fresh)
+      await recordQuietly("変更を記録できませんでした", () =>
+        recorder.sync(workspaceQueueKey(workspacePath), state)
+      );
     await rewriteNodes(state, [...repairs]);
     for (const id of repairs) state.search.dirty.add(id);
   }
@@ -261,13 +286,18 @@ async function openWorkspace(workspacePath, { revision = 0, fresh = false } = {}
   await ensureStoreGitignore(workspacePath);
   // 前回の記録から外で変わった分を記録する（初めてなら「記録を始める」）。開くのを
   // 待たせないよう、列の次の仕事にする（次の操作より前に行う）。開いたのと同じ操作の中で
-  // もう取り込んでいれば（CLI の 1 回の実行・読み直し）、くり返さない。
+  // もう取り込んでいれば（CLI の 1 回の実行）、くり返さない。読み直しでは必ず取り込む（読み込みの前に
+  // 取り込んだだけだと、その間の外の変更が、次の画面の変更に混ざる）。
   const key = workspaceQueueKey(workspacePath);
   if (recorder.enabled())
-    enqueue(workspacePath, async () => {
-      if (repairs.size === 0 && recorder.scanned(key)) return;
-      await recordQuietly("変更を記録できませんでした", () => recorder.sync(key, state));
-    });
+    enqueue(
+      workspacePath,
+      async () => {
+        if (repairs.size === 0 && !fresh && recorder.scanned(key)) return;
+        await recordQuietly("変更を記録できませんでした", () => recorder.sync(key, state));
+      },
+      RECORD_ONLY
+    );
   return state;
 }
 
@@ -282,6 +312,18 @@ async function getState(workspacePath) {
   return state;
 }
 
+/**
+ * 読むだけの操作のための状態。先に並んだ変更の結果は待つが、変更の記録（git）は待たない
+ * （開いた直後の全体の取り込みの間も、ノードの本文を開けるように）。
+ */
+async function stateForRead(workspacePath) {
+  const key = workspaceQueueKey(workspacePath);
+  const open = () => enqueue(workspacePath, () => getState(workspacePath));
+  if (!states.has(key)) return open();
+  await changes.get(key);
+  return states.get(key) ?? open();
+}
+
 function checkRevision(state, expectedRevision) {
   if (Number.isFinite(expectedRevision) && state.graph.revision !== expectedRevision) {
     throw new Error(
@@ -291,7 +333,7 @@ function checkRevision(state, expectedRevision) {
 }
 
 async function readWorkspaceGraph(workspacePath) {
-  return enqueue(workspacePath, async () => withHistoryDepth(await getState(workspacePath)));
+  return withHistoryDepth(await stateForRead(workspacePath));
 }
 
 /**
@@ -302,9 +344,6 @@ async function reloadWorkspaceGraph(workspacePath) {
   return enqueue(workspacePath, async () => {
     const key = workspaceQueueKey(workspacePath);
     const previous = states.get(key);
-    // 外の変更を、アプリが書いた変更と分けて記録する。
-    if (previous)
-      await recordQuietly("変更を記録できませんでした", () => recorder.sync(key, previous));
     const state = await openWorkspace(workspacePath, {
       revision: (previous?.graph.revision ?? 0) + 1,
       fresh: true,
@@ -644,7 +683,7 @@ function stagedFiles(files) {
  * ディスクから読む。グラフは変えない。
  */
 async function readNodeBody(workspacePath, nodeId) {
-  const state = await enqueue(workspacePath, () => getState(workspacePath));
+  const state = await stateForRead(workspacePath);
   const node = state.graph.nodes[nodeId];
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
   if (node.bodyLoaded !== false)
@@ -661,7 +700,7 @@ async function readNodeBody(workspacePath, nodeId) {
  * @returns {Promise<Record<string, { body: any, format: string }>>}
  */
 async function readAllNodeBodies(workspacePath) {
-  const state = await enqueue(workspacePath, () => getState(workspacePath));
+  const state = await stateForRead(workspacePath);
   /** @type {Record<string, { body: any, format: string }>} */
   const bodies = {};
   const unloaded = [];
@@ -697,7 +736,7 @@ function noteChangedBodies(state, ids) {
  *   bodies?: Record<string, { body: any, format: string }> }>}
  */
 async function searchNodeBodies(workspacePath, words, { read = false } = {}) {
-  const state = await enqueue(workspacePath, () => getState(workspacePath));
+  const state = await stateForRead(workspacePath);
   const found = state.search.last.then(() => findInBodies(state, words));
   state.search.last = found.catch(() => {});
   const hits = await found;
@@ -891,11 +930,9 @@ async function saveNodeAsset(workspacePath, nodeId, fileName, bytes, kind = "att
 
 /** 本文・添付が指すファイルの、ディスク上の場所。ノードのフォルダーの外は拒否する。 */
 async function resolveNodeAsset(workspacePath, nodeId, relativePath) {
-  const { location } = await enqueue(workspacePath, async () => {
-    const state = await getState(workspacePath);
-    if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
-    return { location: state.locations.get(nodeId) };
-  });
+  const state = await stateForRead(workspacePath);
+  if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
+  const location = state.locations.get(nodeId);
   if (!location) throw new Error("Unknown node");
   const base = path.resolve(absolute(workspacePath, location));
   const raw = String(relativePath || "");
@@ -940,11 +977,9 @@ async function resolveInside(base, relativePath) {
  * （「フォルダを開く」を押したときに、空でも開けるように）。
  */
 async function nodeAssetFolder(workspacePath, nodeId, kind = "attachment") {
-  const { location } = await enqueue(workspacePath, async () => {
-    const state = await getState(workspacePath);
-    if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
-    return { location: state.locations.get(nodeId) };
-  });
+  const state = await stateForRead(workspacePath);
+  if (!state.graph.nodes[nodeId]) throw new Error("Unknown node");
+  const location = state.locations.get(nodeId);
   if (!location) throw new Error("Unknown node");
   const folder = ASSET_KINDS[kind] ?? ASSET_KINDS.attachment;
   const dir = path.join(absolute(workspacePath, location), folder);
@@ -961,46 +996,55 @@ const coded = (code, message, detail) =>
  * 変更の記録のリポジトリ（`tm git` の読むだけの操作）。`sync` なら、まだ記録して
  * いない変更を先に記録する（いまのファイルと記録をそろえる）。
  * @param {string} workspacePath
- * @param {{ sync?: boolean, cut?: boolean, subject?: string, body?: string, plan?: string }} [options]
+ * @param {{ sync?: boolean, maxAge?: number, cut?: boolean, subject?: string, body?: string, plan?: string }} [options]
  *   sync: 記録をいまのファイルにそろえる（外の変更・時間切れの待ち）。
+ *   maxAge: この時間（ms）のうちに全体を取り込んでいれば、取り込まない。
  *   cut: 記録を待っている変更も、いま記録する（tag・tm git commit）。subject でその見出し、
  *   body でその本文、plan で計画の id（trailer の Plan）
  */
-async function historyFor(workspacePath, { sync = true, cut = false, subject, body, plan } = {}) {
+async function historyFor(
+  workspacePath,
+  { sync = true, maxAge = 0, cut = false, subject, body, plan } = {}
+) {
   const asked = Date.now();
-  return enqueue(workspacePath, async () => {
-    const timing = { queued: Date.now() - asked, synced: 0 };
-    const key = workspaceQueueKey(workspacePath);
-    const state = await getState(workspacePath);
-    if (!recorder.enabled())
-      throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
-    let repo;
-    let recorded = null;
-    const syncing = Date.now();
-    try {
-      if (sync || cut)
-        recorded = await recorder.sync(key, state, {
-          cut,
-          subject,
-          ...(cut && body ? { body } : {}),
-          ...(cut && plan ? { trailers: { Plan: plan } } : {}),
-        });
-      repo = await recorder.repoOf(key, state);
-    } catch (error) {
-      throw historyError(error);
-    }
-    timing.synced = Date.now() - syncing;
-    if (!repo) throw coded("HISTORY_OFF", "変更の記録がありません");
-    return {
-      timing,
-      repo,
-      graph: state.graph,
-      locations: state.locations,
-      workspacePath,
-      recorded,
-      pending: await recorder.pendingOf(key, state),
-    };
-  });
+  return enqueue(
+    workspacePath,
+    async () => {
+      const timing = { queued: Date.now() - asked, synced: 0 };
+      const key = workspaceQueueKey(workspacePath);
+      const state = await getState(workspacePath);
+      if (!recorder.enabled())
+        throw coded("HISTORY_OFF", "変更の記録を使わない設定です（TASK_MANAGE_HISTORY=off）");
+      let repo;
+      let recorded = null;
+      const syncing = Date.now();
+      try {
+        // 列の中で決める（外で決めると、前の編集を記録している途中が「まだ」に見える）。
+        if (cut || (sync && !(maxAge && recorder.scanned(key, maxAge))))
+          recorded = await recorder.sync(key, state, {
+            cut,
+            subject,
+            ...(cut && body ? { body } : {}),
+            ...(cut && plan ? { trailers: { Plan: plan } } : {}),
+          });
+        repo = await recorder.repoOf(key, state);
+      } catch (error) {
+        throw historyError(error);
+      }
+      timing.synced = Date.now() - syncing;
+      if (!repo) throw coded("HISTORY_OFF", "変更の記録がありません");
+      return {
+        timing,
+        repo,
+        graph: state.graph,
+        locations: state.locations,
+        workspacePath,
+        recorded,
+        pending: await recorder.pendingOf(key, state),
+      };
+    },
+    RECORD_ONLY
+  );
 }
 
 /** その時点のワークスペースを読む（Markdown を一時フォルダーへ書き出して読む）。 */
@@ -1345,9 +1389,10 @@ const SEARCH_NODE_LIMIT = 50;
  * @param {string} workspacePath
  * @param {{ cursor?: string, limit?: number, query?: string,
  *   who?: { origin: "gui" | "cli" | "external", actor?: string },
- *   nodeId?: string, descendants?: boolean }} [options]
+ *   nodeId?: string, descendants?: boolean, passive?: boolean }} [options]
  *   cursor: この記録より前を読む（前のページの最後）。query: 件名・ノード名・本文の文字。
- *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ
+ *   nodeId: そのノード（descendants なら配下も）に触れた記録だけ。passive: 頼まれずに出す
+ *   一覧（詳細の右の欄）。一度取り込んでいれば、外の変更を探しに全体を調べ直さない
  */
 async function listWorkspaceHistory(workspacePath, options = {}) {
   const started = Date.now();
@@ -1359,7 +1404,8 @@ async function listWorkspaceHistory(workspacePath, options = {}) {
     timing,
   } = await historyFor(workspacePath, {
     // 続きのページと、取り込んだばかりのときは、ワークスペースを調べ直さない。
-    sync: !options.cursor && !recorder.scanned(workspaceQueueKey(workspacePath), FRESH_MS),
+    sync: !options.cursor,
+    maxAge: options.passive ? Infinity : FRESH_MS,
   });
   const report = (count) => {
     const ms = Date.now() - started;

@@ -366,6 +366,60 @@ describe("索引（core/store/file-index）", () => {
       expect(await history.treeOf(repo, "HEAD")).toBe(await history.worktreeTree(repo));
     });
 
+    it("読み直しの途中に外で変わったファイルを、次の画面の変更に混ぜない", async () => {
+      let done = false;
+      const outside = () => {
+        if (!done) fs.appendFileSync(fileOf("t1"), "\n外で書いた\n");
+        done = true;
+      };
+      const stat = fs.promises.stat;
+      vi.spyOn(fs.promises, "stat").mockImplementation(async (file, ...rest) => {
+        if (String(file) === fileOf("t1")) outside();
+        return stat(file, ...rest);
+      });
+      await workspaceGraph.reloadWorkspaceGraph(workspace);
+      expect(done).toBe(true);
+      await gui(rename("t1", "画面で改名"));
+      await workspaceGraph.whenIdle({ record: true });
+      expect((await messages()).map(([origin]) => origin)).toEqual(["gui", "external", "start"]);
+    });
+
+    it("本文を開く操作は、記録（git）が終わるのを待たない", async () => {
+      let release = () => {};
+      const held = new Promise((resolve) => (release = resolve));
+      const original = history.snapshotFiles;
+      vi.spyOn(history, "snapshotFiles").mockImplementation(async (...args) => {
+        await held;
+        return original(...args);
+      });
+      await gui(rename("t1", "見積"));
+      // 記録は止まったまま。書いた結果は読める。
+      const graph = await workspaceGraph.readWorkspaceGraph(workspace);
+      expect(graph.nodes.t1.name).toBe("見積");
+      expect((await workspaceGraph.readNodeBody(workspace, "t1")).body).toContain("[[設計]]");
+      expect((await workspaceGraph.searchNodeBodies(workspace, ["契約書"])).hits).toEqual({
+        契約書: ["p1"],
+      });
+      expect(workspaceGraph.hasPendingWrites()).toBe(true);
+      // 並んでいる変更は待つ（書いた直後に読んでも、古い本文を返さない）。
+      const edit = gui({ type: "update-node", nodeId: "t4", changes: { body: "新しい" } });
+      const read = workspaceGraph.readNodeBody(workspace, "t4");
+      release();
+      await edit;
+      expect((await read).body).toBe("新しい");
+    });
+
+    it("詳細の右の「履歴」は、時間がたっていても全体を調べ直さない", async () => {
+      const before = scans();
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      // 編集の記録がまだ続いている間に開いても同じ。
+      await gui(rename("t1", "見積"));
+      await workspaceGraph.listWorkspaceHistory(workspace, { nodeId: "t1", passive: true });
+      expect(scans()).toBe(before);
+      await workspaceGraph.listWorkspaceHistory(workspace, { nodeId: "t1" });
+      expect(scans()).toBe(before + 1);
+    });
+
     it("履歴の一覧は、続けて見る間は調べ直さない", async () => {
       const before = scans();
       await workspaceGraph.listWorkspaceHistory(workspace);

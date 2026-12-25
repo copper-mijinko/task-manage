@@ -42,6 +42,7 @@
         nodeId,
         descendants: false,
         limit: SHOWN,
+        passive: true,
       });
       if (mine !== generation) return;
       items = page.entries.slice(0, SHOWN);

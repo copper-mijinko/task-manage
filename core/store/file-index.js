@@ -161,7 +161,7 @@ function removeDatabase(file) {
 }
 
 /**
- * 索引を開いて使い、閉じる。使えなければ `fallback` の値を返す（呼ぶ側は索引なしで続ける）。
+ * 索引を開いて使い、閉じる。使えなければ null を返す（呼ぶ側は索引なしで続ける）。
  *
  * @template T
  * @param {string} workspacePath
