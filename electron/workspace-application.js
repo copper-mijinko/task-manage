@@ -173,6 +173,14 @@ function createWorkspaceApplication({
       await prepare(workspacePath);
       return repository.readAllNodeBodies(workspacePath);
     },
+    /** 本文に語を含むノード（「探す」・リンク元）。 */
+    async searchBodies({ workspacePath, words, read = false }) {
+      await prepare(workspacePath);
+      if (!Array.isArray(words)) throw new Error("words must be an array");
+      return repository.searchNodeBodies(workspacePath, words.map(String), {
+        read: Boolean(read),
+      });
+    },
     async saveAsset({ workspacePath, nodeId, fileName, bytes, kind }) {
       await prepare(workspacePath);
       return repository.saveNodeAsset(workspacePath, nodeId, fileName, bytes, kind);

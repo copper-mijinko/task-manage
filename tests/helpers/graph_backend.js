@@ -139,6 +139,25 @@ export function installGraphBackend(initialGraph, extraApi = {}, { diskBodies = 
         ])
       )
     ),
+    wsSearchBodies: vi.fn(async (_path, words, read) => {
+      const bodyOf = (node) => (node.bodyLoaded === false ? diskBodies[node.id]?.body : node.body);
+      const textOf = (node) => {
+        const body = bodyOf(node) ?? "";
+        return (typeof body === "string" ? body : JSON.stringify(body)).toLowerCase();
+      };
+      const hits = {};
+      for (const word of words)
+        hits[word] = Object.values(graph.nodes)
+          .filter((node) => textOf(node).includes(word))
+          .map((node) => node.id);
+      const bodies = Object.fromEntries(
+        [...new Set(Object.values(hits).flat())].map((id) => [
+          id,
+          { body: bodyOf(graph.nodes[id]), format: graph.nodes[id].format ?? "markdown" },
+        ])
+      );
+      return read ? { hits, bodies } : { hits };
+    }),
     wsSaveGraphAsset: vi.fn(async (_path, _nodeId, fileName, _bytes, kind = "attachment") => ({
       relativePath: `./${kind === "image" ? "assets" : "attachments"}/${fileName}`,
     })),

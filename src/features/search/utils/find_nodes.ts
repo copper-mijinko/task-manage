@@ -2,7 +2,7 @@ import { tokenizeFullTextQuery } from "@features/tasks/utils/tree_control";
 import { bodySearchText } from "@features/search/utils/search_text";
 
 /**
- * 「探す」ビューの検索。ワークスペース全体のノードから、名前・タグ・本文に
+ * 「探す」ビューの検索。ワークスペース全体のノードから、名前・タグ・本文・添付ファイル名に
  * すべての語を含むものを探す（本文は既定で対象）。一覧の絞り込みと違い、
  * 結果は木ではなく 1 件ずつの一覧で、どこが一致したか・どこにあるか・いつの
  * ものかを添える。
@@ -17,7 +17,10 @@ export interface FindRecord {
   archived?: boolean;
   parents?: { id: string; order?: number }[];
   body?: unknown;
+  attachments?: { name?: string }[];
 }
+
+export type MatchedPart = "name" | "tags" | "body" | "files";
 
 export interface FindResult {
   id: string;
@@ -25,8 +28,10 @@ export interface FindResult {
   /** 所属（ルートの下から親までの名前を ` › ` でつないだもの）。 */
   path: string;
   /** どこが一致したか。 */
-  matchedIn: ("name" | "tags" | "body")[];
-  /** 本文の一致箇所の前後（一致した語は `match`）。本文で一致しなければ undefined。 */
+  matchedIn: MatchedPart[];
+  /** 一致した添付ファイルの名前。 */
+  file?: string;
+  /** 本文の一致箇所の前後（一致した語は `match`）。本文を持っていなければ undefined。 */
   snippet?: { before: string; match: string; after: string };
   createdAt?: string;
   dueDate?: string;
@@ -65,6 +70,18 @@ function snippetOf(text: string, token: string) {
   };
 }
 
+/** 本文の一致箇所の前後（語のうち、本文にある最初のもの）。 */
+export function bodySnippet(body: unknown, query: string): FindResult["snippet"] {
+  const { raw, lower } = bodySearchText(undefined, body);
+  const token = searchTokens(query).find((item) => lower.includes(item));
+  return token ? snippetOf(raw, token) : undefined;
+}
+
+/** 検索語を、探す形（小文字の語）に分ける。 */
+export function searchTokens(query: string): string[] {
+  return tokenizeFullTextQuery(query.trim()).map((token) => token.toLowerCase());
+}
+
 /** 探すための索引の 1 件（小文字にした名前・タグ・本文を持っておく）。 */
 interface FindEntry {
   record: FindRecord;
@@ -72,6 +89,7 @@ interface FindEntry {
   bodyText: string;
   lowerName: string;
   lowerTags: string;
+  lowerFiles: string[];
   lowerBody: string;
 }
 
@@ -96,37 +114,56 @@ export function buildFindIndex(
       bodyText: body.raw,
       lowerName: name.toLowerCase(),
       lowerTags: (record.tags ?? []).join(" ").toLowerCase(),
+      lowerFiles: (record.attachments ?? []).map((item) => (item.name ?? "").toLowerCase()),
       lowerBody: body.lower,
     });
   }
   return entries;
 }
 
-/** 索引から探す（`findNodes` と同じ結果）。 */
+/**
+ * 索引から探す（`findNodes` と同じ結果）。`bodyHits`（語 → 本文にその語を含むノード）が
+ * あれば、画面に本文が無いノードも本文で見つける。
+ */
 export function findInIndex(
   index: FindEntry[],
   records: Record<string, FindRecord>,
   query: string,
-  { rootId, limit = 200 }: { rootId?: string; limit?: number } = {}
+  {
+    rootId,
+    limit = 200,
+    bodyHits,
+  }: { rootId?: string; limit?: number; bodyHits?: Map<string, Set<string>> } = {}
 ): FindResult[] {
-  const tokens = tokenizeFullTextQuery(query.trim()).map((token) => token.toLowerCase());
+  const tokens = searchTokens(query);
   if (!tokens.length) return [];
   const results: (FindResult & { score: number })[] = [];
-  for (const { record, name, bodyText, lowerName, lowerTags, lowerBody } of index) {
+  for (const entry of index) {
+    const { record, name, bodyText, lowerName, lowerTags, lowerFiles, lowerBody } = entry;
+    const inFiles = (token: string) => lowerFiles.some((file) => file.includes(token));
+    const inBody = (token: string) =>
+      lowerBody.includes(token) || Boolean(bodyHits?.get(token)?.has(record.id));
     const all = tokens.every(
-      (token) => lowerName.includes(token) || lowerTags.includes(token) || lowerBody.includes(token)
+      (token) =>
+        lowerName.includes(token) || lowerTags.includes(token) || inFiles(token) || inBody(token)
     );
     if (!all) continue;
-    const matchedIn: FindResult["matchedIn"] = [];
+    const matchedIn: MatchedPart[] = [];
     if (tokens.some((token) => lowerName.includes(token))) matchedIn.push("name");
     if (tokens.some((token) => lowerTags.includes(token))) matchedIn.push("tags");
     const bodyToken = tokens.find((token) => lowerBody.includes(token));
-    if (bodyToken) matchedIn.push("body");
+    if (tokens.some(inBody)) matchedIn.push("body");
+    const fileToken = tokens.find(inFiles);
+    if (fileToken) matchedIn.push("files");
     results.push({
       id: record.id,
       name: name || "（名前なし）",
       path: pathOf(records, record.id, rootId),
       matchedIn,
+      file: fileToken
+        ? record.attachments?.find((item) => (item.name ?? "").toLowerCase().includes(fileToken))
+            ?.name
+        : undefined,
       snippet: bodyToken ? snippetOf(bodyText, bodyToken) : undefined,
       createdAt: record.createdAt,
       dueDate: record.dueDate,

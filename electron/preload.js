@@ -76,6 +76,8 @@ const electronAPI = {
     ipcRenderer.invoke("ws:read-node-body", { workspacePath, nodeId }),
   wsReadAllNodeBodies: (workspacePath) =>
     ipcRenderer.invoke("ws:read-all-node-bodies", { workspacePath }),
+  wsSearchBodies: (workspacePath, words, read) =>
+    ipcRenderer.invoke("ws:search-bodies", { workspacePath, words, read }),
   wsSaveGraphAsset: (workspacePath, nodeId, fileName, bytes, kind) =>
     ipcRenderer.invoke("ws:save-graph-asset", { workspacePath, nodeId, fileName, bytes, kind }),
   wsResolveGraphAsset: (workspacePath, nodeId, relativePath) =>

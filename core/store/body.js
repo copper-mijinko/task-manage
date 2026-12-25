@@ -66,4 +66,12 @@ function bodyHashSource(text) {
   return splitFrontmatterRaw(text).body;
 }
 
-module.exports = { absoluteDir, fileOfLocation, bodyFromText, readBody, bodyHashSource };
+/** 本文を文字列にする（Quill の形式は文字だけを取り出す）。 */
+function plainText(body) {
+  if (typeof body === "string") return body;
+  if (body && Array.isArray(body.ops))
+    return body.ops.map((op) => (typeof op.insert === "string" ? op.insert : "")).join("");
+  return "";
+}
+
+module.exports = { plainText, absoluteDir, fileOfLocation, bodyFromText, readBody, bodyHashSource };

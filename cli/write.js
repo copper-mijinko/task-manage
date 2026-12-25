@@ -392,10 +392,7 @@ async function bodiesFor(ctx, ops) {
   /** @type {Record<string, string>} */
   const bodies = {};
   if (ops.some((op) => RELINKS.has(op?.op))) {
-    for (const node of Object.values(ctx.graph.nodes))
-      if (node.bodyLoaded === false && node.format !== "quill")
-        bodies[node.id] = await ctx.bodyOf(node.id);
-    return bodies;
+    return allBodies(ctx);
   }
   for (const op of ops) {
     const appends =
@@ -446,9 +443,11 @@ async function prepareOps(ctx, ops, dryRun, placed) {
 async function allBodies(ctx) {
   /** @type {Record<string, string>} */
   const bodies = {};
-  for (const node of Object.values(ctx.graph.nodes))
-    if (node.bodyLoaded === false && node.format !== "quill")
-      bodies[node.id] = await ctx.bodyOf(node.id);
+  const ids = Object.values(ctx.graph.nodes)
+    .filter((node) => node.bodyLoaded === false && node.format !== "quill")
+    .map((node) => node.id);
+  await ctx.preload(ids);
+  for (const id of ids) bodies[id] = await ctx.bodyOf(id);
   return bodies;
 }
 
@@ -713,7 +712,7 @@ async function changeRevision(ctx, kind, request, { actor, reason, dataDirectory
       graph: _graph,
       delta: _delta,
       ...result
-    } = await workspaceGraph[method](
+    } = await /** @type {any} */ (workspaceGraph)[method](
       ctx.workspace.path,
       { rev: request.rev, nodes: request.nodes, scope: request.under, dryRun: request.dryRun },
       source

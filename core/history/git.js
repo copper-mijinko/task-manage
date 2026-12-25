@@ -30,7 +30,10 @@ class GitError extends Error {
 
 /** 同梱の MinGit の置き場所（配布版）。無ければ null。 */
 function bundledMinGit() {
-  const resources = /** @type {any} */ (process).resourcesPath;
+  // `tm.cmd` は Electron を Node として動かす。そのとき resourcesPath が無くても、asar の隣を見る。
+  const [beforeAsar, inAsar] = __dirname.split(`${path.sep}app.asar${path.sep}`);
+  const resources =
+    /** @type {any} */ (process).resourcesPath ?? (inAsar === undefined ? null : beforeAsar);
   if (typeof resources !== "string") return null;
   const root = path.join(resources, "mingit");
   return fs.existsSync(root) ? root : null;
@@ -77,6 +80,10 @@ function baseArgs(gitDir) {
     ["core.symlinks", "false"],
     ["core.longpaths", "true"],
     ["core.fsmonitor", "false"],
+    // ファイルの日時・大きさをフォルダーごとにまとめて、並べて調べる（fscache は Windows の
+    // git だけの設定。システムの設定を読まないので、ここで付ける）。
+    ["core.fscache", "true"],
+    ["core.preloadIndex", "true"],
     ["core.untrackedCache", "false"],
     ["core.hooksPath", path.join(gitDir, "tm-no-hooks")],
     ["core.pager", "cat"],

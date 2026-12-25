@@ -1,12 +1,14 @@
 <script>
   import CloseButton from "@lib/primitives/CloseButton.svelte";
-  import { getContext, onDestroy } from "svelte";
+  import { getContext, onDestroy, tick, untrack } from "svelte";
   import { TREEGRID_APPLICATION } from "@features/workspace/application/treegrid";
   import { search_view, closeSearchView } from "@features/search/stores/search";
   import {
     applySuggestion,
+    bodySnippet,
     buildFindIndex,
     findInIndex,
+    searchTokens,
     suggestTerms,
   } from "@features/search/utils/find_nodes";
   import { date_time_format } from "@stores/preferences";
@@ -29,11 +31,11 @@
   } from "@features/search/stores/recent_searches";
 
   /**
-   * 「探す」（Ctrl+K）。どこからでも開くモーダル。名前・タグ・本文から探して、押すと
-   * そのノードを開いて閉じる。
+   * 「探す」（Ctrl+K）。どこからでも開くモーダル。名前・タグ・本文・添付ファイル名から
+   * 探して、押すとそのノードを開いて閉じる。
    *
-   * - 入力はそのまま速く打てる。探すのは打つのが止まってから（少し待つ）で、索引は
-   *   ノードと本文が変わったときだけ作る。結果は先頭から少しずつ出し、下まで見たら続きを出す
+   * - 入力はそのまま速く打てる。探すのは打つのが止まってから（少し待つ）で、本文は
+   *   main が索引で探す（全部の本文を画面に読み込まない）。抜粋は、出している結果の分だけ読む。結果は先頭から少しずつ出し、下まで見たら続きを出す
    * - 入力中の語から、タグ・ノードの名前・最近探した語・保存した検索を候補に出す
    *   （押すか Tab で入れる）
    */
@@ -47,27 +49,43 @@
   let input = $state();
   let query = $state($search_view.query ?? "");
   let settled = $state($search_view.query ?? "");
-  let bodies = $state(undefined);
-  let loading = $state(true);
+  /** 本文に語を含むノード（語 → id の集合）。 */
+  let bodyHits = $state.raw(undefined);
+  let loading = $state(false);
+  /** 結果に添える本文（id → 本文）。 */
+  let bodies = $state.raw({});
   let shown = $state(PAGE);
   let active = $state(0);
   let list = $state();
   let sentinel = $state();
 
-  async function loadBodies() {
-    loading = true;
-    bodies = (await application.loadAllBodies()) ?? undefined;
-    loading = false;
-  }
-  void loadBodies();
   loadSavedSearches();
   loadRecentSearches();
-  let lastEpoch = $bodiesEpoch;
-  $effect(() => {
-    if ($bodiesEpoch !== lastEpoch) {
-      lastEpoch = $bodiesEpoch;
-      void loadBodies();
+
+  // 本文を探す。語が変わったときと、ノードが変わった・読み直したとき。
+  let searching = Promise.resolve();
+  let searchNo = 0;
+  async function searchBodies(words) {
+    const no = ++searchNo;
+    if (!words.length) {
+      loading = false;
+      return;
     }
+    loading = true;
+    const hits = await application.searchBodies(words);
+    if (no !== searchNo) return;
+    bodyHits = hits;
+    loading = false;
+  }
+  $effect(() => {
+    void $records;
+    void $bodiesEpoch;
+    const words = searchTokens(settled);
+    untrack(() => {
+      asked.clear();
+      bodies = {};
+      searching = searchBodies(words);
+    });
   });
 
   // 打つのが止まってから探す。
@@ -85,14 +103,30 @@
   onDestroy(() => clearTimeout(timer));
 
   let rootId = $derived(Object.values($records ?? {}).find((r) => !r.parents?.length)?.id);
-  let index = $derived(buildFindIndex($records ?? {}, bodies, { rootId }));
-  let results = $derived(findInIndex(index, $records ?? {}, settled, { rootId }));
+  let index = $derived(buildFindIndex($records ?? {}, undefined, { rootId }));
+  let results = $derived(findInIndex(index, $records ?? {}, settled, { rootId, bodyHits }));
   let visible = $derived(results.slice(0, shown));
   let suggestions = $derived(
     suggestTerms($records ?? {}, query, {
       extra: [...$recent_searches, ...$saved_searches.map((item) => item.query)],
     })
   );
+
+  // 本文で一致した結果の抜粋。出している分だけ、本文を読む。
+  const asked = new Set();
+  $effect(() => {
+    const wanted = visible.filter(
+      (result) => result.matchedIn.includes("body") && !result.snippet && !asked.has(result.id)
+    );
+    for (const { id } of wanted) {
+      asked.add(id);
+      void application.loadBody(id).then((loaded) => {
+        if (loaded && asked.has(id)) bodies = { ...bodies, [id]: loaded.body };
+      });
+    }
+  });
+  const snippetFor = (result) =>
+    result.snippet ?? (result.id in bodies ? bodySnippet(bodies[result.id], settled) : undefined);
 
   // 下まで見たら続きを出す。
   $effect(() => {
@@ -154,6 +188,14 @@
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
+  async function openActive() {
+    await tick();
+    // 名前などで見つからなければ、本文を探し終えるのを待つ。
+    if (!results[active]) await searching;
+    const result = results[active];
+    if (result) void open(result);
+  }
+
   function onKeydown(event) {
     if (event.isComposing) return;
     if (event.key === "Escape") {
@@ -173,10 +215,7 @@
         settled = query;
         active = 0;
       }
-      queueMicrotask(() => {
-        const result = results[active];
-        if (result) void open(result);
-      });
+      void openActive();
     } else if (event.key === "Tab" && !event.shiftKey && suggestions.length) {
       event.preventDefault();
       suggest(suggestions[0]);
@@ -207,7 +246,7 @@
         aria-controls="search-results"
         aria-activedescendant={results.length ? `search-result-${active}` : undefined}
         aria-label="探す"
-        placeholder="名前・タグ・本文"
+        placeholder="名前・タグ・本文・添付ファイル名"
         data-modal-autofocus
         bind:value={query}
         onkeydown={onKeydown}
@@ -243,13 +282,14 @@
           探す語を入れてください
         {/if}
       {:else if loading && !results.length}
-        本文を読み込みながら探しています…
+        本文を探しています…
       {:else}
-        {results.length} 件{#if results.length >= 200}（先頭 200 件）{/if}{#if loading}・本文を読み込み中{/if}
+        {results.length} 件{#if results.length >= 200}（先頭 200 件）{/if}{#if loading}・本文を探しています{/if}
       {/if}
     </p>
     <ul class="Results" id="search-results" role="listbox" aria-label="探した結果" bind:this={list}>
       {#each visible as result, i (result.id)}
+        {@const snippet = snippetFor(result)}
         <li
           role="option"
           id={`search-result-${i}`}
@@ -266,12 +306,12 @@
           >
             <span class="ResultName">{result.name}</span>
             {#if result.path}<span class="ResultPath">{result.path}</span>{/if}
-            {#if result.snippet}
+            {#if snippet}
               <span class="ResultSnippet"
-                >{result.snippet.before}<mark>{result.snippet.match}</mark>{result.snippet
-                  .after}</span
+                >{snippet.before}<mark>{snippet.match}</mark>{snippet.after}</span
               >
             {/if}
+            {#if result.file}<span class="ResultPath">添付: {result.file}</span>{/if}
             <span class="ResultMeta">
               {#if result.status}<span>{statusLabel(result.status)}</span>{/if}
               {#if result.createdAt}<span
@@ -282,7 +322,9 @@
                 >{/if}
               <span class="ResultWhere"
                 >{result.matchedIn
-                  .map((part) => ({ name: "名前", tags: "タグ", body: "本文" })[part])
+                  .map(
+                    (part) => ({ name: "名前", tags: "タグ", body: "本文", files: "添付" })[part]
+                  )
                   .join("・")}で一致</span
               >
             </span>

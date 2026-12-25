@@ -207,7 +207,8 @@ function createGitCommand(ctx) {
   }
 
   /** ノードの指定を id にする（いまは無いノードは id のまま）。 */
-  function nodeId(text) {
+  async function nodeId(text) {
+    await ctx.load?.();
     try {
       return ctx.ref(text);
     } catch (error) {
@@ -222,7 +223,7 @@ function createGitCommand(ctx) {
   async function pathspecsFor(repo, nodes, revs) {
     const specs = [];
     for (const text of nodes) {
-      const id = nodeId(text);
+      const id = await nodeId(text);
       let found = await history.nodePathspecs(repo, ["HEAD", ...revs], id);
       if (!found.length) {
         // 親（%P）も一緒にもらう（記録ごとに git を呼ばない）。
@@ -250,7 +251,8 @@ function createGitCommand(ctx) {
    *   （ファイルは作ったあと動かないので、配下のフォルダーで作って外へ移したノードも当たる）
    * - 変わったノードの親（その記録の前か後）が配下のノード（配下へ入れた・配下から出した）
    */
-  function underMatcher(repo, text) {
+  async function underMatcher(repo, text) {
+    await ctx.load?.();
     const id = ctx.ref(text);
     const graph = ctx.graph;
     const children = new Map();
@@ -335,7 +337,7 @@ function createGitCommand(ctx) {
       pickaxeRegex: options["-G"],
       range: start,
       paths: paths.length ? await pathspecsFor(repo, paths, start ? [start] : []) : [],
-      ...(options["--under"] ? underMatcher(repo, options["--under"]) : {}),
+      ...(options["--under"] ? await underMatcher(repo, options["--under"]) : {}),
     });
     return { repo, commits, oneline: Boolean(options["--oneline"]) };
   }
@@ -422,7 +424,7 @@ function createGitCommand(ctx) {
       const colon = target.indexOf(":");
       if (colon > 0) {
         const commit = await rev(repo, target.slice(0, colon));
-        const id = nodeId(target.slice(colon + 1));
+        const id = await nodeId(target.slice(colon + 1));
         const found = await history.nodeAt(repo, commit, id);
         if (!found)
           throw new GitCliError(
@@ -494,7 +496,7 @@ function createGitCommand(ctx) {
       const specs = paths.length ? await pathspecsFor(repo, paths, [from, to]) : [];
       const nodes = await history.diffNodes(repo, from, to);
       if (specs.length) {
-        const ids = new Set(paths.map(nodeId));
+        const ids = new Set(await Promise.all(paths.map(nodeId)));
         nodes.nodes = nodes.nodes.filter((entry) => ids.has(entry.id));
         nodes.files = [];
       }
@@ -646,11 +648,11 @@ function createGitCommand(ctx) {
       const source = options["--source"] ?? options["-s"];
       if (!source)
         throw usage("--source=<時点> を指定してください（例: tm git restore --source=HEAD~3）");
-      const nodes = [...positional, ...paths].map(nodeId);
+      const nodes = await Promise.all([...positional, ...paths].map(nodeId));
       return change("restore", {
         rev: source,
         nodes,
-        ...(options["--under"] ? { under: nodeId(options["--under"]) } : {}),
+        ...(options["--under"] ? { under: await nodeId(options["--under"]) } : {}),
         dryRun: Boolean(options["--dry-run"] || options["-n"]),
       });
     },
@@ -665,7 +667,7 @@ function createGitCommand(ctx) {
       if (positional.length !== 1) throw usage("取り消す記録を 1 つ挙げてください");
       return change("revert", {
         rev: positional[0],
-        ...(options["--under"] ? { under: nodeId(options["--under"]) } : {}),
+        ...(options["--under"] ? { under: await nodeId(options["--under"]) } : {}),
         dryRun: Boolean(options["--dry-run"] || options["-n"]),
       });
     },

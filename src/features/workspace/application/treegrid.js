@@ -672,6 +672,28 @@ export function createTreeGridApplication(workspacePath) {
         return undefined;
       }
     },
+    /**
+     * 本文に語を含むノード（語 → id の集合）。本文は main が索引で探し、画面には読み込まない。
+     * 失敗したら `undefined`。
+     */
+    async searchBodies(words) {
+      try {
+        const { hits } = await platform.wsSearchBodies(workspacePath, words);
+        return new Map(Object.entries(hits).map(([word, found]) => [word, new Set(found)]));
+      } catch (e) {
+        error.set(e.message);
+        return undefined;
+      }
+    },
+    /** 本文に `[[` を含むノードの本文（リンク元を探すため）。 */
+    async loadLinkBodies() {
+      try {
+        return (await platform.wsSearchBodies(workspacePath, ["[["], true)).bodies;
+      } catch (e) {
+        error.set(e.message);
+        return undefined;
+      }
+    },
     add,
     move,
     dispatch,

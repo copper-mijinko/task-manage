@@ -41,6 +41,8 @@ let now = () => Date.now();
  * @property {ReturnType<typeof setTimeout> | null} timer
  * @property {number} commits
  * @property {boolean} waiting 記録を待っている変更がある（このプロセスが知っている限り）
+ * @property {number | null} scannedAt 全体を取り込み終えた時刻。null なら、次は全体を取り込む
+ *   （まだ取り込んでいない・途中で失敗した）
  */
 
 /** @type {Map<string, Recording>} */
@@ -71,7 +73,7 @@ function enabled() {
 function recordingOf(key) {
   let entry = recordings.get(key);
   if (!entry) {
-    entry = { timer: null, commits: 0, waiting: false };
+    entry = { timer: null, commits: 0, waiting: false, scannedAt: null };
     recordings.set(key, entry);
   }
   return entry;
@@ -199,7 +201,49 @@ async function sync(key, state, options = {}) {
   const entry = recordingOf(key);
   const target = await repoFor(key, state);
   if (!target) return null;
-  const before = await repo.headCommit(target);
+  entry.scannedAt = null;
+  const result = await scan(key, state, target, options);
+  entry.scannedAt = Date.now();
+  return result;
+}
+
+/**
+ * 画面のふつうの操作で書く前（全体は調べない）。書くファイルが外で変わっていないことは、
+ * 呼ぶ側が確かめておく。書いた人が変わった・時間切れなら、待っている変更を記録する。
+ * ほかのファイルの外の変更は、次に全体を取り込むとき（`sync`）に分けて記録する。
+ * @param {string} key
+ * @param {{ workspacePath: string, graph: any }} state
+ * @param {Author} author
+ */
+async function syncLight(key, state, author) {
+  const entry = recordingOf(key);
+  const target = await repoFor(key, state);
+  if (!target) return;
+  const pending = await repo.readPending(target);
+  if (!pending || (!overdue(pending, now()) && sameAuthor(pending, author))) return;
+  const { scannedAt } = entry;
+  entry.scannedAt = null;
+  await commitWaiting(key, state, target);
+  entry.scannedAt = scannedAt;
+  clearTimer(entry);
+}
+
+/** 全体を取り込み終えていて、そのあと失敗していないか。`maxAge` ならその時間内に。 */
+function scanned(key, maxAge = Infinity) {
+  const at = recordings.get(key)?.scannedAt;
+  return enabled() && at != null && Date.now() - at <= maxAge;
+}
+
+/**
+ * `sync` の本体。
+ * @param {string} key
+ * @param {{ workspacePath: string, graph: any }} state
+ * @param {{ gitDir: string, workTree: string }} target
+ * @param {Parameters<typeof sync>[2]} options
+ */
+async function scan(key, state, target, options = {}) {
+  const entry = recordingOf(key);
+  let before = await repo.headInfo(target);
   if (!before) {
     await repo.writePending(target, null);
     const started = await repo.commitAll(target, { origin: "start", subject: "記録を始める" });
@@ -216,8 +260,8 @@ async function sync(key, state, options = {}) {
   }
   const current = await repo.snapshotTree(target);
   // 待っている変更を記録したときだけ、いちばん新しい記録が変わりうる。
-  const head = waited ? /** @type {string} */ (await repo.headCommit(target)) : before;
-  const expected = pending ? pending.tree : await repo.treeOf(target, head);
+  if (waited) before = (await repo.headInfo(target)) ?? before;
+  const expected = pending ? pending.tree : before.tree;
   // CLI がこの変更のために先に置いたファイル（統合の画像のコピーなど）だけが増えているなら、
   // 外の変更にせず、これから書く変更に含める（書いたあとの姿に入る）。
   const onlyStaged =
@@ -260,7 +304,9 @@ async function sync(key, state, options = {}) {
  * @param {string} key
  * @param {{ workspacePath: string, graph: any }} state
  * @param {Author} author
- * @param {{ names?: string[], kind?: string, reason?: string, seq?: number }} [change]
+ * @param {{ names?: string[], kind?: string, reason?: string, seq?: number,
+ *   files?: string[] | null }} [change] files: 書いたファイル（作業ツリーからの相対）。
+ *   それだけを取り込む。null なら（フォルダーを動かしたときなど）全体を取り込む
  */
 async function noteWrite(key, state, author, change = {}) {
   if (!enabled()) return;
@@ -268,7 +314,17 @@ async function noteWrite(key, state, author, change = {}) {
   const target = await repoFor(key, state);
   if (!target) return;
   const at = new Date(now()).toISOString();
-  const tree = await repo.snapshotTree(target);
+  const { scannedAt } = entry;
+  // 途中で失敗したら、索引がどこまで進んだか分からないので、次は全体を取り込む。
+  entry.scannedAt = null;
+  let tree = null;
+  if (change.files && scannedAt !== null)
+    try {
+      tree = await repo.snapshotFiles(target, change.files);
+    } catch (error) {
+      warn(`書いたファイルだけを取り込めないので、全体を取り込みます: ${error.message}`);
+    }
+  tree ??= await repo.snapshotTree(target);
   const previous = await repo.readPending(target);
   /** @type {import("./repo").Pending} */
   const pending =
@@ -298,6 +354,7 @@ async function noteWrite(key, state, author, change = {}) {
     pending.reasons.push(change.reason);
   if (Number.isFinite(change.seq)) pending.seqs.push(/** @type {number} */ (change.seq));
   await repo.writePending(target, pending);
+  entry.scannedAt = scannedAt;
   entry.waiting = true;
   armTimer(key, state, pending);
 }
@@ -406,6 +463,8 @@ module.exports = {
   configure,
   enabled,
   sync,
+  syncLight,
+  scanned,
   noteWrite,
   commitOperation,
   pendingOf,

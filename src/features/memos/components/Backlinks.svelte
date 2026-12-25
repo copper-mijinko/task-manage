@@ -7,7 +7,7 @@
 
   /**
    * リンク元（このノードを本文の `[[…]]` で指しているノード）。本文はふだん読まないので、
-   * 開いたときに全ノードの本文を読んでから探す（「探す」と同じ読み込み）。
+   * 開いたときに、`[[` を含む本文だけを読んでから探す。
    *
    * @typedef {Object} Props
    * @property {string} nodeId
@@ -25,7 +25,7 @@
 
   async function load() {
     loading = true;
-    bodies = (await application.loadAllBodies?.()) ?? undefined;
+    bodies = (await application.loadLinkBodies?.()) ?? undefined;
     loading = false;
   }
   // 最初に表示したときと、外で読み直したとき（本文が変わりうる）に読む。

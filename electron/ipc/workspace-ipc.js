@@ -194,6 +194,9 @@ function registerWorkspaceIpc(ipc, { settings, workspaceAuthorizer, knownWorkspa
   ipc.handle("ws:read-all-node-bodies", (_event, { workspacePath }) =>
     application.readAllBodies({ workspacePath })
   );
+  ipc.handle("ws:search-bodies", (_event, { workspacePath, words, read }) =>
+    application.searchBodies({ workspacePath, words, read })
+  );
   ipc.handle("ws:open-graph-asset", (_event, request) => application.openAsset(request));
   ipc.handle("ws:open-graph-asset-folder", (_event, { workspacePath, nodeId, relativePath }) =>
     application.openAssetFolder({ workspacePath, nodeId, relativePath })

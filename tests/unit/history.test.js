@@ -215,6 +215,8 @@ describe("変更の記録（core/history）", () => {
     await workspaceGraph.readWorkspaceGraph(workspace);
     await workspaceGraph.whenIdle();
     await gui(rename("t1", "見積"));
+    // 画面の変更の記録は、結果を返したあとに続く。
+    await workspaceGraph.whenIdle();
     process.env.TASK_MANAGE_GIT = path.join(base, "no-git");
     await expect(cli(rename("t2", "請求"))).rejects.toMatchObject({ code: "GIT_MISSING" });
     expect(loadWorkspaceSync(workspace).graph.nodes.t2.name).toBe("請求書");

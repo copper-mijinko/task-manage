@@ -26,6 +26,8 @@ core/                            # 共通コア（Electron に依存しない。
 │   ├── history.js / trash.js    # 元に戻す履歴（1 段 1 ファイル）・削除したノードのごみ箱
 │   ├── layout.js                # グラフビューの座標（.task-manage/layout.json）
 │   ├── files.js                 # 画像・添付のファイル名と安全なパス
+│   ├── file-index.js            # 読み込みと検索の索引（SQLite。docs/performance.md § 3.1）
+│   ├── search.js                # 全文検索（索引をグラフにそろえて探す）
 │   ├── convert-legacy.js        # 旧形式のワークスペースの変換
 │   └── migrate-graph-json.js    # 旧 graph-v1.json から Markdown への一度きりの変換
 ├── workspace-graph-engine.js    # グラフのコマンド適用（純粋関数）
@@ -34,7 +36,7 @@ core/                            # 共通コア（Electron に依存しない。
 cli/                             # CLI（docs/cli.md）。core/ だけを使う
 ├── tm.js                        # コマンドの解釈と出力（node cli/tm.js でも動く）
 ├── write.js                     # 書く操作の実行（--dry-run・アプリへ渡す・直接書く）
-└── tm.cmd                       # 配布版に同梱する Windows 用の入口（task-manage.exe --cli）
+└── tm.cmd                       # 配布版に同梱する Windows 用の入口（同梱の Node.js で tm.js を動かす）
 
 electron/                        # main プロセス（Electron に依存する部分）
 ├── main.js                      # 入口。--cli なら CLI を実行して終わり、それ以外はアプリ（index.js）

@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { builtinModules } from "node:module";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 
 /**
@@ -16,7 +16,6 @@ const INSIDE = [CORE, CLI];
 
 /** `core/` から読み込んでよい外部パッケージ。増やすときは CLI でも使えるか確かめる。 */
 const ALLOWED_PACKAGES = new Set(["marked"]);
-const BUILTINS = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]));
 
 function listJsFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -54,7 +53,7 @@ describe("core/・cli/ の依存の境界", () => {
         const packageName = specifier.startsWith("@")
           ? specifier.split("/").slice(0, 2).join("/")
           : specifier.split("/")[0];
-        return !BUILTINS.has(specifier) && !ALLOWED_PACKAGES.has(packageName);
+        return !isBuiltin(specifier) && !ALLOWED_PACKAGES.has(packageName);
       });
       expect(offending).toEqual([]);
     }

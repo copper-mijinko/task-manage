@@ -34,7 +34,7 @@ Codex Browser、Browser skill、Claude の通常 Browser 操作、Chrome、通�
 
 ## 初回セットアップ
 
-`.node-version` と `package.json` に従い、Node.js 22.12 以上かつ major 22 を使います。
+`.node-version` と `package.json` に従い、Node.js 22.13 以上かつ major 22 を使います。
 
 ```text
 npm ci

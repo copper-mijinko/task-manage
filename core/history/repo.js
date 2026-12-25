@@ -131,6 +131,13 @@ async function headCommit(repo) {
   return exitCode === 0 ? stdout.trim() : null;
 }
 
+/** いちばん新しい記録と、その tree（1 回で聞く）。まだ無ければ null。 */
+async function headInfo(repo) {
+  const { stdout } = await runGit(repo, ["for-each-ref", "--format=%(objectname) %(tree)", BRANCH]);
+  const [commit, tree] = stdout.trim().split(" ");
+  return commit && tree ? { commit, tree } : null;
+}
+
 async function treeOf(repo, rev) {
   return (await runGit(repo, ["rev-parse", "--verify", `${rev}^{tree}`])).stdout.trim();
 }
@@ -172,6 +179,20 @@ async function snapshotTree(repo) {
 }
 
 /**
+ * 挙げたファイルだけを索引に取り込んで tree にする（ワークスペース全体を調べない）。
+ * ほかのファイルが前に取り込んだ姿のままなのは、呼ぶ側が確かめておく。
+ * @param {{ gitDir: string, workTree: string }} repo
+ * @param {string[]} files 作業ツリーからの相対（無くなったものは外す）
+ */
+async function snapshotFiles(repo, files) {
+  if (files.length)
+    await runGit(repo, ["update-index", "--add", "--remove", "-z", "--stdin"], {
+      input: files.map((file) => `${file}\0`).join(""),
+    });
+  return (await runGit(repo, ["write-tree"])).stdout.trim();
+}
+
+/**
  * tree を 1 件の記録にする。前の記録と同じ tree なら記録せず null。
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {string} tree
@@ -180,8 +201,9 @@ async function snapshotTree(repo) {
  *   at: 変更の日時（まとめた記録は最後の変更の日時。無ければいま）
  */
 async function commitTree(repo, tree, meta) {
-  const head = await headCommit(repo);
-  if (head && (await treeOf(repo, head)) === tree) return null;
+  const info = await headInfo(repo);
+  if (info?.tree === tree) return null;
+  const head = info?.commit;
   const origin = ORIGINS.has(meta.origin) ? meta.origin : "cli";
   const subject = clean(meta.subject || meta.reason || DEFAULT_SUBJECT[origin], 300);
   const trailers = {
@@ -1108,9 +1130,11 @@ module.exports = {
   GitError,
   openRepo,
   headCommit,
+  headInfo,
   treeOf,
   worktreeTree,
   snapshotTree,
+  snapshotFiles,
   commitTree,
   commitAll,
   addNote,

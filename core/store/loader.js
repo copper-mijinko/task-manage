@@ -31,6 +31,7 @@ const {
 } = require("../workspace-graph-engine");
 const { parseNodeFile } = require("./node-file");
 const { localDate } = require("../time");
+const { withIndex, signatureOf, headOf } = require("./file-index");
 const { hasCompleteFrontmatter, parseFrontmatter, splitFrontmatterRaw } = require("./frontmatter");
 
 const STORE_DIR = ".task-manage";
@@ -207,6 +208,56 @@ function createAsyncReader() {
   };
 }
 
+/**
+ * 索引（`file-index.js`）を使う読み。前に読んだときから変わっていないファイルは開かず、
+ * 控えた frontmatter を返す。
+ *
+ * @param {string} workspacePath
+ * @param {Map<string, { sig: string | null, head: string | null }>} rows 控えてあるもの
+ */
+function createIndexedReader(workspacePath, rows) {
+  const limit = createLimiter(IO_CONCURRENCY);
+  const base = createAsyncReader();
+  /** @type {Map<string, string>} 見つけたファイルと、大きさ・更新日時（`statKey`） */
+  const seen = new Map();
+  /** @type {{ rel: string, sig: string | null, head: string | null }[]} */
+  const changed = [];
+  const read = async (filePath, load) => {
+    let stat;
+    try {
+      stat = await limit(() => fs.promises.stat(filePath));
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw new Error(`ファイルを読めませんでした: ${filePath}（${error.message}）`);
+    }
+    const rel = path.relative(workspacePath, filePath).split(path.sep).join("/");
+    const sig = signatureOf(stat);
+    seen.set(rel, statKey(stat));
+    const row = rows.get(rel);
+    if (sig && row?.sig === sig && row.head) return row.head;
+    const text = await load();
+    const head = text === null ? null : headOf(text);
+    if (!row || !sig || row.sig !== sig || row.head !== head) changed.push({ rel, sig, head });
+    return text;
+  };
+  return {
+    ...base,
+    readHead: (filePath) => read(filePath, () => base.readHead(filePath)),
+    // 名前の無い旧メモは本文の見出しが名前になるので、控えずに毎回全文を読む。
+    readMemoHead: (filePath) =>
+      read(filePath, () => readMemoHead(base, filePath)).then((text) =>
+        text !== null && !parseFrontmatter(text).data.title ? base.readText(filePath) : text
+      ),
+    seen,
+    changed,
+  };
+}
+
+/** 大きさと更新日時。アプリの外で変えられたかを、開かずに見分ける。 */
+function statKey(stat) {
+  return `${stat.size}:${stat.mtimeMs}`;
+}
+
 /** 同期の読み（テストとツール用）。`createAsyncReader` と同じ形で、値をそのまま返す。 */
 function createSyncReader() {
   return {
@@ -275,7 +326,9 @@ async function readNodeDir(reader, absDir, rel, reservedName, { memos, lazy }, k
       memoNames.map(async (fileName) => ({
         fileName,
         text: lazy
-          ? await readMemoHead(reader, path.join(absDir, fileName))
+          ? await (reader.readMemoHead
+              ? reader.readMemoHead(path.join(absDir, fileName))
+              : readMemoHead(reader, path.join(absDir, fileName)))
           : await reader.readText(path.join(absDir, fileName)),
       }))
     );
@@ -714,9 +767,24 @@ function assembleWorkspace(raw, { workspacePath }) {
   return { graph, locations, fileInfo, warnings, rootCreated, dirtyIds };
 }
 
-/** ワークスペースを読む。 */
-async function loadWorkspace(workspacePath, options) {
-  return assembleWorkspace(await gatherWorkspace(workspacePath, options), { workspacePath });
+/**
+ * ワークスペースを読む。`lazy` のとき、索引が使えれば、変わっていないファイルは開かない。
+ *
+ * @param {string} workspacePath
+ * @param {{ lazy?: boolean, fresh?: boolean }} [options] fresh: 索引を信用せずに全部読み、
+ *   索引を作り直す（ディスクから読み込み直すとき）
+ * @returns {Promise<ReturnType<typeof assembleWorkspace> & { stats?: Map<string, string> }>}
+ *   stats: 読んだときのファイルの大きさと更新日時（索引を使ったとき）
+ */
+async function loadWorkspace(workspacePath, { lazy = false, fresh = false } = {}) {
+  const rows = lazy ? await withIndex(workspacePath, (index) => index.rows()) : null;
+  if (!rows)
+    return assembleWorkspace(await gatherWorkspace(workspacePath, { lazy }), { workspacePath });
+  const reader = createIndexedReader(workspacePath, fresh ? new Map() : rows);
+  const raw = await gatherWith(reader, workspacePath, { lazy });
+  const gone = [...rows.keys()].filter((rel) => !reader.seen.has(rel));
+  await withIndex(workspacePath, (index) => index.saveFiles(reader.changed, gone));
+  return { ...assembleWorkspace(raw, { workspacePath }), stats: reader.seen };
 }
 
 /** ワークスペースを同期で読む（テストとツール用）。 */
@@ -736,6 +804,7 @@ module.exports = {
   assembleWorkspace,
   loadWorkspace,
   loadWorkspaceSync,
+  statKey,
   sha1,
   contentHashes,
   hasAttachmentsKey,
