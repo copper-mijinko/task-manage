@@ -200,6 +200,16 @@ async function withIndex(workspacePath, fn) {
   return null;
 }
 
+/**
+ * 控えてあるファイル（`FileIndex.rows`）。索引がまだ無ければ空を返し、ここでは作らない
+ * （最初の起動で、画面が出るのを待たせない）。使えなければ null。
+ */
+async function savedRows(workspacePath) {
+  if (!indexRoot) return null;
+  if (!fs.existsSync(indexFile(workspacePath))) return new Map();
+  return withIndex(workspacePath, (index) => index.rows());
+}
+
 function closeQuietly(db) {
   try {
     db?.close();
@@ -289,4 +299,4 @@ class FileIndex {
   }
 }
 
-module.exports = { setIndexRoot, withIndex, signatureOf, headOf, FileIndex };
+module.exports = { setIndexRoot, withIndex, savedRows, signatureOf, headOf, FileIndex };

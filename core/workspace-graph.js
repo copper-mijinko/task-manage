@@ -17,8 +17,8 @@ const fs = require("fs");
 const path = require("path");
 const { executeGraphCommand, validateGraph } = require("./workspace-graph-engine");
 const { STORE_DIR, WORKSPACE_FILE, loadWorkspace, sha1 } = require("./store/loader");
-const { readBody, bodyHashSource, plainText } = require("./store/body");
-const { searchNodes } = require("./store/search");
+const { readBody, bodyHashSource } = require("./store/body");
+const { searchNodes, searchText } = require("./store/search");
 const { READ_CONCURRENCY, mapLimit } = require("./concurrency");
 const { normalize } = require("./query");
 const {
@@ -169,6 +169,8 @@ function enqueue(workspacePath, operation, { recordOnly = false } = {}) {
 }
 
 const RECORD_ONLY = { recordOnly: true };
+/** 読み込んでから、結果を索引に控えるまで（画面が出るのを邪魔しない）。 */
+const SAVE_INDEX_AFTER_MS = 3000;
 
 /**
  * @typedef {object} WorkspaceState
@@ -178,6 +180,9 @@ const RECORD_ONLY = { recordOnly: true };
  * @property {Map<string, { fmHash?: string, bodyHash?: string, attachmentKey: boolean }>} fileInfo
  * @property {{ undo: number[], redo: number[], nextSeq: number }} history
  * @property {Map<string, string>} stats ファイルごとの、最後に見た大きさと更新日時
+ * @property {Map<string, string | null>} [signatures] 読み込んだときの、索引と比べる印
+ * @property {{ now: () => Promise<any>, cancel: () => void } | null} indexSave まだ索引に
+ *   控えていない、読み込みの結果
  * @property {{ ready: boolean, dirty: Set<string>, texts: Map<string, string> | null,
  *   last: Promise<any> }} search 検索。ready: 読み込んだノードを全部登録した。dirty: そのあと
  *   変わったノード。texts: 索引を使えないときの本文
@@ -249,10 +254,28 @@ async function ensureStoreGitignore(workspacePath) {
 }
 
 /** ワークスペースを開く（旧形式からの変換・読み込み・修復・履歴の読み込み）。 */
+/**
+ * 読み込みの結果を、画面が出てから索引に控える（初めて開くときは全ノード分で、書く間は
+ * ほかの処理が止まる）。その前に検索するときは、先に控える（`now`）。
+ */
+function saveIndexLater(save) {
+  let running;
+  const now = () => {
+    clearTimeout(timer);
+    running ??= save().catch((error) =>
+      warnHandler(`索引に控えられませんでした: ${error.message}`)
+    );
+    return running;
+  };
+  const timer = setTimeout(now, SAVE_INDEX_AFTER_MS);
+  timer.unref?.();
+  return { now, cancel: () => clearTimeout(timer) };
+}
+
 async function openWorkspace(workspacePath, { revision = 0, fresh = false } = {}) {
   await migrateGraphJson(workspacePath, { onWarn: warnHandler });
   // frontmatter までしか読まない。本文は、選んだとき・書き戻すときに読む（`bodyLoaded: false`）。
-  const loaded = await loadWorkspace(workspacePath, { lazy: true, fresh });
+  const loaded = await loadWorkspace(workspacePath, { lazy: true, fresh, saveLater: true });
   /** @type {WorkspaceState} */
   const state = {
     workspacePath,
@@ -261,6 +284,8 @@ async function openWorkspace(workspacePath, { revision = 0, fresh = false } = {}
     fileInfo: loaded.fileInfo,
     history: { undo: [], redo: [], nextSeq: 1 },
     stats: loaded.stats ?? new Map(),
+    signatures: loaded.signatures,
+    indexSave: loaded.saveIndex ? saveIndexLater(loaded.saveIndex) : null,
     search: { ready: false, dirty: new Set(), texts: null, last: Promise.resolve() },
   };
   for (const message of loaded.warnings) warnHandler(`${workspacePath}: ${message}`);
@@ -348,6 +373,7 @@ async function reloadWorkspaceGraph(workspacePath) {
       revision: (previous?.graph.revision ?? 0) + 1,
       fresh: true,
     });
+    previous?.indexSave?.cancel();
     states.set(key, state);
     return withHistoryDepth(state);
   });
@@ -355,6 +381,7 @@ async function reloadWorkspaceGraph(workspacePath) {
 
 /** 読み込み済みの状態を捨てる（次に読むときにディスクから開き直す）。 */
 function forgetWorkspace(workspacePath) {
+  states.get(workspaceQueueKey(workspacePath))?.indexSave?.cancel();
   states.delete(workspaceQueueKey(workspacePath));
   recorder.forget(workspaceQueueKey(workspacePath));
 }
@@ -753,8 +780,11 @@ async function searchNodeBodies(workspacePath, words, { read = false } = {}) {
 /** @param {WorkspaceState} state @param {string[]} words */
 async function findInBodies(state, words) {
   const { search, graph, workspacePath } = state;
-  const wanted = new Map(words.map((word) => [String(word), normalize(word)]));
-  const source = { workspacePath, graph, locations: new Map(state.locations) };
+  // 前後の空白も語のうち（`"…"` で囲んだ語）なので、`normalize` は使わない。
+  const wanted = new Map(words.map((word) => [String(word), String(word).toLocaleLowerCase()]));
+  await state.indexSave?.now();
+  const { signatures } = state;
+  const source = { workspacePath, graph, locations: new Map(state.locations), signatures };
   const changed = search.dirty;
   search.dirty = new Set();
   // 前の検索で読んでいる間に書かれたものを、残さない。
@@ -779,10 +809,10 @@ async function scanBodies(state, { workspacePath, graph, locations }, words) {
   state.search.texts ??= new Map();
   const texts = state.search.texts;
   await mapLimit(Object.values(graph.nodes), READ_CONCURRENCY, async (node) => {
-    if (node.bodyLoaded !== false) texts.set(node.id, normalize(plainText(node.body)));
+    if (node.bodyLoaded !== false) texts.set(node.id, normalize(searchText(node.body)));
     else if (!texts.has(node.id) && locations.has(node.id)) {
       const { body } = await readBody(workspacePath, node, locations.get(node.id));
-      texts.set(node.id, normalize(plainText(body)));
+      texts.set(node.id, normalize(searchText(body)));
     }
   });
   const ids = Object.keys(graph.nodes);
@@ -1624,6 +1654,7 @@ async function whenIdle({ record = false } = {}) {
   };
   // 書いたあとの記録は結果を返したあとに続くので、それを待ってから、待っている変更を記録する。
   await drain();
+  for (const state of [...states.values()]) await state.indexSave?.now();
   if (!record) return;
   await recorder.flushAll((key) => states.get(key));
   await drain();

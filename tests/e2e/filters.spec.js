@@ -134,6 +134,13 @@ test("filters follow edits and scope changes, and body search finds text inside 
     await page.getByRole("switch", { name: "メモ本文も検索する" }).click();
     await expect(row(page, "work/spec")).toBeVisible();
     await expect(row(page, "work/build")).toHaveCount(0);
+    // 本文はその語を含むノードだけが当たる。オフにすると、本文では当たらない。
+    await filterBox(page).fill("draft nowhere");
+    await expect(row(page, "work/spec")).toHaveCount(0);
+    await filterBox(page).fill("DRAFT");
+    await expect(row(page, "work/spec")).toBeVisible();
+    await page.getByRole("switch", { name: "メモ本文も検索する" }).click();
+    await expect(row(page, "work/spec")).toHaveCount(0);
   });
 });
 

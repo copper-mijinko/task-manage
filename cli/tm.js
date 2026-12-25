@@ -16,7 +16,7 @@ const { loadWorkspace, WORKSPACE_FILE } = require("../core/store/loader");
 const { parseNodeFile } = require("../core/store/node-file");
 const { readBody, absoluteDir, plainText } = require("../core/store/body");
 const { setIndexRoot } = require("../core/store/file-index");
-const { searchNodes } = require("../core/store/search");
+const { searchNodes, searchText } = require("../core/store/search");
 const { READ_CONCURRENCY, mapLimit } = require("../core/concurrency");
 const query = require("../core/query");
 const linkQuery = require("../core/query/links");
@@ -503,7 +503,7 @@ async function openContext(workspace, env) {
     });
   /** 索引で探す（語 → ノード）。使えなければ null。 */
   const search = (words, columns) =>
-    searchNodes({ workspacePath: workspace.path, graph, locations }, words, { columns });
+    searchNodes({ ...loaded, workspacePath: workspace.path }, words, { columns });
   /** 本文に `[[` を含むノード（索引を使えなければ全部）。本文も読んでおく。 */
   const linkSources = async () => {
     const hits = await search(["[["], ["body"]);
@@ -733,7 +733,7 @@ const commands = {
       bodies = {};
       const candidates = query.findIds(graph, { ...filter, text: "", limit: undefined });
       await ctx.preload(candidates);
-      for (const id of candidates) bodies[id] = await ctx.bodyOf(id);
+      for (const id of candidates) bodies[id] = searchText(await ctx.bodyOf(id));
     }
     const fields = list(options.fields);
     const all = query.findIds(graph, { ...filter, limit: undefined }, bodies, hits);

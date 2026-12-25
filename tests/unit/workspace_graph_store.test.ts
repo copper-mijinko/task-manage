@@ -2,15 +2,9 @@ import { get } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   bodies_epoch,
-  bodies_slow,
-  bodies_status,
-  BODIES_SLOW_MS,
-  ensureAllBodies,
-  node_bodies,
   workspace_graph,
   workspace_graph_store,
 } from "@features/workspace/stores/graph";
-import { filter } from "@features/search/stores/search";
 import { saveStatus } from "@stores/save_status";
 import { notice } from "@stores/notice";
 
@@ -20,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   undoGraph: vi.fn(),
   redoGraph: vi.fn(),
   reloadWorkspace: vi.fn(),
-  readAllBodies: vi.fn(),
   graphUpdated: undefined as
     | ((event: {
         workspacePath: string;
@@ -37,7 +30,6 @@ vi.mock("@lib/ipc/platform", () => ({
   wsUndoGraph: (...args: unknown[]) => mocks.undoGraph(...args),
   wsRedoGraph: (...args: unknown[]) => mocks.redoGraph(...args),
   wsReloadWorkspace: (...args: unknown[]) => mocks.reloadWorkspace(...args),
-  wsReadAllNodeBodies: (...args: unknown[]) => mocks.readAllBodies(...args),
   onWorkspaceGraphUpdated: (callback: typeof mocks.graphUpdated) => {
     mocks.graphUpdated = callback;
   },
@@ -447,146 +439,19 @@ describe("workspace graph store deltas", () => {
 });
 
 describe("workspace graph store bodies", () => {
-  const node = (id: string, extra: Record<string, unknown> = {}) => ({
-    id,
-    name: id,
-    parents: [{ id: "root", order: 0 }],
-    createdAt: "2026-01-01",
-    ...extra,
-  });
-  const bodies = { a: { body: "from disk", format: "markdown" } };
-
-  async function loaded(name: string) {
-    mocks.readGraph.mockResolvedValue({
-      ...graph(name, 1),
-      nodes: { ...graph(name, 1).nodes, a: node("a", { bodyLoaded: false }) },
-    });
-    await workspace_graph_store.load(name);
-  }
-
-  beforeEach(() => {
+  it("tells that the bodies it read are old when the workspace is loaded or read again", async () => {
     mocks.readGraph.mockReset();
-    mocks.readAllBodies.mockReset();
-    mocks.reloadWorkspace.mockReset();
-    mocks.readAllBodies.mockResolvedValue(bodies);
-    filter.set({});
-  });
-
-  it("reads every body once, and keeps them until the workspace is loaded again", async () => {
-    await loaded("bodies-1");
-    expect(get(node_bodies)).toEqual({});
-    await ensureAllBodies();
-    await ensureAllBodies();
-    expect(mocks.readAllBodies).toHaveBeenCalledTimes(1);
-    expect(mocks.readAllBodies).toHaveBeenCalledWith("bodies-1");
-    expect(get(node_bodies)).toEqual(bodies);
-    const epoch = get(bodies_epoch);
-    await loaded("bodies-2");
-    expect(get(node_bodies)).toEqual({});
-    expect(get(bodies_epoch)).toBeGreaterThan(epoch);
-  });
-
-  it("reports that bodies are loading, then idle; and an error when they cannot be read", async () => {
-    await loaded("bodies-status");
-    let release!: (value: unknown) => void;
-    mocks.readAllBodies.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
-    const pending = ensureAllBodies();
-    expect(get(bodies_status)).toBe("loading");
-    release(bodies);
-    await pending;
-    expect(get(bodies_status)).toBe("idle");
-
-    await loaded("bodies-status-2");
-    mocks.readAllBodies.mockRejectedValueOnce(new Error("disk"));
-    await expect(ensureAllBodies()).rejects.toThrow("disk");
-    expect(get(bodies_status)).toBe("error");
-    // 読み直せる。
-    await ensureAllBodies();
-    expect(get(bodies_status)).toBe("idle");
-  });
-
-  // 速く終わる読み込みで、「読み込み中」の表示が一瞬だけ出て消えると、画面がちらつく。
-  it("marks the loading as slow only after it has lasted a while", async () => {
-    vi.useFakeTimers();
-    try {
-      await loaded("bodies-slow");
-      let release!: (value: unknown) => void;
-      mocks.readAllBodies.mockImplementationOnce(
-        () => new Promise((resolve) => (release = resolve))
-      );
-      const pending = ensureAllBodies();
-      expect(get(bodies_status)).toBe("loading");
-      expect(get(bodies_slow)).toBe(false);
-      await vi.advanceTimersByTimeAsync(BODIES_SLOW_MS + 10);
-      expect(get(bodies_slow)).toBe(true);
-      release(bodies);
-      await pending;
-      expect(get(bodies_slow)).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("never marks a quick loading as slow", async () => {
-    vi.useFakeTimers();
-    try {
-      await loaded("bodies-quick");
-      await ensureAllBodies();
-      await vi.advanceTimersByTimeAsync(BODIES_SLOW_MS * 2);
-      expect(get(bodies_slow)).toBe(false);
-      expect(get(bodies_status)).toBe("idle");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("reads every body when the body search is turned on", async () => {
-    await loaded("bodies-3");
-    filter.set({ search_memo: ["1"] });
-    await vi.waitFor(() => expect(get(node_bodies)).toEqual(bodies));
-    expect(mocks.readAllBodies).toHaveBeenCalledTimes(1);
-  });
-
-  it("forgets the body it read for a node whose edit brings the body", async () => {
-    await loaded("bodies-4");
-    await ensureAllBodies();
-    mocks.executeGraphCommand.mockResolvedValue({
-      delta: {
-        baseRevision: 1,
-        revision: 2,
-        nodes: { a: node("a", { body: "edited" }) },
-        fields: {},
-        history: { undo: 1, redo: 0 },
-      },
-    });
-    await workspace_graph_store.execute({ type: "update-node", nodeId: "a", changes: {} } as never);
-    expect(get(node_bodies)).toEqual({});
-    expect(get(workspace_graph)!.nodes.a.body).toBe("edited");
-  });
-
-  it("reads again when a node without a body appears while the body search is on", async () => {
-    await loaded("bodies-5");
-    filter.set({ search_memo: ["1"] });
-    await vi.waitFor(() => expect(mocks.readAllBodies).toHaveBeenCalledTimes(1));
-    mocks.graphUpdated?.({
-      workspacePath: "bodies-5",
-      delta: {
-        baseRevision: 1,
-        revision: 2,
-        nodes: { b: node("b", { bodyLoaded: false }) },
-        fields: {},
-        history: { undo: 1, redo: 0 },
-      },
-    });
-    await vi.waitFor(() => expect(mocks.readAllBodies).toHaveBeenCalledTimes(2));
-  });
-
-  it("drops the bodies it read when the workspace is read again from the disk", async () => {
-    await loaded("bodies-6");
-    await ensureAllBodies();
-    mocks.reloadWorkspace.mockResolvedValue(graph("bodies-6", 5));
-    await workspace_graph_store.reload("bodies-6");
-    expect(get(node_bodies)).toEqual({});
+    mocks.readGraph.mockResolvedValue(graph("bodies", 1));
+    const start = get(bodies_epoch);
+    await workspace_graph_store.load("bodies");
+    expect(get(bodies_epoch)).toBeGreaterThan(start);
+    const loaded = get(bodies_epoch);
+    mocks.reloadWorkspace.mockResolvedValue(graph("bodies", 5));
+    await workspace_graph_store.reload("bodies");
+    expect(get(bodies_epoch)).toBeGreaterThan(loaded);
+    const reloaded = get(bodies_epoch);
+    mocks.graphUpdated?.({ workspacePath: "bodies", graph: graph("bodies", 6) });
+    expect(get(bodies_epoch)).toBeGreaterThan(reloaded);
   });
 });
 

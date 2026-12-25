@@ -5,7 +5,7 @@ import { createRequire } from "module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { setIndexRoot, withIndex } = require("../../core/store/file-index.js");
+const { setIndexRoot, withIndex, FileIndex } = require("../../core/store/file-index.js");
 const { loadWorkspace } = require("../../core/store/loader.js");
 const { searchNodes } = require("../../core/store/search.js");
 const query = require("../../core/query/index.js");
@@ -70,8 +70,7 @@ describe("索引（core/store/file-index）", () => {
   };
   const search = async (words, options) => {
     const loaded = await loadWorkspace(workspace, { lazy: true });
-    const { graph, locations } = loaded;
-    return searchNodes({ workspacePath: workspace, graph, locations }, words, options);
+    return searchNodes({ ...loaded, workspacePath: workspace }, words, options);
   };
   const found = async (word, options) => [...(await search([word], options)).get(word)].sort();
 
@@ -94,6 +93,38 @@ describe("索引（core/store/file-index）", () => {
     vi.restoreAllMocks();
     setIndexRoot(null);
     fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it("控えを書けなかったときに、前の登録をいまの内容と取り違えない", async () => {
+    expect(await found("契約書")).toEqual(["p1"]);
+    fs.writeFileSync(
+      fileOf("p1"),
+      fs.readFileSync(fileOf("p1"), "utf8").replace("契約書", "請求書")
+    );
+    age();
+    const saveFiles = vi.spyOn(FileIndex.prototype, "saveFiles").mockImplementation(() => {
+      throw Object.assign(new Error("busy"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
+    });
+    expect(await found("契約書")).toEqual([]);
+    expect(saveFiles).toHaveBeenCalled();
+    expect(await found("請求書")).toEqual(["p1"]);
+  });
+
+  it("画面の読み込みは、索引を作るのも控えるのも待たない", async () => {
+    await workspaceGraph.readWorkspaceGraph(workspace);
+    expect(fs.existsSync(indexRoot)).toBe(false);
+    // すぐに検索すると、先に控える。
+    expect((await workspaceGraph.searchNodeBodies(workspace, ["契約書"])).hits).toEqual({
+      契約書: ["p1"],
+    });
+    const rows = await withIndex(workspace, (index) => index.rows());
+    expect(rows.size).toBe(NODES.length);
+    expect([...rows.values()].every((row) => row.sig && row.indexed)).toBe(true);
+  });
+
+  it("画面の本文の検索は、囲んだ語の前後の空白も見る", async () => {
+    const { hits } = await workspaceGraph.searchNodeBodies(workspace, [" 書類", "書類", "約書類"]);
+    expect(hits).toEqual({ " 書類": ["t1"], 書類: ["t1"], 約書類: [] });
   });
 
   it("2 回目の読み込みは同じ結果で、変わったファイルだけを開く", async () => {
@@ -372,10 +403,10 @@ describe("索引（core/store/file-index）", () => {
         if (!done) fs.appendFileSync(fileOf("t1"), "\n外で書いた\n");
         done = true;
       };
-      const stat = fs.promises.stat;
-      vi.spyOn(fs.promises, "stat").mockImplementation(async (file, ...rest) => {
+      const open = fs.open;
+      vi.spyOn(fs, "open").mockImplementation((file, ...rest) => {
         if (String(file) === fileOf("t1")) outside();
-        return stat(file, ...rest);
+        return open(file, ...rest);
       });
       await workspaceGraph.reloadWorkspaceGraph(workspace);
       expect(done).toBe(true);

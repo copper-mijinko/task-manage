@@ -9,11 +9,11 @@
   import { showNotice } from "@stores/notice";
   import HelpMark from "@features/help/components/HelpMark.svelte";
   import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
-  import { filter } from "@features/search/stores/search";
+  import { applied_filter } from "@features/search/stores/body_search";
   import { list_filter_mode } from "@features/search/stores/filter_mode";
   import { filterMatchStates, hasActiveFilter } from "@features/tasks/utils/tree_control";
   import { projectTreeGrid } from "@features/workspace/application/tree_projection";
-  import { node_bodies, workspace_graph } from "@features/workspace/stores/graph";
+  import { workspace_graph } from "@features/workspace/stores/graph";
   import { table_selected_id } from "@stores";
 
   /**
@@ -50,11 +50,16 @@
   // 絞り込みは一覧・マップ・カラムと同じもの・同じ当たり方（名前で合ったノードの子孫も合う）。
   // 日ごとはワークスペース全体を見るので、全体の木で当たり方を調べる。「隠す」なら合わない
   // ものを出さず、「薄くする」なら薄く出す。
-  let filtering = $derived(hasActiveFilter($filter));
+  let filtering = $derived(hasActiveFilter($applied_filter.filter));
   let matchStates = $derived.by(() => {
     if (!filtering || !$workspace_graph) return null;
-    const whole = projectTreeGrid($workspace_graph, $workspace_graph.rootId, $node_bodies);
-    return filterMatchStates(whole?.data, $filter);
+    const whole = projectTreeGrid($workspace_graph, $workspace_graph.rootId);
+    return filterMatchStates(
+      whole?.data,
+      $applied_filter.filter,
+      undefined,
+      $applied_filter.bodyHits
+    );
   });
   const matches = (id) => !matchStates || matchStates.get(id) === "match";
   let days = $derived(

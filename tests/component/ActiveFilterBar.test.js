@@ -4,7 +4,7 @@ import { vi } from "vitest";
 
 vi.mock("@lib/ipc/platform", () => ({
   wsReadGraph: vi.fn(),
-  wsReadAllNodeBodies: vi.fn(async () => ({})),
+  wsSearchBodies: vi.fn(async () => ({ hits: {} })),
   onWorkspaceGraphUpdated: vi.fn(),
   getMetaData: vi.fn(async () => undefined),
   setMetaData: vi.fn(),
@@ -13,52 +13,49 @@ vi.mock("@lib/ipc/platform", () => ({
 import ActiveFilterBar from "@features/search/components/ActiveFilterBar.svelte";
 import { filter } from "@features/search/stores/search";
 import * as platform from "@lib/ipc/platform";
-import {
-  bodies_slow,
-  bodies_status,
-  workspace_graph_store,
-} from "@features/workspace/stores/graph";
+import { body_search_slow, body_search_status } from "@features/search/stores/body_search";
+import { workspace_graph_store } from "@features/workspace/stores/graph";
 
 /**
- * 本文の検索は、全ノードの本文を読み終えるまで結果（件数）が確定しない。
- * 読み込み中・失敗を、絞り込みの表示に出す。
+ * 本文の検索は、探し終えるまで結果（件数）が確定しない。探している途中・失敗を、
+ * 絞り込みの表示に出す。
  */
 describe("ActiveFilterBar body search status", () => {
   beforeEach(() => {
     filter.set({ full_text: ["needle"], search_memo: ["1"] });
-    bodies_status.set("idle");
-    bodies_slow.set(false);
+    body_search_status.set("idle");
+    body_search_slow.set(false);
   });
 
-  test("says the result is not final while the bodies are being read", async () => {
-    bodies_status.set("loading");
-    bodies_slow.set(true);
+  test("says the result is not final while the bodies are being searched", async () => {
+    body_search_status.set("loading");
+    body_search_slow.set(true);
     render(ActiveFilterBar);
     const status = await screen.findByTestId("body-search-loading");
-    expect(status).toHaveTextContent("本文を読み込み中");
-    expect(status).toHaveAttribute("title", expect.stringContaining("読み込み後に確定"));
-    bodies_status.set("idle");
+    expect(status).toHaveTextContent("本文を探しています");
+    expect(status).toHaveAttribute("title", expect.stringContaining("探し終えると確定"));
+    body_search_status.set("idle");
     await Promise.resolve();
     expect(screen.queryByTestId("body-search-loading")).toBeNull();
   });
 
-  // 速い読み込みで、表示が一瞬出て消える（画面がちらつく）のを避ける。
-  test("says nothing yet while the loading is still quick", () => {
-    bodies_status.set("loading");
-    bodies_slow.set(false);
+  // 速く探せるときに、表示が一瞬出て消える（画面がちらつく）のを避ける。
+  test("says nothing yet while the search is still quick", () => {
+    body_search_status.set("loading");
+    body_search_slow.set(false);
     render(ActiveFilterBar);
     expect(screen.queryByTestId("body-search-loading")).toBeNull();
   });
 
   test("does not say anything when the body search is off", () => {
     filter.set({ full_text: ["needle"] });
-    bodies_status.set("loading");
-    bodies_slow.set(true);
+    body_search_status.set("loading");
+    body_search_slow.set(true);
     render(ActiveFilterBar);
     expect(screen.queryByTestId("body-search-loading")).toBeNull();
   });
 
-  test("tells that the bodies could not be read, and offers to read them again", async () => {
+  test("tells that the bodies could not be searched, and offers to search again", async () => {
     vi.mocked(platform.wsReadGraph).mockResolvedValue({
       schemaVersion: 1,
       workspaceId: "w",
@@ -67,14 +64,14 @@ describe("ActiveFilterBar body search status", () => {
       nodes: { root: { id: "root", name: "Root", parents: [], createdAt: "2026-01-01" } },
     });
     await workspace_graph_store.load("w");
-    bodies_status.set("error");
+    body_search_status.set("error");
     render(ActiveFilterBar);
     expect(await screen.findByTestId("body-search-error")).toHaveTextContent(
-      "本文を読めませんでした"
+      "本文を探せませんでした"
     );
-    await fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
-    expect(platform.wsReadAllNodeBodies).toHaveBeenCalledWith("w");
-    await vi.waitFor(() => expect(get(bodies_status)).toBe("idle"));
+    await fireEvent.click(screen.getByRole("button", { name: "もう一度探す" }));
+    expect(platform.wsSearchBodies).toHaveBeenLastCalledWith("w", ["needle"]);
+    await vi.waitFor(() => expect(get(body_search_status)).toBe("idle"));
   });
 });
 

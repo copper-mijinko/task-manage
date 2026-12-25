@@ -31,7 +31,7 @@ const {
 } = require("../workspace-graph-engine");
 const { parseNodeFile } = require("./node-file");
 const { localDate } = require("../time");
-const { withIndex, signatureOf, headOf } = require("./file-index");
+const { withIndex, savedRows, signatureOf, headOf } = require("./file-index");
 const { hasCompleteFrontmatter, parseFrontmatter, splitFrontmatterRaw } = require("./frontmatter");
 
 const STORE_DIR = ".task-manage";
@@ -147,8 +147,13 @@ const HEAD_BYTES = 4096;
  * 収まらなければ読む量を 4 倍にして先頭から読み直し、ファイルの終わりまで読んでも
  * 閉じる `---` が無ければ、読めた分をそのまま返す。frontmatter の解釈は、全文を
  * 読んだときと変わらない（同じ範囲を同じ規則で読むため）。
+ *
+ * @param {string} filePath
+ * @param {(stat: import("fs").Stats) => void} [onStat] 読む前の大きさ・日時（開いたファイルから
+ *   取るので、場所をたどり直す `stat` より速い）
+ * @returns {Promise<string>}
  */
-function readHeadText(filePath) {
+function readHeadText(filePath, onStat) {
   return new Promise((resolve, reject) => {
     fs.open(filePath, "r", (openError, fd) => {
       if (openError) {
@@ -156,6 +161,12 @@ function readHeadText(filePath) {
         return;
       }
       const finish = (error, value) => fs.close(fd, () => (error ? reject(error) : resolve(value)));
+      try {
+        onStat?.(fs.fstatSync(fd));
+      } catch (error) {
+        finish(error);
+        return;
+      }
       const attempt = (size) => {
         const buffer = Buffer.allocUnsafe(size);
         fs.read(fd, buffer, 0, size, 0, (readError, bytesRead) => {
@@ -186,9 +197,9 @@ function createAsyncReader() {
       }
     },
     /** frontmatter までの先頭部分（本文は含まないことがある）。 */
-    async readHead(filePath) {
+    async readHead(filePath, onStat) {
       try {
-        return await limit(() => readHeadText(filePath));
+        return await limit(() => readHeadText(filePath, onStat));
       } catch (error) {
         if (isMissing(error)) return null;
         throw new Error(`ファイルを読めませんでした: ${filePath}（${error.message}）`);
@@ -222,33 +233,46 @@ function createIndexedReader(workspacePath, rows) {
   const seen = new Map();
   /** @type {{ rel: string, sig: string | null, head: string | null }[]} */
   const changed = [];
-  const read = async (filePath, load) => {
-    let stat;
+  /** @type {Map<string, string | null>} 見つけたファイルの印（`signatureOf`） */
+  const signatures = new Map();
+  const statOf = async (filePath) => {
     try {
-      stat = await limit(() => fs.promises.stat(filePath));
+      return await limit(() => fs.promises.stat(filePath));
     } catch (error) {
       if (isMissing(error)) return null;
       throw new Error(`ファイルを読めませんでした: ${filePath}（${error.message}）`);
     }
+  };
+  /** `load` が開いたファイルの日時を渡せるなら（`statsOnOpen`）、初めてのファイルは別に調べない。 */
+  const read = async (filePath, load, { statsOnOpen = false } = {}) => {
     const rel = path.relative(workspacePath, filePath).split(path.sep).join("/");
+    const row = rows.get(rel);
+    let stat = null;
+    let text = null;
+    const first = !row && statsOnOpen;
+    if (first) text = await load((value) => (stat = value));
+    else stat = await statOf(filePath);
+    if (!stat) return null;
     const sig = signatureOf(stat);
     seen.set(rel, statKey(stat));
-    const row = rows.get(rel);
+    signatures.set(rel, sig);
     if (sig && row?.sig === sig && row.head) return row.head;
-    const text = await load();
+    if (!first) text = await load();
     const head = text === null ? null : headOf(text);
     if (!row || !sig || row.sig !== sig || row.head !== head) changed.push({ rel, sig, head });
     return text;
   };
   return {
     ...base,
-    readHead: (filePath) => read(filePath, () => base.readHead(filePath)),
+    readHead: (filePath) =>
+      read(filePath, (onStat) => base.readHead(filePath, onStat), { statsOnOpen: true }),
     // 名前の無い旧メモは本文の見出しが名前になるので、控えずに毎回全文を読む。
     readMemoHead: (filePath) =>
       read(filePath, () => readMemoHead(base, filePath)).then((text) =>
         text !== null && !parseFrontmatter(text).data.title ? base.readText(filePath) : text
       ),
     seen,
+    signatures,
     changed,
   };
 }
@@ -771,20 +795,33 @@ function assembleWorkspace(raw, { workspacePath }) {
  * ワークスペースを読む。`lazy` のとき、索引が使えれば、変わっていないファイルは開かない。
  *
  * @param {string} workspacePath
- * @param {{ lazy?: boolean, fresh?: boolean }} [options] fresh: 索引を信用せずに全部読み、
- *   索引を作り直す（ディスクから読み込み直すとき）
- * @returns {Promise<ReturnType<typeof assembleWorkspace> & { stats?: Map<string, string> }>}
- *   stats: 読んだときのファイルの大きさと更新日時（索引を使ったとき）
+ * @param {{ lazy?: boolean, fresh?: boolean, saveLater?: boolean }} [options] fresh: 索引を
+ *   信用せずに全部読み、索引を作り直す（ディスクから読み込み直すとき）。saveLater: 索引への
+ *   控えを待たずに返す（画面を早く出す）。呼ぶ側が、あとで `saveIndex` を呼ぶ
+ * @returns {Promise<ReturnType<typeof assembleWorkspace> & { stats?: Map<string, string>,
+ *   signatures?: Map<string, string | null>, saveIndex?: () => Promise<any> }>}
+ *   stats: 読んだときのファイルの大きさと更新日時。signatures: 索引と比べる印（どちらも、
+ *   索引を使うとき）
  */
-async function loadWorkspace(workspacePath, { lazy = false, fresh = false } = {}) {
-  const rows = lazy ? await withIndex(workspacePath, (index) => index.rows()) : null;
+async function loadWorkspace(
+  workspacePath,
+  { lazy = false, fresh = false, saveLater = false } = {}
+) {
+  const rows = lazy ? await savedRows(workspacePath) : null;
   if (!rows)
     return assembleWorkspace(await gatherWorkspace(workspacePath, { lazy }), { workspacePath });
   const reader = createIndexedReader(workspacePath, fresh ? new Map() : rows);
   const raw = await gatherWith(reader, workspacePath, { lazy });
   const gone = [...rows.keys()].filter((rel) => !reader.seen.has(rel));
-  await withIndex(workspacePath, (index) => index.saveFiles(reader.changed, gone));
-  return { ...assembleWorkspace(raw, { workspacePath }), stats: reader.seen };
+  const save = () => withIndex(workspacePath, (index) => index.saveFiles(reader.changed, gone));
+  const unsaved = reader.changed.length > 0 || gone.length > 0;
+  if (unsaved && !saveLater) await save();
+  return {
+    ...assembleWorkspace(raw, { workspacePath }),
+    stats: reader.seen,
+    signatures: reader.signatures,
+    saveIndex: unsaved && saveLater ? save : undefined,
+  };
 }
 
 /** ワークスペースを同期で読む（テストとツール用）。 */

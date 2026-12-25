@@ -170,12 +170,17 @@ describe("tree_control", () => {
   });
 
   test("filterTree can include node bodies in full-text search", () => {
+    // 本文の当たり（語 → 本文にその語を含むノード）は、main が索引で探したもの。
     const tree = createTree();
-    tree.children[0].data.body = "launch notes";
+    const bodyHits = new Map([
+      ["launch", new Set(["task-1"])],
+      ["nowhere", new Set()],
+    ]);
 
     expect(filterTree(tree, { full_text: ["launch"] })).toBeNull();
+    expect(filterTree(tree, { full_text: ["Launch nowhere"] }, [], new Set(), bodyHits)).toBeNull();
 
-    const filtered = filterTree(tree, { full_text: ["launch"], search_memo: ["1"] });
+    const filtered = filterTree(tree, { full_text: ["Launch"] }, [], new Set(), bodyHits);
 
     expect(filtered.children).toHaveLength(1);
     expect(filtered.children[0].id).toBe("task-1");
