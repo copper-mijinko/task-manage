@@ -81,7 +81,8 @@ function setWarningHandler(handler) {
  * 変更の記録（`core/history/`）の置き場所を決める。null なら記録しない。
  * アプリと CLI は、アプリのデータの置き場所の `history/` を渡す。
  * @param {string | null} dir
- * @param {{ idleMs?: number, maxMs?: number, now?: () => number }} [options] 記録の切れ目（テスト用）
+ * @param {{ idleMs?: number, maxMs?: number, now?: () => number, assetsLater?: boolean }} [options]
+ *   記録の切れ目（テスト用）。assetsLater: 添付・画像はあとから裏で記録する（アプリ）
  */
 function setHistoryRoot(dir, options = {}) {
   recorder.configure(dir, {
@@ -1244,24 +1245,35 @@ function computeRevision(state, plan, kind) {
 
 /** 戻したノードの画像・添付のうち、いま無いものをその時点から書き戻す。 */
 async function restoreAssets(state, plan, applied) {
-  const pairs = [];
-  /** @type {string[] | null} */
-  let files = null;
+  /** @type {Map<string, [string, string][]>} */
+  const pairs = new Map();
+  /** @type {[string, string[]][] | null} 時点と、そのファイルの一覧 */
+  let sources = null;
   for (const entry of applied) {
     if (entry.change === "removed") continue;
     const from = plan.source.locations.get(entry.id);
     const to = state.locations.get(entry.id);
     if (!from || !to || from.memo || to.memo || !from.dir) continue;
-    files ??= await historyRepo.listFiles(plan.repo, plan.sourceRev);
-    const prefix = `${from.dir}/`;
-    for (const rel of files) {
-      if (!rel.startsWith(prefix)) continue;
-      const inner = rel.slice(prefix.length);
-      if (!/^(assets|attachments)\//.test(inner)) continue;
-      pairs.push([rel, path.join(absolute(state.workspacePath, to), ...inner.split("/"))]);
+    if (!sources) {
+      sources = [];
+      // 記録を始めたときの添付は、少しあとの記録に入っている。
+      const late = await historyRepo.lateAssetsOf(plan.repo, plan.sourceRev);
+      for (const rev of [plan.sourceRev, late])
+        if (rev) sources.push([rev, await historyRepo.listFiles(plan.repo, rev)]);
     }
+    const prefix = `${from.dir}/`;
+    for (const [rev, files] of sources)
+      for (const rel of files) {
+        if (!rel.startsWith(prefix)) continue;
+        const inner = rel.slice(prefix.length);
+        if (!/^(assets|attachments)\//.test(inner)) continue;
+        if (!pairs.has(rev)) pairs.set(rev, []);
+        pairs
+          .get(rev)
+          ?.push([rel, path.join(absolute(state.workspacePath, to), ...inner.split("/"))]);
+      }
   }
-  if (pairs.length) await historyRepo.restoreMissingFiles(plan.repo, plan.sourceRev, pairs);
+  for (const [rev, list] of pairs) await historyRepo.restoreMissingFiles(plan.repo, rev, list);
 }
 
 /**
@@ -1646,18 +1658,26 @@ function hasPendingWrites() {
 /**
  * いま待ち行列にあるグラフ操作がすべて終わるまで待つ。
  * `record` のとき、記録を待っている変更もいま記録する（アプリを閉じる前）。
- * @param {{ record?: boolean }} [options]
+ * 裏で読んでいる添付は待たずに止め、次に開いたときに続ける。`assets` なら読み終えるまで待つ。
+ * @param {{ record?: boolean, assets?: boolean }} [options]
  */
-async function whenIdle({ record = false } = {}) {
+async function whenIdle({ record = false, assets = false } = {}) {
   const drain = async () => {
     while (queues.size) await Promise.all([...queues.values()]);
   };
   // 書いたあとの記録は結果を返したあとに続くので、それを待ってから、待っている変更を記録する。
   await drain();
+  if (assets) {
+    await recorder.assetsIdle();
+    await drain();
+  }
   for (const state of [...states.values()]) await state.indexSave?.now();
   if (!record) return;
+  await recorder.stopAssets();
   await recorder.flushAll((key) => states.get(key));
   await drain();
+  // 上の記録で、また読み始めていることがある。
+  await recorder.stopAssets();
 }
 
 /**

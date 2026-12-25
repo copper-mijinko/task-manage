@@ -140,7 +140,13 @@ export function whoLabel(entry: Pick<HistoryEntry, "origin" | "actor">): string 
  */
 export function entryHeadline(entry: HistoryEntry): string {
   const places = `${entry.total} か所を変えた`;
-  if (entry.origin === "start") return "履歴をとり始めた";
+  // 添付・画像は、あとから裏で記録する（docs/history.md § 2.5）
+  if (entry.origin === "start")
+    return entry.subject.startsWith("添付と画像")
+      ? "添付と画像の履歴をとり始めた"
+      : "履歴をとり始めた";
+  if (entry.subject === "添付と画像の変更")
+    return `${entry.origin === "gui" ? "で" : "が"} 添付と画像を変えた`;
   if (entry.origin === "external") return `で ${places}`;
   if (entry.origin === "gui") {
     if (entry.restoreOf || entry.revertOf) return entry.subject;

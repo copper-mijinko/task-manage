@@ -131,10 +131,10 @@ function withBundledPath(env, binary) {
  * @param {{ gitDir: string, workTree?: string }} repo
  * @param {string[]} args
  * @param {{ input?: string | Buffer, env?: Record<string, string>, allowExit?: number[],
- *   encoding?: "utf8" | "buffer" }} [options]
+ *   encoding?: "utf8" | "buffer", signal?: AbortSignal }} [options] signal: 途中で止める
  * @returns {Promise<{ stdout: any, stderr: string, exitCode: number }>}
  */
-function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8" } = {}) {
+function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8", signal } = {}) {
   const binary = resolveGitBinary();
   const started = Date.now();
   const label = `git ${args
@@ -164,6 +164,7 @@ function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8"
         encoding: "buffer",
         maxBuffer: 512 * 1024 * 1024,
         windowsHide: true,
+        signal,
       },
       (error, stdout, stderr) => {
         done();
@@ -189,6 +190,8 @@ function runGit(repo, args, { input, env = {}, allowExit = [], encoding = "utf8"
         });
       }
     );
+    // 止めた・先に終わった git に書いても、失敗は上の結果で伝わる。
+    child.stdin?.on("error", () => {});
     if (input !== undefined) child.stdin?.end(input);
     else child.stdin?.end();
   });
