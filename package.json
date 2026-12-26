@@ -1,6 +1,6 @@
 {
   "name": "task-manage",
-  "version": "0.1.58",
+  "version": "0.1.59",
   "description": "ワークスペース単位でノード（プロジェクト・タスク・メモ）をグラフとして管理するデスクトップアプリ",
   "author": "akai",
   "private": true,
